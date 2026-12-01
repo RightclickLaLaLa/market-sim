@@ -8,7 +8,9 @@
 
 2026-11-25 交易工作台更新：桌面行情／走勢／下單三欄、手機行情／交易／帳戶分頁；買進、賣出、放空、買回均支援市價及可撤銷的限價委託。放空需 100% 自有保證金，賣出款鎖定，維持率低於 130% 由市場 worker 強制買回。這是課程專題的簡化規則，沒有借券費、部分成交或玩家間委託簿。完整規則見 [docs/14-trading-workspace-design.md](docs/14-trading-workspace-design.md)。
 
-**課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、負載測試）、[ER 圖](docs/er-diagram.md)。
+**課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、1 分鐘 K 線彙總表、負載測試）、[ER 圖](docs/er-diagram.md)。
+
+**1 分鐘 K 線彙總表**：`price_bars_1m` 由 `prices` 上的觸發器在同一筆交易中維護（`database/history-bars.sql`、`src/HistoryBars.php`）。走勢圖的間隔是 60 秒以上時改讀這張表，完整歷史查詢約從 330 ms 降到 50 ms；`tests/history-bars.php` 會確認它和原始報價逐筆一致（唯讀，正式庫也可以跑）。建立觸發器需要 MySQL 的 `log_bin_trust_function_creators=1`，`scripts/setup-local.ps1` 產生的設定檔已經包含這一項。
 
 網站：**https://rightclickhohoho.dpdns.org/**  
 本機：http://127.0.0.1:8080  
@@ -126,6 +128,7 @@ python tests/public-policy.py $php
 & $php tests/funding.php
 & $php tests/agent.php
 & $php tests/history.php
+& $php tests/history-bars.php
 python tests/history-http.py $php
 & $php tests/trading.php
 & $php tests/reset-clock.php

@@ -12,8 +12,9 @@ $db->exec(file_get_contents(dirname(__DIR__) . '/database/relationships.sql'));
 require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
 MarketSim\TradingMigration::migrate($db);
 MarketSim\MarketInterventionMigration::migrate($db);
+MarketSim\HistoryBars::migrate($db);
 $db->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
+foreach (['price_bars_1m','market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
 $db->exec('SET FOREIGN_KEY_CHECKS=1');
 $game = gameService($db);
 $now = new DateTimeImmutable('2026-11-17T00:00:00Z');

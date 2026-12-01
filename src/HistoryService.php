@@ -6,10 +6,11 @@ use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
 
-/** Read-only quote OHLC. SQL scans only the indexed requested market time range. */
+/** Read-only quote OHLC. Fine intervals scan the indexed raw range; whole-minute intervals read price_bars_1m. */
 final class HistoryService {
     private const INTERVALS=[5,30,60,300,900,3600,86400];
-    public function __construct(private PDO $db) {}
+    /** $useBars=false forces the raw-quote scan (used by tests to prove both paths agree). */
+    public function __construct(private PDO $db,private bool $useBars=true) {}
 
     public function query(array $input,?DateTimeImmutable $now=null): array {
         $now??=\utcNow();
@@ -38,22 +39,63 @@ final class HistoryService {
         }
         $response=['symbol'=>$symbol,'available'=>['from'=>$this->iso($first),'to'=>$this->iso($last)],'requested'=>['from'=>$this->iso($from),'to'=>$this->iso($to)],'interval_seconds'=>$seconds,'points'=>[],'gaps'=>[],'gap_count'=>0,'gaps_truncated'=>false,'has_partial_bar'=>false,'server_time'=>$this->iso($now)];
         if(!$from||!$to||!$first||$from>$last||$to<$first)return $response;
-        // LAG is evaluated on raw timestamps BEFORE grouping: gaps inside a candle survive.
-        // No generated calendar/bucket series and no raw quote rows returned to PHP.
-        $raw="SELECT b.slot_at,p.price_cents,FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',b.slot_at)+28800)/$seconds)*$seconds-28800 AS bucket,LAG(b.slot_at) OVER(ORDER BY b.slot_at) AS prev_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at>=? AND b.slot_at<=?";
-        $args=[$symbol,$this->sql($from),$this->sql($to)];
-        $bars=$this->rows("WITH raw AS ($raw), bars AS (SELECT bucket,MIN(slot_at) first_at,MAX(slot_at) last_at,MIN(price_cents) low_cents,MAX(price_cents) high_cents,COUNT(*) n,MAX(CASE WHEN TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5 THEN 1 ELSE 0 END) gap_before FROM raw GROUP BY bucket) SELECT bars.*,op.price_cents open_cents,cl.price_cents close_cents FROM bars JOIN market_batches ob ON ob.competition_id=1 AND ob.slot_at=bars.first_at JOIN prices op ON op.batch_id=ob.id AND op.symbol=? JOIN market_batches cb ON cb.competition_id=1 AND cb.slot_at=bars.last_at JOIN prices cl ON cl.batch_id=cb.id AND cl.symbol=? ORDER BY bucket LIMIT 1201",[...$args,$symbol,$symbol]);
+        // Whole-minute intervals read the trigger-maintained 1-minute table; 5 s / 30 s scan raw quotes.
+        [$bars,$gaps]=$this->useBars&&$seconds%60===0?$this->fromMinuteBars($symbol,$from,$to,$seconds):$this->fromRawQuotes($symbol,$from,$to,$seconds);
         foreach($bars as $bar){
             $bucket=(int)$bar['bucket'];$firstAt=$this->date($bar['first_at']);$lastAt=$this->date($bar['last_at']);
             $incomplete=$from->getTimestamp()>$bucket||$to->getTimestamp()<$bucket+$seconds-5||$now->getTimestamp()<$bucket+$seconds||$firstAt->getTimestamp()>$bucket||$lastAt->getTimestamp()<$bucket+$seconds-5||(int)$bar['n']<intdiv($seconds,5);
             $response['points'][]=['at'=>$this->iso(new DateTimeImmutable('@'.$bucket)),'open_cents'=>(int)$bar['open_cents'],'high_cents'=>(int)$bar['high_cents'],'low_cents'=>(int)$bar['low_cents'],'close_cents'=>(int)$bar['close_cents'],'count'=>(int)$bar['n'],'first_at'=>$this->iso($firstAt),'last_at'=>$this->iso($lastAt),'gap_before'=>(bool)$bar['gap_before'],'incomplete'=>$incomplete];
             $response['has_partial_bar']=$response['has_partial_bar']||$incomplete;
         }
-        $gaps=$this->rows("WITH raw AS ($raw) SELECT prev_at,slot_at,COUNT(*) OVER() gap_count FROM raw WHERE TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5 ORDER BY slot_at LIMIT 1200",$args);
         $response['gap_count']=$gaps?(int)$gaps[0]['gap_count']:0;
         $response['gaps_truncated']=$response['gap_count']>1200;
         foreach($gaps as $gap)$response['gaps'][]=['from'=>$this->iso($this->date($gap['prev_at'])),'to'=>$this->iso($this->date($gap['slot_at']))];
         return $response;
+    }
+    /** Reference path: every quote in range. LAG runs on raw timestamps BEFORE grouping, so gaps inside a candle survive. */
+    private function fromRawQuotes(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
+        $raw="SELECT b.slot_at,p.price_cents,FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',b.slot_at)+28800)/$seconds)*$seconds-28800 AS bucket,LAG(b.slot_at) OVER(ORDER BY b.slot_at) AS prev_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at>=? AND b.slot_at<=?";
+        $args=[$symbol,$this->sql($from),$this->sql($to)];
+        $bars=$this->rows("WITH raw AS ($raw), bars AS (SELECT bucket,MIN(slot_at) first_at,MAX(slot_at) last_at,MIN(price_cents) low_cents,MAX(price_cents) high_cents,COUNT(*) n,MAX(CASE WHEN TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5 THEN 1 ELSE 0 END) gap_before FROM raw GROUP BY bucket) SELECT bars.*,op.price_cents open_cents,cl.price_cents close_cents FROM bars JOIN market_batches ob ON ob.competition_id=1 AND ob.slot_at=bars.first_at JOIN prices op ON op.batch_id=ob.id AND op.symbol=? JOIN market_batches cb ON cb.competition_id=1 AND cb.slot_at=bars.last_at JOIN prices cl ON cl.batch_id=cb.id AND cl.symbol=? ORDER BY bucket LIMIT 1201",[...$args,$symbol,$symbol]);
+        $gaps=$this->rows("WITH raw AS ($raw) SELECT prev_at,slot_at,COUNT(*) OVER() gap_count FROM raw WHERE TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5 ORDER BY slot_at LIMIT 1200",$args);
+        return [$bars,$gaps];
+    }
+    /**
+     * Same result from price_bars_1m: whole minutes inside [from,to] come from the summary table, the at most two
+     * partial edge minutes are aggregated from raw quotes. Gaps between minutes use LAG over minute rows; exact
+     * gap timestamps inside a minute are read from raw quotes only for minutes flagged gap_inside.
+     */
+    private function fromMinuteBars(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
+        $fromSec=$from->getTimestamp()+((int)$from->format('u')>0?1:0);$toSec=$to->getTimestamp();
+        $innerFrom=intdiv($fromSec+59,60)*60;$innerEnd=intdiv($toSec+1,60)*60;
+        $at=fn(int $ts)=>gmdate('Y-m-d H:i:s',$ts);
+        $edge="SELECT bucket_at,MAX(CASE WHEN rn_first=1 THEN price_cents END) open_cents,MAX(price_cents) high_cents,MIN(price_cents) low_cents,MAX(CASE WHEN rn_last=1 THEN price_cents END) close_cents,COUNT(*) n,MIN(slot_at) first_at,MAX(slot_at) last_at,COALESCE(MAX(TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5),0) gap_inside FROM (SELECT b.slot_at,p.price_cents,CAST(DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i:00') AS DATETIME) bucket_at,LAG(b.slot_at) OVER w prev_at,ROW_NUMBER() OVER w rn_first,ROW_NUMBER() OVER (PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at DESC) rn_last FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at>=? AND b.slot_at<=? WINDOW w AS (PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at)) e GROUP BY bucket_at";
+        if($innerFrom<$innerEnd){
+            $minutes="$edge UNION ALL SELECT bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside FROM price_bars_1m WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<? UNION ALL $edge";
+            $args=[$symbol,$at($fromSec),$at($innerFrom-1),$symbol,$at($innerFrom),$at($innerEnd),$symbol,$at($innerEnd),$at($toSec)];
+        }else{$minutes=$edge;$args=[$symbol,$at($fromSec),$at($toSec)];}
+        $bucket="FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',bucket_at)+28800)/$seconds)*$seconds-28800";
+        $bars=$this->rows("WITH m AS ($minutes), ml AS (SELECT m.*,$bucket bucket,LAG(last_at) OVER(ORDER BY bucket_at) prev_last FROM m), mb AS (SELECT ml.*,FIRST_VALUE(open_cents) OVER(PARTITION BY bucket ORDER BY bucket_at) o,FIRST_VALUE(close_cents) OVER(PARTITION BY bucket ORDER BY bucket_at DESC) c FROM ml) SELECT bucket,MIN(first_at) first_at,MAX(last_at) last_at,MIN(low_cents) low_cents,MAX(high_cents) high_cents,SUM(n) n,MAX(gap_inside OR COALESCE(TIMESTAMPDIFF(SECOND,prev_last,first_at)>5,0)) gap_before,MIN(o) open_cents,MIN(c) close_cents FROM mb GROUP BY bucket ORDER BY bucket LIMIT 1201",$args);
+        // Gaps between minutes come from LAG over minute rows; minutes flagged gap_inside are listed so their exact
+        // timestamps can be read from raw quotes with one multi-range index scan (MySQL cannot range-scan a LATERAL probe).
+        $edges=$this->rows("WITH m AS ($minutes), ml AS (SELECT bucket_at,first_at,gap_inside,LAG(last_at) OVER(ORDER BY bucket_at) prev_last FROM m) SELECT prev_last prev_at,first_at slot_at,TIMESTAMPDIFF(SECOND,prev_last,first_at)>5 is_gap,UNIX_TIMESTAMP(bucket_at) minute_ts,gap_inside FROM ml WHERE gap_inside OR TIMESTAMPDIFF(SECOND,prev_last,first_at)>5",$args);
+        $gaps=[];$ranges=[];
+        foreach($edges as $e){
+            if($e['is_gap'])$gaps[]=['prev_at'=>$e['prev_at'],'slot_at'=>$e['slot_at']];
+            if(!$e['gap_inside'])continue;
+            $lo=max($fromSec,(int)$e['minute_ts']);$hi=min($toSec,(int)$e['minute_ts']+59);
+            if($ranges&&$ranges[count($ranges)-1][1]+1>=$lo)$ranges[count($ranges)-1][1]=$hi;else $ranges[]=[$lo,$hi];
+        }
+        if($ranges){
+            $where=implode(' OR ',array_fill(0,count($ranges),'b.slot_at BETWEEN ? AND ?'));$rangeArgs=[];
+            foreach($ranges as [$lo,$hi])array_push($rangeArgs,$at($lo),$at($hi));
+            $inside=$this->rows("SELECT prev_at,slot_at FROM (SELECT b.slot_at,LAG(b.slot_at) OVER(PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at) prev_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND ($where)) x WHERE TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5",[$symbol,...$rangeArgs]);
+            $gaps=[...$gaps,...$inside];
+        }
+        usort($gaps,fn($a,$b)=>strcmp($a['slot_at'],$b['slot_at']));
+        $total=count($gaps);$gaps=array_slice($gaps,0,1200);
+        foreach($gaps as &$gap)$gap['gap_count']=$total;unset($gap);
+        return [$bars,$gaps];
     }
     private function automatic(?DateTimeImmutable $from,?DateTimeImmutable $to): int {
         if(!$from||!$to)return 5;

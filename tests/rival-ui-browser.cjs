@@ -5,7 +5,7 @@ const assert=require('assert');const path=require('path');
  await page.waitForFunction(()=>document.querySelectorAll('#companies [data-symbol]').length===10);
  await page.locator('[data-symbol=NOVA]').click();
  const detail=await page.locator('#company-detail').innerText();assert(detail.includes('競爭對手：')&&detail.includes('CHIP'),'NOVA detail names CHIP competitor');
- assert.equal(await page.locator('#company-count').innerText(),'10 家虛擬公司');await page.screenshot({path:path.resolve('docs/ten-company-rivals.png'),fullPage:true});
+ assert.equal(await page.locator('#company-count').innerText(),'10 檔');await page.screenshot({path:path.resolve('docs/ten-company-rivals.png'),fullPage:true});
  await page.setViewportSize({width:375,height:812});await page.locator('#company-select').selectOption('CHIP');assert((await page.locator('#company-detail').innerText()).includes('NOVA'));assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
  console.log('PASS:10 companies,NOVA→CHIPandCHIP→NOVA visible,375px overflow,noJSerrors');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

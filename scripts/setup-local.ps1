@@ -32,7 +32,7 @@ if($fresh){
     if($LASTEXITCODE -ne 0){throw 'MySQL initialization failed. See work/runtime/mysql-initialize.log.'}
 }
 $iniPath=Join-Path $runtimeRoot 'mysql-local.ini'
-$ini="[mysqld]`nbasedir=`"$($mysqlRoot.Replace('\','/'))`"`ndatadir=`"$($dataRoot.Replace('\','/'))`"`nport=$DatabasePort`nbind-address=127.0.0.1`nmysqlx=0`nlog-error=`"$($runtimeRoot.Replace('\','/'))/mysql-server.log`"`n"
+$ini="[mysqld]`nbasedir=`"$($mysqlRoot.Replace('\','/'))`"`ndatadir=`"$($dataRoot.Replace('\','/'))`"`nport=$DatabasePort`nbind-address=127.0.0.1`nmysqlx=0`n# price_bars_1m triggers are created by the app account; binary log stays on for point-in-time recovery`nlog_bin_trust_function_creators=1`nlog-error=`"$($runtimeRoot.Replace('\','/'))/mysql-server.log`"`n"
 [IO.File]::WriteAllText($iniPath,$ini,[Text.UTF8Encoding]::new($false))
 $running=Get-Process mysqld -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $mysqld}
 $service=Get-Service MarketSimMySQL -ErrorAction SilentlyContinue
