@@ -1,0 +1,73 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__) . '/src/bootstrap.php';
+if (!class_exists('MarketSim\\GameService')) { fwrite(STDERR, "FAIL: playable competition service is not implemented\n"); exit(1); }
+require dirname(__DIR__) . '/src/game-bootstrap.php';
+$db = gameDb();
+$config = require getenv('MARKET_DB_CONFIG');
+if (!str_ends_with($config['database'], '_test')) { throw new RuntimeException('Use an isolated _test database.'); }
+$db->exec(file_get_contents(dirname(__DIR__) . '/database/schema.sql'));
+$db->exec(file_get_contents(dirname(__DIR__) . '/database/agent-schema.sql'));
+$db->exec(file_get_contents(dirname(__DIR__) . '/database/relationships.sql'));
+require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
+MarketSim\TradingMigration::migrate($db);
+MarketSim\MarketInterventionMigration::migrate($db);
+$db->exec('SET FOREIGN_KEY_CHECKS=0');
+foreach (['market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
+$db->exec('SET FOREIGN_KEY_CHECKS=1');
+$game = gameService($db);
+$now = new DateTimeImmutable('2026-11-17T00:00:00Z');
+$checks=0;
+function ok(bool $condition, string $label): void { global $checks; if (!$condition) { throw new RuntimeException('FAIL: '.$label); } $checks++; }
+function denied(callable $call, string $tag): void { try { $call(); } catch (MarketSim\GameError $e) { ok($e->tag === $tag, 'rejected: '.$tag); return; } throw new RuntimeException('Expected rejection: '.$tag); }
+$game->seed($now);
+MarketSim\MarketCatalog::sync($db,require dirname(__DIR__).'/config/market.php');
+$s=$game->snapshot(null,$now);
+ok(count($s['companies'])===10 && $s['user']===null, 'public market');
+ok(count($s['companies'][0]['history'])>=30, 'warmup history');
+$user=$game->register('測試玩家','player_test','test-password',$now);
+ok($game->snapshot($user['id'],$now)['membership']['cash_cents']===10000000,'registration auto-credits100k');
+ok($game->login('PLAYER_TEST','test-password')['id']===$user['id'], 'canonical username login');
+denied(fn()=>$game->login('player_test','wrong'), 'bad_login');
+denied(fn()=>$game->register('另一玩家','PLAYER_TEST','test-password'), 'username_exists');
+(new MarketSim\Users($db))->register('長密碼測試','long_password',str_repeat('a',72).'X');
+denied(fn()=>$game->login('long_password',str_repeat('a',72).'Y'), 'bad_login');
+$game->join($user['id'],$now); $game->join($user['id'],$now);
+$s=$game->snapshot($user['id'],$now);
+ok($s['membership']['cash_cents']===10000000, 'join gives capital once');
+$price=$s['companies'][0]['price_cents']; $symbol=$s['companies'][0]['symbol'];
+$input=['symbol'=>$symbol,'side'=>'buy','quantity'=>100,'idempotency_key'=>'test-buy-0001'];
+$order=$game->order($user['id'],$input,$now);
+ok($order['amount_cents']===$price*100, 'exact integer purchase');
+ok($game->order($user['id'],$input,$now)['id']===$order['id'], 'idempotent order');
+$s=$game->snapshot($user['id'],$now);
+ok($s['membership']['cash_cents']===10000000-$price*100, 'deduct once');
+ok($s['portfolio']['equity_cents']===10000000, 'no money creation');
+denied(fn()=>$game->order($user['id'],array_replace($input,['quantity'=>101]),$now), 'key_conflict');
+denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'oversell-test','side'=>'sell','quantity'=>101]),$now), 'insufficient_shares');
+denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'overspend-test','quantity'=>1000000]),$now), 'insufficient_cash');
+denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'bad-qty-test','quantity'=>1.5]),$now), 'invalid_quantity');
+$sell=$game->order($user['id'],array_replace($input,['idempotency_key'=>'sell-test-0001','side'=>'sell','quantity'=>40]),$now);
+$s=$game->snapshot($user['id'],$now);
+ok($s['portfolio']['positions'][0]['quantity']===60, 'partial sell shares');
+ok($s['portfolio']['positions'][0]['cost_basis_cents']===$price*60, 'proportional cost');
+$game->order($user['id'],array_replace($input,['idempotency_key'=>'sell-test-0002','side'=>'sell','quantity'=>60]),$now);
+ok($game->snapshot($user['id'],$now)['portfolio']['positions']===[], 'full liquidation');
+ok((int)$db->query('SELECT SUM(delta_cents) FROM cash_ledger WHERE membership_id='.$s['membership']['id'])->fetchColumn()===10000000, 'ledger reconciles');
+$tickTime=$now->modify('+30 seconds');
+$game->tick($tickTime);
+$batchCount=(int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn();
+$game->tick($tickTime);
+ok((int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn()===$batchCount, 'tick deduplicated');
+ok((int)$db->query('SELECT COUNT(*) FROM game_events')->fetchColumn()===1, 'first scheduled event');
+denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'stale-test-0001']),$now->modify('+200 seconds')), 'stale_market');
+$db->exec("UPDATE competitions SET ends_at='2026-11-17 00:01:00' WHERE id=1");
+denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'closed-test-0001']),$now->modify('+61 seconds')), 'competition_closed');
+$game->tick($now->modify('+61 seconds'));
+$s=$game->snapshot($user['id'],$now->modify('+61 seconds'));
+ok($s['competition']['status']==='closed', 'closed contest');
+ok((int)$db->query('SELECT COUNT(*) FROM final_results')->fetchColumn()===1, 'final snapshot for each registered participant');
+$game->tick($now->modify('+62 seconds'));
+ok((int)$db->query('SELECT COUNT(*) FROM final_results')->fetchColumn()===1, 'close idempotent');
+ok($game->order($user['id'],$input,$now->modify('+62 seconds'))['id']===$order['id'], 'replay after close');
+echo "PASS: $checks game integration assertions\n";

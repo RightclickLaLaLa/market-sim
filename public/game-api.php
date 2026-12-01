@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__).'/src/game-bootstrap.php';
+ini_set('display_errors','0');
+header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); header('X-Content-Type-Options: nosniff');
+function gameReply(int $status,array $body): never { http_response_code($status);echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit; }
+try {
+    // Public history bypasses sessions, account lookups and full market snapshots.
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService(gameDb()))->query($_GET,utcNow()));
+    session_start(webSessionOptions());
+    $userId=isset($_SESSION['user_id'])?(int)$_SESSION['user_id']:null;
+    $db=gameDb();
+    $viewer=$userId?(new MarketSim\Users($db))->get($userId):null;
+    if(!$viewer||$viewer['is_demo']||$viewer['username']===null){$userId=null;unset($_SESSION['user_id']);}
+    $method=$_SERVER['REQUEST_METHOD'];
+    if($method==='GET') {
+        session_write_close();
+        $resource=$_GET['resource']??'';
+        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
+        if($resource==='admin_market_events')gameReply(200,['interventions'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->listAdmin($userId,utcNow())]);
+        if($resource==='api_activity')gameReply(200,['activity'=>(new MarketSim\AgentAudit($db))->listOwn($userId)]);
+        if($resource==='api_keys')gameReply(200,['keys'=>(new MarketSim\ApiKeys($db))->list($userId)]);
+        if($resource==='admin')gameReply(200,(new MarketSim\AdminFunding($db))->summary($userId,utcNow()));
+        if(isset($_GET['view'])&&!is_string($_GET['view']))gameReply(422,['error'=>'行情檢視格式不正確。','code'=>'invalid_view']);
+        gameReply(200,gameService($db)->snapshot($userId,utcNow(),($_GET['view']??'')==='lite'));
+    }
+    if($method!=='POST') {session_write_close();header('Allow: GET, POST');gameReply(405,['error'=>'僅支援 GET 與 POST。']);}
+    if(empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))gameReply(403,['error'=>'驗證已失效，請重新整理頁面後再試。']);
+    if(strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'')[0]))!=='application/json')gameReply(415,['error'=>'請使用 JSON 格式。']);
+    $raw=file_get_contents('php://input',false,null,0,8193);if($raw===false||strlen($raw)>8192)gameReply(413,['error'=>'請求內容過大。']);
+    try{$body=json_decode($raw,false,16,JSON_THROW_ON_ERROR);}catch(JsonException $e){gameReply(400,['error'=>'JSON 格式不正確。']);}
+    if(!$body instanceof stdClass)gameReply(422,['error'=>'請提供 JSON 物件。']);
+    $data=(array)$body;$action=$data['action']??null;
+    if(!is_string($action))gameReply(422,['error'=>'請指定操作。']);
+    if($action==='demo')gameReply(403,['error'=>'遊客體驗已停用，請註冊個人帳號。','code'=>'guest_disabled']);
+    if(in_array($action,['login','register'],true)) {
+        $source=$_SERVER['REMOTE_ADDR']??'unknown';
+        if(in_array($source,['127.0.0.1','::1'],true)&&filter_var($_SERVER['HTTP_CF_CONNECTING_IP']??'',FILTER_VALIDATE_IP))$source=$_SERVER['HTTP_CF_CONNECTING_IP'];
+        $limiter=new MarketSim\AuthLimits($db);
+        $identifier=$action==='register'?($data['name']??$data['username']??''):($data['username']??$data['name']??'');
+        $limiter->attempt(is_string($identifier)?$identifier:'',$source,utcNow());
+    }
+    foreach(['name','username','password'] as $field)if(isset($data[$field])&&!is_string($data[$field]))gameReply(422,['error'=>'帳號欄位格式不正確。']);
+    if($action==='logout') { unset($_SESSION['user_id']);session_regenerate_id(true);session_write_close();gameReply(200,['ok'=>true]); }
+    $game=gameService($db);
+    if($action==='register'||$action==='login') {
+        $accountName=$data['name']??$data['username']??'';
+        $user=match($action){'register'=>$game->register($accountName,$accountName,$data['password']??''),'login'=>$game->login($data['username']??$data['name']??'',$data['password']??'')};
+        $limiter->clearUsername($user['username']);
+        session_regenerate_id(true);$_SESSION['user_id']=$user['id'];session_write_close();gameReply(200,['ok'=>true,'user'=>$user]);
+    }
+    session_write_close();
+    if($userId===null)gameReply(401,['error'=>'請先註冊個人帳號並登入。','code'=>'not_logged_in']);
+    if($action==='create_api_key'){
+        if(!is_string($data['label']??null)||!is_string($data['scope']??null))gameReply(422,['error'=>'請指定金鑰名稱與權限。']);
+        gameReply(201,['ok'=>true]+(new MarketSim\ApiKeys($db))->create($userId,$data['label'],$data['scope']));
+    }
+    if($action==='revoke_api_key'){
+        if(!is_int($data['id']??null)||$data['id']<1)gameReply(422,['error'=>'金鑰編號不正確。']);
+        (new MarketSim\ApiKeys($db))->revoke($userId,$data['id']);gameReply(200,['ok'=>true]);
+    }
+    if($action==='join') {$game->join($userId,utcNow());gameReply(200,['ok'=>true]);}
+    if($action==='admin_cancel_market_event'){
+        if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))gameReply(422,['error'=>'請提供事件編號及終止原因。','code'=>'invalid_event']);
+        gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->cancel($userId,null,$data['event_id'],$data['reason'],utcNow(),true)]);
+    }
+    if($action==='admin_grant'){
+        if(!is_string($data['username']??null)||!is_int($data['amount_cents']??null)||!is_string($data['reason']??null)||!is_string($data['idempotency_key']??null))gameReply(422,['error'=>'請填寫帳號、整數金額、原因與請求識別碼。']);
+        gameReply(200,['ok'=>true,'grant'=>(new MarketSim\AdminFunding($db))->grant($userId,$data['username'],$data['amount_cents'],$data['reason'],$data['idempotency_key'],utcNow())]);
+    }
+    if($action==='order')gameReply(200,['ok'=>true,'order'=>$game->order($userId,$data,utcNow())]);
+    if($action==='cancel_order'){
+        if(!is_int($data['instruction_id']??null)||$data['instruction_id']<1)gameReply(422,['error'=>'委託編號不正確。','code'=>'invalid_instruction']);
+        gameReply(200,['ok'=>true,'instruction'=>$game->cancelOrder($userId,$data['instruction_id'],utcNow())]);
+    }
+    gameReply(422,['error'=>'不支援的操作。']);
+}catch(MarketSim\HistoryIntervalError $e){gameReply(422,['error'=>$e->getMessage(),'code'=>'interval_too_fine','suggested_interval'=>$e->suggestedInterval]);}
+catch(MarketSim\GameError $e){if($e->status===429)header('Retry-After: '.($limiter->retryAfter??600));gameReply($e->status,['error'=>$e->getMessage(),'code'=>$e->tag]);}
+catch(Throwable $e){error_log((string)$e);gameReply(500,['error'=>'暫時無法完成操作，請稍後重試；若已下單，請先查看成交紀錄。','code'=>'server_error']);}

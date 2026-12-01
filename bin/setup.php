@@ -1,0 +1,18 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__).'/src/game-bootstrap.php';
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+$db=gameDb();$db->exec(file_get_contents(dirname(__DIR__).'/database/schema.sql'));
+if(!$db->query("SHOW COLUMNS FROM users LIKE 'username'")->fetch()){$db->exec('ALTER TABLE users ADD COLUMN username VARCHAR(32) NULL UNIQUE AFTER name');}
+$db->exec('ALTER TABLE users MODIFY email VARCHAR(190) NULL');
+$agentSchema=dirname(__DIR__).'/database/agent-schema.sql';if(is_file($agentSchema))$db->exec(file_get_contents($agentSchema));
+require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
+MarketSim\TradingMigration::migrate($db);
+MarketSim\MarketInterventionMigration::migrate($db);
+gameService($db)->seed(utcNow());
+$relationshipSchema=dirname(__DIR__).'/database/relationships.sql';
+if(is_file($relationshipSchema)){
+    $db->exec(file_get_contents($relationshipSchema));
+    MarketSim\MarketCatalog::sync($db,require dirname(__DIR__).'/config/market.php');
+}
+echo "Schema ready; fictional demo competition initialized.\n";

@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}});let history;
+ await page.route('http://readability.test/**',async route=>route.request().url().includes('/game-api.php')?route.fulfill({json:history}):route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><div id="chart"></div>'}));
+ const start=Date.parse('2026-11-01T00:00:00Z'),end=Date.parse('2026-12-01T00:00:00Z'),available=start+16*86400000;
+ const make=(time,price)=>({at:new Date(time).toISOString(),first_at:new Date(time).toISOString(),last_at:new Date(time).toISOString(),open_cents:price,high_cents:price,low_cents:price,close_cents:price,count:1,gap_before:true,incomplete:false});
+ const gaps=Array.from({length:25},(_,i)=>({from:new Date(available+10000+i*200).toISOString(),to:new Date(available+10100+i*200).toISOString()}));
+ gaps.push({from:new Date(available+3600000).toISOString(),to:new Date(available+86400000).toISOString()});
+ history={symbol:'NOVA',available:{from:new Date(available).toISOString(),to:new Date(end).toISOString()},requested:{from:new Date(start).toISOString(),to:new Date(end).toISOString()},interval_seconds:3600,points:[make(available,100),make(available+3600000,40000),make(end,5750)],gaps,gap_count:gaps.length,has_partial_bar:false};
+ await page.goto('http://readability.test/');await page.addStyleTag({content:fs.readFileSync(path.join(__dirname,'../public/history-chart.css'),'utf8')});await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,'../public/history-chart.js'),'utf8')});
+ await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'NOVA'}));await page.waitForSelector('.mh-line',{state:'attached'});
+ assert.equal(await page.evaluate(()=>chart.view.from),available,'preset clamps empty pre-market prefix to available history');
+ const labels=await page.locator('.mh-svg text[x="48"]').allTextContents();assert(labels.every(text=>!text.startsWith('-')),'positive quote data never draws negative price ticks');
+ assert.equal(await page.locator('.mh-gap-label').count(),0,'no overlapping per-gap text labels');
+ assert((await page.locator('.mh-gap').count())<gaps.length,'pixel-overlapping gap backgrounds merge');
+ const gapBox=await page.evaluate(()=>{const r=chart.svg.getBoundingClientRect(),time=Date.parse(chart.data.gaps.at(-1).from)+3600000;return {x:r.x+chart.scale.x(time)/chart.svgWidth*r.width,y:r.y+80};});
+ await page.mouse.move(gapBox.x,gapBox.y);assert(await page.locator('.mh-gap-tooltip').isVisible(),'gap explanation appears on hover');assert((await page.locator('.mh-gap-tooltip').innerText()).includes('無報價'));assert(await page.locator('.mh-tooltip').isHidden(),'no fabricated price in missing period');
+ await page.evaluate(({from,to})=>{chart.live=false;chart.range={from,to};chart.fetchHistory();},{from:start,to:end});await page.waitForFunction(()=>!chart.controller);
+ assert.equal(await page.evaluate(()=>chart.view.from),start,'explicit historical range keeps user-selected boundaries');
+ await page.setViewportSize({width:375,height:812});await page.evaluate(()=>chart.draw());assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ console.log('PASS month-range focus, nonnegative price scale, merged subtle gaps, hover explanation, custom range preservation and mobile');
+}finally{await browser.close();}})().catch(error=>{console.error(error);process.exit(1)});

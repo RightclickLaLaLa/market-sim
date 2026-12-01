@@ -1,0 +1,141 @@
+> 2026-11-25：已清除正式網站的 27 個測試帳號，保留 Rightclick、Tim；市場改為真正不限期（ends_at=NULL）。目前資料庫設計見 [docs/13-current-database-design.md](docs/13-current-database-design.md)。
+
+# 潮汐市場：公開行情與帳號制模擬投資競賽
+
+2026-12-01 AI Agent 接入已完善：[公開入口](https://rightclickhohoho.dpdns.org/agent.php)、機器指南／能力清單、bootstrap、零成交預檢、依識別碼查回、標準函式庫Python客戶端及本人活動紀錄。獨立陌生Agent已依公開文件完成隔離市場預檢→掛單→查回→撤單；操作與證據見 [docs/24-agent-onboarding-verification.md](docs/24-agent-onboarding-verification.md)。
+
+2026-12-01：歷史圖表已支援快捷時長、自訂日期／最近 N 時長、獨立資料間隔、折線／報價 K 線、縮放拖曳與回到即時；手機直接選股、固定確認區及庫存快捷賣出／買回同步上線。操作、API 與驗收見 [docs/20-history-ux-verification.md](docs/20-history-ux-verification.md)。
+
+2026-11-25 交易工作台更新：桌面行情／走勢／下單三欄、手機行情／交易／帳戶分頁；買進、賣出、放空、買回均支援市價及可撤銷的限價委託。放空需 100% 自有保證金，賣出款鎖定，維持率低於 130% 由市場 worker 強制買回。這是課程專題的簡化規則，沒有借券費、部分成交或玩家間委託簿。完整規則見 [docs/14-trading-workspace-design.md](docs/14-trading-workspace-design.md)。
+
+網站：**https://rightclickhohoho.dpdns.org/**  
+本機：http://127.0.0.1:8080  
+原 market 子網域保留為相容入口。
+
+## 使用方式
+
+1. 未登入可看 10 間公司的行情、走勢、事件與排行榜，不能買賣或操作私人帳戶。
+2. 註冊／登入只需「名稱＋密碼」。名稱可用中文，1–40 字、不可重複；密碼至少 8 字元。不需要另一個使用者名稱、Email、學號或驗證信。
+3. 新註冊帳號自動加入目前進行中的競賽，取得一次 **10 萬元**虛擬本金。重複登入、join 或重送請求不會補發。
+4. 選公司、閱讀事件、輸入股數，檢查後確認買入／賣出；個人資產頁顯示持股、成交與發放紀錄。
+5. 玩家沒有儲值、重設本金、每日領錢或自動補款功能。資金不足時由管理員視情況手動發放，須填金額與原因。
+
+本機目前已將 **Rightclick** 設為管理員。請以該名稱及原密碼登入，進入「資金管理」。本專案不保存或公開其明文密碼。重新部署時不會自動把同名新帳號升權。
+
+名稱是帳號唯一識別，不是自然人身分驗證。舊版已註冊帳號可使用原帳號字串登入；舊資料與餘額保留。舊體驗帳號不能操作或列入正式排行。
+
+## 市場速度與波動
+
+報價每 **5 秒**更新，前景畫面每 **1 秒**同步，事件每 **30 秒**產生。提高市場／個股噪音與事件強度，單次變動上限 **±2.5%**。規則與驗證見 [docs/12-fast-market.md](docs/12-fast-market.md)。
+
+## 10 間公司與競爭連動
+
+| 產業 | 公司 | 競爭對手 |
+|---|---|---|
+| 科技 | 星河科技 NOVA | 晶禾電子 CHIP |
+| 能源 | 日曜能源 SUN | 綠川電力 GRID |
+| 消費 | 森日生活 MORI | 味境食品 TASTE |
+| 汽車／移動 | 峰岳汽車 APEX | 伏特動力 VOLT |
+| 金融 | 安信金融 BANK | 新程金控 NEXO |
+
+以上每列是雙向競爭關係，共 10 間、5 組。公司詳情會顯示對手。部分公司消息的直接事件影響會以 **50% 反向**傳給對手：例如 NOVA 事件偏移 +0.20%，CHIP 偏移 −0.10%。中性消息不產生反向影響；整體市場／產業事件對受影響公司直接作用，不另外反向套用。
+
+這是虛構教學規則。股價每 5 秒由事件、市場噪音及個股噪音共同更新，事件偏移不是保證漲跌幅。模板消息每 30 秒產生，新規則版本為 3，舊消息紀錄保留。尚未接 AI 模型或真實股票資料。
+
+## 資金、排名與管理員
+
+- 初始本金、交易、管理員發放使用獨立現金流水類型，皆以整數分計算。
+- 管理員每筆可發放 1–100,000 元；指定帳號、金額及 2–200 字原因後確認。只有後端驗證為 admin 的帳號能執行。
+- 發放有管理員、收款會員、金額、原因、時間、唯一請求識別碼；重送同一筆只入帳一次。斷線可確認原筆，不會新增一筆。
+- 發放計入投入本金，不算投資獲利；報酬率基準為個別初始本金加累計發放。排名維持總資產排序，另顯示累計發放供比較。
+- 舊帳號實際初始本金及現金保留，不會因新規則改成 10 萬而被扣款或錯算報酬。
+- 管理員角色由本機 CLI 指定，不由註冊順序、前端欄位或 agent 決定；角色異動另有審計。
+
+```powershell
+& '../../work/runtime/php/php.exe' bin/admin.php promote '--username=Rightclick'
+# 移除管理員權限：
+& '../../work/runtime/php/php.exe' bin/admin.php demote '--username=Rightclick'
+```
+
+詳細管理說明：[docs/10-admin-funding.md](docs/10-admin-funding.md)。
+
+## Agent API
+
+登入後至「API 金鑰」建立 read／trade 金鑰，明文只顯示一次，可撤銷。agent 不需取得你的密碼。
+
+- API：`https://rightclickhohoho.dpdns.org/agent-api.php`
+- OpenAPI：`agent-openapi.json`（網頁提供帶版本的規格連結，避免舊快取）
+- 用法：[docs/07-agent-api-reference.md](docs/07-agent-api-reference.md)
+
+```bash
+curl 'https://rightclickhohoho.dpdns.org/agent-api.php?resource=market' \
+  -H 'Authorization: Bearer YOUR_API_KEY'
+```
+
+read 可讀市場、本人資產、訂單、事件與排行；trade 另可加入及下單。即使擁有人是管理員，trade 金鑰也不能發放資金。新訂單用新 idempotency_key；重試原筆沿用原 key，網頁與 agent 共用帳本與去重。
+
+金鑰只存 SHA-256 雜湊，每把每分鐘 60 次，超過回 429／Retry-After；agent_audit 不記錄密碼或 Bearer 原文。金鑰不可放到公開文件或版本庫。
+
+## 啟停與部署
+
+PHP 8.4.27（PDO MySQL、Argon2id）＋ MySQL 8.4.13 InnoDB。網站目前用 PHP 內建伺服器，Apache 正式部署尚未配置。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1
+# 一併正常關閉本專案 MySQL：
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1 -Database
+```
+
+可攜式環境及資料位於工作區 work/runtime；連線設定位於 storage，不在原始碼包。專案預期位於 outputs/market-sim；搬移時檢查 ../../work/runtime 相對位置。setup 只補缺少的公司／歷史報價及關係，不覆寫原股價、持股或餘額。
+
+Cloudflare 主網域根路由轉到本機 8080，原 `/rpc`、`/relayer`、`/ai` 路由保留。公開 HTTP 轉 HTTPS，session 使用 Secure／HttpOnly／SameSite。電腦、資料庫、網站與 worker 須保持執行；Cloudflared 原有服務自動啟動。
+
+## 測試與文件
+
+以下破壞性測試只允許獨立 market_sim_test，不能改指正式資料。
+
+```powershell
+$php = '../../work/runtime/php/php.exe'
+& $php tests/run.php
+& $php tests/competition-events.php
+$env:MARKET_DB_CONFIG = (Resolve-Path storage/db.test.php).Path
+& $php tests/game.php
+python tests/concurrency.py $php
+python tests/public-policy.py $php
+& $php tests/funding.php
+& $php tests/agent.php
+& $php tests/history.php
+python tests/history-http.py $php
+& $php tests/trading.php
+& $php tests/reset-clock.php
+& $php tests/trading-api.php
+python tests/trading-concurrency.py $php
+& $php tests/simple-auth.php
+& $php tests/catalog-migration.php
+& $php tests/agent-onboarding.php
+& $php tests/agent-onboarding-http.php
+& $php tests/agent-discovery.php
+& $php tests/agent-page-nojs.php
+& $php tests/market-interventions.php
+& $php tests/market-interventions-concurrency.php
+& $php tests/market-interventions-http.php
+& $php tests/market-interventions-effects.php
+& $php tests/market.php
+& $php tests/linked-market.php
+Remove-Item Env:MARKET_DB_CONFIG
+```
+
+game.php 重建測試資料；market／linked-market 使用測試時鐘，最後執行。已驗證雙欄中文名稱註冊、權限、一次性本金、並行買賣、管理員發放、重送與斷線、競爭影響、10 公司歷史遷移及桌面／手機實際操作。
+
+最新需求與規則：[09](docs/09-public-view-and-funding.md)、[10](docs/10-admin-funding.md)、[11](docs/11-competitor-market.md)。早期文件保留為歷程，不代表目前限制。仍為一場預建競賽，沒有競賽建立／重設管理頁或密碼找回。
+
+## 管理員市場事件 Agent（API 2.3.0）
+
+管理員可另外建立 `market_events` 專用金鑰，交給具 HTTP 能力的外部 Agent；這不會啟動伺服器內的 AI 模型。接入頁提供獨立事件指令，不含金鑰，固定使用目前網站 origin。一般 read／trade 金鑰不具事件權限，事件金鑰也不能交易、加入、發放資金或查私人交易資料；每次使用會重新驗證管理員角色。
+
+先 bootstrap 確認 `permissions.market_events` 與 `readiness.ready_for_market_events`，再 `preview_market_event`，有管理員對具體事件的明確授權後才 `publish_market_event`。程式依分級選定並保存效果，不能指定股價或任意 bps。事件在下一個 5 秒批次起生效，期限 15–120 秒、5 秒倍數。每帳號跨金鑰冷卻 30 秒，最多 3 則未結束事件，全市場最多 5 則，包含待生效事件。
+
+`GET resource=market_interventions` 查本人審計，可用原 `idempotency_key` 回查不明結果；同帳號跨 key 去重，同 key 不同內容回 409。`cancel_market_event` 只能終止本人事件，網頁管理員可終止所有管理員 Agent 事件。終止只停止後續報價影響，不回寫歷史；撤銷金鑰不會終止已發布事件。公開消息標示管理員 Agent 與發布者，原因與金鑰標籤只在私人審計顯示。
+
+完整契約與 Python 指令見 [公開指南](public/agent-guide.md)、[OpenAPI](public/agent-openapi.json)，設計見 [26](docs/26-market-event-agent-design.md)、實作計畫見 [27](docs/27-market-event-agent-plan.md)、驗收見 [28](docs/28-market-event-agent-verification.md)。正式網站不發布範例事件；隔離驗收另需明確授權。

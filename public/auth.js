@@ -1,0 +1,7 @@
+'use strict';
+const $=s=>document.querySelector(s);let mode='login',busy=false;
+function switchMode(next){if(busy)return;mode=next;const reg=mode==='register';$('#login-tab').setAttribute('aria-pressed',String(!reg));$('#register-tab').setAttribute('aria-pressed',String(reg));$('#auth-heading').textContent=reg?'建立你的投資帳號':'歡迎回來';$('#auth-description').textContent=reg?'只需名稱與密碼；註冊即取得 10 萬虛擬本金。':'登入後繼續你的投資挑戰。';$('#password').autocomplete=reg?'new-password':'current-password';$('#wall-submit').textContent=reg?'建立帳號並登入':'登入市場';$('#wall-error').textContent=''}
+$('#login-tab').onclick=()=>switchMode('login');$('#register-tab').onclick=()=>switchMode('register');
+$('#wall-form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('#wall-submit').disabled=true;$('#wall-error').textContent='';const data=Object.fromEntries(new FormData(e.target));data.name=data.name.trim();data.action=mode;try{const r=await fetch('game-api.php',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':$('meta[name="csrf-token"]').content},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||'目前無法登入，請稍後再試。');location.assign('./')}catch(err){$('#wall-error').textContent=err.name==='TimeoutError'||err.name==='TypeError'?'連線中斷，請檢查網路後重試。':err.message}finally{busy=false;$('#wall-submit').disabled=false}};
+
+if(new URLSearchParams(location.search).get('auth')==='register')switchMode('register');
