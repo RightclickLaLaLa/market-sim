@@ -8,6 +8,8 @@
 
 2026-11-25 交易工作台更新：桌面行情／走勢／下單三欄、手機行情／交易／帳戶分頁；買進、賣出、放空、買回均支援市價及可撤銷的限價委託。放空需 100% 自有保證金，賣出款鎖定，維持率低於 130% 由市場 worker 強制買回。這是課程專題的簡化規則，沒有借券費、部分成交或玩家間委託簿。完整規則見 [docs/14-trading-workspace-design.md](docs/14-trading-workspace-design.md)。
 
+**課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、負載測試）、[ER 圖](docs/er-diagram.md)。
+
 網站：**https://rightclickhohoho.dpdns.org/**  
 本機：http://127.0.0.1:8080  
 原 market 子網域保留為相容入口。

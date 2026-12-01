@@ -1,0 +1,234 @@
+# ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
+
+資料庫 `market_sim`：21 張表、37 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+
+```mermaid
+erDiagram
+    users ||--o{ admin_grants : "actor_user_id"
+    memberships ||--o{ admin_grants : "membership_id"
+    users ||--o{ admin_role_audit : "user_id"
+    api_keys ||--o{ agent_audit : "api_key_id"
+    users ||--o{ agent_audit : "user_id"
+    orders |o--o{ agent_audit : "order_id"
+    users ||--o{ api_keys : "user_id"
+    memberships ||--o{ cash_ledger : "membership_id"
+    orders |o--o| cash_ledger : "order_id"
+    admin_grants |o--o| cash_ledger : "grant_id"
+    companies ||--o{ company_relationships : "company_symbol"
+    companies ||--o{ company_relationships : "rival_symbol"
+    game_events ||--o{ event_impacts : "event_id"
+    companies ||--o{ event_impacts : "symbol"
+    memberships ||--o| final_results : "membership_id"
+    market_batches ||--o{ final_results : "batch_id"
+    competitions ||--o{ game_events : "competition_id"
+    competitions ||--o{ market_batches : "competition_id"
+    competitions ||--o{ market_interventions : "competition_id"
+    users ||--o{ market_interventions : "actor_user_id"
+    api_keys ||--o{ market_interventions : "api_key_id"
+    game_events ||--o| market_interventions : "event_id"
+    users |o--o{ market_interventions : "cancelled_by_user_id"
+    competitions ||--o{ memberships : "competition_id"
+    users ||--o{ memberships : "user_id"
+    memberships ||--o{ orders : "membership_id"
+    companies ||--o{ orders : "symbol"
+    market_batches ||--o{ orders : "batch_id"
+    memberships ||--o{ positions : "membership_id"
+    companies ||--o{ positions : "symbol"
+    market_batches ||--o{ prices : "batch_id"
+    companies ||--o{ prices : "symbol"
+    memberships ||--o{ short_positions : "membership_id"
+    companies ||--o{ short_positions : "symbol"
+    memberships ||--o{ trade_instructions : "membership_id"
+    companies ||--o{ trade_instructions : "symbol"
+    orders |o--o| trade_instructions : "order_id"
+    admin_grants {
+        bigint id PK
+        bigint actor_user_id FK
+        bigint membership_id FK
+        bigint amount_cents
+        varchar reason
+        varchar idempotency_key
+        char request_hash
+        datetime created_at
+    }
+    admin_role_audit {
+        bigint id PK
+        bigint user_id FK
+        enum previous_role
+        enum new_role
+        varchar source
+        datetime created_at
+    }
+    agent_audit {
+        bigint id PK
+        bigint api_key_id FK
+        bigint user_id FK
+        varchar resource
+        varchar method
+        smallint status_code
+        bigint order_id FK
+        datetime created_at
+    }
+    api_keys {
+        bigint id PK
+        bigint user_id FK
+        char token_hash UK
+        varchar label
+        enum scope
+        datetime created_at
+        datetime last_used_at
+        datetime revoked_at
+        datetime rate_window_at
+        int rate_count
+    }
+    auth_limits {
+        char key_hash PK
+        datetime window_started_at
+        int attempt_count
+        datetime last_attempt_at
+    }
+    cash_ledger {
+        bigint id PK
+        bigint membership_id FK
+        bigint order_id FK,UK
+        bigint delta_cents
+        bigint balance_after_cents
+        bigint grant_id FK,UK
+        enum entry_type
+    }
+    companies {
+        varchar symbol PK
+        varchar name
+        varchar sector_code
+        varchar sector
+        int initial_price_cents
+    }
+    company_relationships {
+        varchar company_symbol PK,FK
+        varchar rival_symbol PK,FK
+        int ratio_bps
+    }
+    competitions {
+        int id PK
+        varchar name
+        datetime starts_at
+        datetime ends_at
+        enum status
+        bigint initial_cash_cents
+        datetime last_tick_at
+        datetime next_tick_at
+        datetime next_event_at
+        datetime worker_heartbeat_at
+    }
+    event_impacts {
+        char event_id PK,FK
+        varchar symbol PK,FK
+        int impact_bps
+    }
+    final_results {
+        bigint membership_id PK,FK
+        bigint batch_id FK
+        bigint cash_cents
+        bigint holdings_value_cents
+        bigint equity_cents
+        int final_rank
+    }
+    game_events {
+        char id PK
+        int competition_id FK
+        json payload
+        datetime active_at
+        datetime expires_at
+        datetime generation_slot
+        varchar generation_kind
+    }
+    market_batches {
+        bigint id PK
+        int competition_id FK
+        datetime slot_at
+    }
+    market_interventions {
+        bigint id PK
+        int competition_id FK
+        bigint actor_user_id FK
+        bigint api_key_id FK
+        char event_id FK,UK
+        varchar idempotency_key
+        char request_hash
+        varchar reason
+        datetime created_at
+        datetime cancelled_at
+        bigint cancelled_by_user_id FK
+        varchar cancel_reason
+    }
+    memberships {
+        bigint id PK
+        int competition_id FK
+        bigint user_id FK
+        bigint cash_cents
+        bigint initial_cash_cents
+    }
+    orders {
+        bigint id PK
+        bigint membership_id FK
+        varchar symbol FK
+        enum side
+        int quantity
+        bigint batch_id FK
+        int price_cents
+        bigint amount_cents
+        varchar idempotency_key
+        char request_hash
+        datetime created_at
+        enum source
+    }
+    positions {
+        bigint membership_id PK,FK
+        varchar symbol PK,FK
+        bigint quantity
+        bigint cost_basis_cents
+    }
+    prices {
+        bigint batch_id PK,FK
+        varchar symbol PK,FK
+        int price_cents
+        int change_bps
+        int noise_bps
+        int event_bps
+    }
+    short_positions {
+        bigint membership_id PK,FK
+        varchar symbol PK,FK
+        bigint quantity
+        bigint proceeds_cents
+        bigint collateral_cents
+        varchar risk_error
+    }
+    trade_instructions {
+        bigint id PK
+        bigint membership_id FK
+        varchar symbol FK
+        enum side
+        enum order_type
+        int quantity
+        int limit_price_cents
+        enum status
+        bigint reserved_cash_cents
+        varchar idempotency_key
+        char request_hash
+        datetime created_at
+        datetime completed_at
+        varchar reason
+        bigint order_id FK,UK
+    }
+    users {
+        bigint id PK
+        varchar name
+        varchar username UK
+        varchar email UK
+        varchar password_hash
+        tinyint is_demo
+        datetime created_at
+        enum role
+    }
+```
