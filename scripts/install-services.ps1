@@ -26,6 +26,7 @@ function Remove-ServiceIfPresent([string]$name) {
 }
 
 if ($Uninstall) {
+    Unregister-ScheduledTask -TaskName MarketSimBackup -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName MarketSimWatchdog -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName MarketSimWorker -Confirm:$false -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='php.exe'" | Where-Object { $_.CommandLine -like '*market-worker.php*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
@@ -74,6 +75,11 @@ Start-ScheduledTask -TaskName MarketSimWorker
 $wdAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'watchdog.ps1')`"" -WorkingDirectory $projectRoot
 $wdSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName MarketSimWatchdog -Action $wdAction -Trigger @($boot, $everyMinute) -Settings $wdSettings -Principal $principal -Description 'Market-sim: restart stopped services, clear orphaned MySQL.' -Force | Out-Null
+
+# 7. Daily backup at 04:00 (keeps 14; set MARKET_BACKUP_COPY_TO machine-wide for an off-disk copy).
+$bkAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'backup.ps1')`"" -WorkingDirectory $projectRoot
+$bkSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName MarketSimBackup -Action $bkAction -Trigger (New-ScheduledTaskTrigger -Daily -At '04:00') -Settings $bkSettings -Principal $principal -Description 'Market-sim: daily mysqldump to work/db-backups.' -Force | Out-Null
 
 Start-Sleep 5
 $status = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 15

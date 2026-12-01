@@ -78,18 +78,36 @@ read 可讀市場、本人資產、訂單、事件與排行；trade 另可加入
 
 ## 啟停與部署
 
-PHP 8.4.27（PDO MySQL、Argon2id）＋ MySQL 8.4.13 InnoDB。網站目前用 PHP 內建伺服器，Apache 正式部署尚未配置。
+Apache 2.4（mod_fcgid，最多 32 個 php-cgi 同時處理請求）＋ PHP 8.4.27（opcache、PDO MySQL、Argon2id）＋ MySQL 8.4.13 InnoDB。執行環境都放在工作區的 `work/runtime`（apache、php、mysql、mysql-data），專案要放在 `outputs/market-sim`，搬移時保持 `../../work/runtime` 的相對位置。
+
+**常駐安裝（以系統管理員執行一次，重複執行也安全）：**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-services.ps1
+```
+
+| 項目 | 類型 | 行為 |
+|---|---|---|
+| MarketSimMySQL | Windows 服務 | 開機自動啟動；異常終止後 5／10／30 秒自動重啟 |
+| MarketSimApache | Windows 服務 | 開機自動啟動、依賴 MySQL；異常終止後自動重啟；只聽 127.0.0.1:8080 |
+| MarketSimWorker | 排程工作（SYSTEM） | 開機啟動並每分鐘檢查，worker 停止時一分鐘內重新啟動；連續 15 次失敗會自行結束以重建 DB 連線 |
+| MarketSimWatchdog | 排程工作（SYSTEM） | 每分鐘把停住的服務拉起來，並優雅關閉卡住資料檔的孤兒 mysqld |
+| MarketSimBackup | 排程工作（SYSTEM） | 每天 04:00 用 mysqldump 備份到 `work/db-backups`，保留 14 份 |
+
+已實測：強制終止 worker 50 秒內恢復、Apache 6 秒、MySQL 孤兒程序約 106 秒恢復報價。重新開機尚未實測。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1
-# 一併正常關閉本專案 MySQL：
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1 -Database
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1            # 停網站與 worker（會停用 worker 排程，直到 start）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1 -Database  # 一併停 MySQL
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-services.ps1 -Uninstall  # 移除服務，改回手動模式
 ```
 
-可攜式環境及資料位於工作區 work/runtime；連線設定位於 storage，不在原始碼包。專案預期位於 outputs/market-sim；搬移時檢查 ../../work/runtime 相對位置。setup 只補缺少的公司／歷史報價及關係，不覆寫原股價、持股或餘額。
+**備份與還原：** `scripts/backup.ps1` 隨時可手動執行。設定系統環境變數 `MARKET_BACKUP_COPY_TO`（例如外接硬碟或雲端同步資料夾），每份備份就會另外複製一份到那裡。`scripts/restore.ps1 -BackupFile <檔案>` 預設還原到獨立的 `market_sim_restore` 供檢查；要覆蓋正式資料庫必須先停站，並加 `-Database market_sim -Force`。
 
-Cloudflare 主網域根路由轉到本機 8080，原 `/rpc`、`/relayer`、`/ai` 路由保留。公開 HTTP 轉 HTTPS，session 使用 Secure／HttpOnly／SameSite。電腦、資料庫、網站與 worker 須保持執行；Cloudflared 原有服務自動啟動。
+**負載測試：** `python tests/load-test.py http://127.0.0.1:8080 150 25` 模擬 150 位每秒輪詢的訪客（唯讀）。實測：舊 PHP 內建伺服器 50 人時中位數 1.4 秒、p95 12.5 秒；Apache 在 150 人時中位數 48 毫秒、約 125 req/s、零錯誤。
+
+Cloudflare 主網域根路由轉到本機 8080，原 `/rpc`、`/relayer`、`/ai` 路由保留。公開 HTTP 會轉成 HTTPS，session 使用 Secure／HttpOnly／SameSite。Cloudflared 原本就是自動啟動的服務。Apache 日誌在 `work/runtime/apache/logs`，每天換一個檔案。
 
 ## 測試與文件
 
