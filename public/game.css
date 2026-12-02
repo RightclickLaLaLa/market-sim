@@ -11,7 +11,7 @@
 #market-event-list td{min-width:120px;max-width:300px;overflow-wrap:anywhere}#market-event-list small{display:block;margin-top:5px;color:var(--muted,#60738a)}#market-event-dialog{width:min(560px,calc(100% - 32px));box-sizing:border-box}#end-event-target{overflow-wrap:anywhere}#end-event-reason{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #ccd5df;border-radius:4px}#market-events .panel-heading{flex-wrap:wrap;gap:12px}#market-events-private{min-width:0}
 @media(max-width:600px){#ranking th:nth-child(4),#ranking td:nth-child(4){display:none}#ranking th,#ranking td{padding-inline:6px}}
 /* Order book and public tape (order-book market) */
-.book-tape{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;border-top:1px solid var(--border);padding-top:14px;margin-bottom:16px}
+.book-tape{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr);gap:16px;border-top:1px solid var(--border);padding-top:14px;margin-bottom:16px}
 .book-tape h3{margin:0;font-size:15px}.book-tape .panel-heading span{font-size:12px;color:var(--muted)}
 .book{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
 .book th{font-size:11px;color:var(--muted);text-align:left;font-weight:600;padding:2px 6px}
@@ -25,7 +25,9 @@
 .book-mid td{text-align:center;font-size:12px;color:var(--ink);background:#f6f8fa;padding:4px;border-block:1px solid var(--border)}
 .book-hint{font-size:11px;margin:6px 0 0}
 #trade-tape table{font-size:12px;font-variant-numeric:tabular-nums}#trade-tape td,#trade-tape th{padding:3px 6px;white-space:nowrap}
-.bot-tag{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:3px;padding:0 3px}
+.bot-name{color:var(--muted)}#trade-tape table{min-width:0;width:100%}#trade-tape .parties{white-space:normal}#trade-tape .parties b{font-weight:600}
+.book-band{font-size:12px;color:var(--muted);margin:2px 0 6px}
+#ticket-price{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}#ticket-price small{flex-basis:100%;color:var(--muted)}
 .csv-link{margin:0 0 10px;font-size:13px}
 @media(max-width:900px){.book-tape{grid-template-columns:1fr}}
-@media(max-width:600px){#trade-tape th:nth-child(5),#trade-tape td:nth-child(5),#trade-tape th:nth-child(6),#trade-tape td:nth-child(6){display:none}}
+@media(max-width:600px){#trade-tape th:nth-child(1),#trade-tape td:nth-child(1){display:none}}

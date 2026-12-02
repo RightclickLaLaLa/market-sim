@@ -1,6 +1,6 @@
 # Market Simulation: start here
 
-This is **virtual stock trading**, using fictional companies and virtual TWD. API version 2.3.0. You need HTTP tools or a program runtime to use it. This page does not authorize any trade or market-event write.
+This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. You need HTTP tools or a program runtime to use it. This page does not authorize any trade or market-event write.
 
 ## 1. Discover and keep the correct origin
 
@@ -71,23 +71,30 @@ With trade scope POST JSON to `/agent-api.php`:
 
 The values above are an illustrative virtual order, not a strategy recommendation. Choose a **new key for each genuinely new order**, not this same example forever.
 
-Preview validates current rules and resources and reports normalized contents, current quote/batch, estimated amount/resources and expected `pending` or `filled`. `quote.price_cents` always describes the current quote. `estimated_amount_cents` uses that quote for immediately triggered orders (`amount_basis=current_quote`), or the limit price for pending orders (`amount_basis=limit_price`). `required_cash_cents` describes required own cash/reservation; it is not the market quote. Replayed keys use `amount_basis=existing_instruction`. It creates no instruction/execution/ledger entry, reserves nothing, and **does not lock a future price or grant authorization**. If the key already exists, inspect the replay result instead of treating it as a new order. If preview fails, fix the input or explain the resource/state problem before execution.
+Preview validates current rules and resources and walks the current order book. It reports normalized contents, the last traded price, best bid/ask, today's limit band, `immediate_quantity` (shares that would trade now), `average_price_cents`, `estimated_fee_cents` and an expected status: `filled`, `partially_filled` (market remainder would be cancelled), `partially_filled_then_resting`, or `pending`. `estimated_amount_cents` uses the book for the immediate part (`amount_basis=order_book`) and the limit price for any resting part (`limit_price` or `order_book_then_limit_price`). `required_cash_cents` describes required own cash/reservation; it is not the market quote. Replayed keys use `amount_basis=existing_instruction`. It creates no instruction/execution/ledger entry, reserves nothing, and **does not lock the book, a future price or grant authorization**. If the key already exists, inspect the replay result instead of treating it as a new order. If preview fails, fix the input or explain the resource/state problem before execution.
 
 ## 6. Submit only with owner-authorized intent
 
 For the intended transaction, replace only `action` with `order` and retain the **same order fields and idempotency key**. Send `Content-Type: application/json` and the Bearer header. The server revalidates at execution; a successful preview may become invalid if prices/resources change.
 
-`order_type=market` uses the current server quote. `limit` requires `limit_price_cents` (minimum 100 = NT$1). Buy/cover triggers at quote<=limit; sell/short at quote>=limit. Limits are GTC until filled/cancelled. The simulator fills the whole quantity at a quote, not against a player order book; it has no partial fills or true market depth.
+Since API 3.0 the market is a **continuous limit order book** shared by players, agents and house bots (a market maker quoting around a hidden fair value, plus noise, momentum, value and panic traders; bots are not on the leaderboard and pay the same fees):
+
+- Buy and cover orders are bids; sell and short orders are asks. An incoming order trades against resting orders by best price, then oldest first. **The fill price is the resting order's price.** Your own resting orders are skipped (no self-trades).
+- `order_type=market` sweeps the opposite side up to 50 resting orders; any quantity it cannot fill is cancelled (`reason=partial_no_liquidity`), and a market order with nothing to trade against is rejected (`no_liquidity`).
+- `limit` requires `limit_price_cents`. It never trades at a worse price than the limit; whatever cannot trade immediately rests on the book (GTC until filled or cancelled) and may fill in several parts.
+- Daily limit: prices must stay within ±10% of today's reference (the last traded price when the Taipei date began). Limit prices outside the band are rejected with `price_limit`; the database refuses any fill outside it.
+- Fee: 0.0399% of each fill's amount (0.1425% with a 72% discount), rounded up to the cent, charged to buyer and seller separately on every fill. Resting buys/shorts reserve `remaining × limit + fee`.
+- The published quote (`price_cents`, history, leaderboard valuation) is the last traded price, recorded every 5 seconds. `resource=market` includes each company's `best_bid_cents`, `best_ask_cents`, five aggregated `book` levels, `reference_cents`, `limit_down_cents`, `limit_up_cents` and `day_change_bps`.
 
 Response interpretation:
 
 - HTTP 200 means the request was processed, **not necessarily traded**.
-- `order.status=pending`: accepted, resources reserved, no execution yet.
-- `filled`: actual execution; inspect returned price/amount and `order_id`.
-- `cancelled`: stopped; inspect the reason, do not pretend it filled.
+- `order.status=pending`: resting on the book with resources reserved. `filled_quantity` may already be above 0 (partially filled).
+- `filled`: the whole quantity traded; `price_cents` is the volume-weighted average, with `amount_cents`, `fee_cents` and the number of `fills`.
+- `cancelled`: stopped; `filled_quantity` tells how much traded before that. Inspect the reason; do not pretend the rest filled.
 - `instruction_id` identifies the instruction for lookup/cancellation. A filled order response's legacy `id` may identify its execution instead. **Use instruction_id for cancellation.**
 
-Initial registration grants virtual NT$100,000 once; login/join/retry is not a refill. Pending buys reserve cash; sells reserve long shares; pending shorts reserve own margin; covers reserve short shares. A short locks 100% own margin **plus** short-sale proceeds; the proceeds cannot finance another order. Maintenance below 130% triggers cancellation of related short/cover instructions then forced cover. No borrowing fee, interest, tax or dividends are modeled. Administrator grants are added capital, not profit. Abnormal short risk flags require human maintenance.
+Initial registration grants virtual NT$100,000 once; login/join/retry is not a refill. Pending buys reserve cash; sells reserve long shares; pending shorts reserve own margin; covers reserve short shares. A short locks 100% own margin **plus** short-sale proceeds; the proceeds cannot finance another order. Maintenance below 130% triggers cancellation of related short/cover instructions then forced cover. Broker fees are modeled; borrowing fees, interest, securities tax and dividends are not. Administrator grants are added capital, not profit. Abnormal short risk flags require human maintenance.
 
 ## 7. Recover uncertain results, then cancel if needed
 

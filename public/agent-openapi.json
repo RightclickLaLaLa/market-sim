@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Market Simulation Agent API",
-    "version": "2.3.0",
+    "version": "3.0.0",
     "description": "Create a read or trade key in registered account settings. Tokens are displayed once. Bearer authentication only. Each key permits 60 requests per 60-second window. All amounts are integer cents and timestamps are UTC ISO 8601. API and browser orders share membership-level idempotency. Four directions: buy, sell, short, cover. Limit instructions persist until filled or cancelled. Shorting locks sale proceeds plus 100% own margin; maintenance below 130% forces cover before matching on each 5-second quote. Simplified simulation rules; no borrowing fees or partial fills. Discover via /agent-info.php or /agent-guide.md. Bootstrap separates authorization from readiness. Preview validates without financial mutations. Query one owned instruction by ID or stable key even beyond list history. Writes with uncertain outcomes must be looked up or deliberately retried with identical contents and the same key. Administrator-only market_events is a separate scope: public market reads plus own intervention audit and event preview/publication/cancellation, with no trading, private portfolio or funding access. Live administrator role is rechecked. Event impact is selected and persisted by the server. Always retain the origin authorized by the owner."
   },
   "servers": [
@@ -1426,6 +1426,24 @@
           },
           "reserved_cash_cents": {
             "$ref": "#/components/schemas/Cents"
+          },
+          "filled_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Shares traded so far. Pending with filled_quantity>0 = partially filled and still resting; cancelled with filled_quantity>0 = the remainder was cancelled."
+          },
+          "fee_cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Sum of broker fees over all fills (present once filled_quantity>0)."
+          },
+          "fills": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of fills (present once filled_quantity>0)."
+          },
+          "price_cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Volume-weighted average fill price (present once filled_quantity>0)."
           }
         }
       },
@@ -1435,7 +1453,7 @@
             "$ref": "#/components/schemas/Instruction"
           }
         ],
-        "description": "For filled instructions, id is the execution ID for legacy compatibility; instruction_id always identifies the instruction. Pending/cancelled instructions have no execution amounts.",
+        "description": "For filled instructions, id is the execution ID for legacy compatibility; instruction_id always identifies the instruction. price_cents is the average over fills; amount_cents and fee_cents are totals.",
         "properties": {
           "price_cents": {
             "$ref": "#/components/schemas/Cents"
@@ -1775,7 +1793,7 @@
         ],
         "properties": {
           "api_version": {
-            "const": "2.3.0"
+            "const": "3.0.0"
           },
           "user": {
             "$ref": "#/components/schemas/User"
@@ -2236,8 +2254,11 @@
             "enum": [
               "pending",
               "filled",
+              "partially_filled",
+              "partially_filled_then_resting",
               "cancelled"
-            ]
+            ],
+            "description": "Estimate from the current book: partially_filled = a market order would trade immediate_quantity and cancel the rest; partially_filled_then_resting = a limit order would trade some now and rest the remainder."
           },
           "existing_instruction": {
             "$ref": "#/components/schemas/InstructionLookup"
@@ -2250,11 +2271,27 @@
           },
           "amount_basis": {
             "enum": [
-              "current_quote",
+              "order_book",
               "limit_price",
+              "order_book_then_limit_price",
               "existing_instruction"
             ],
-            "description": "Current quote for immediately triggered orders; limit for pending orders; existing instruction for a replay. quote.price_cents remains the current quote."
+            "description": "order_book: immediate part priced from resting orders; limit_price: rests entirely; existing_instruction: a replay."
+          },
+          "immediate_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Shares that would trade immediately against the current book."
+          },
+          "average_price_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Average price of the immediate part."
+          },
+          "estimated_fee_cents": {
+            "$ref": "#/components/schemas/Cents"
           }
         },
         "description": "Does not insert instructions/executions/ledger, reserve resources or lock quotes. Replayed key returns existing instruction with quote=null. Submission revalidates."

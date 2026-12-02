@@ -5,7 +5,7 @@ if(!class_exists(MarketSim\AgentDiscovery::class))throw new RuntimeException('FA
 $checks=0;
 function discoveryCheck(bool $ok,string $name):void {global $checks;if(!$ok)throw new RuntimeException('FAIL: '.$name);$checks++;}
 $manifest=MarketSim\AgentDiscovery::manifest();$links=$manifest['links'];$rules=$manifest['rules'];
-discoveryCheck($manifest['api_version']==='2.3.0','capability version');
+discoveryCheck($manifest['api_version']==='3.0.0','capability version');
 foreach(['entry','guide','openapi','discovery','api','client','keys','bootstrap'] as $name)discoveryCheck(isset($links[$name])&&str_starts_with($links[$name],'/')&&!str_starts_with($links[$name],'//'),'origin-relative '.$name);
 discoveryCheck($rules['market_type']==='simulation','virtual market explicit');
 discoveryCheck($rules['cadence']['quote_seconds']===MarketSim\MarketRules::TICK_SECONDS,'quote cadence actual constant');

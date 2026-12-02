@@ -4,7 +4,7 @@ namespace MarketSim;
 
 /** Public capability metadata; never opens a database or inspects an account. */
 final class AgentDiscovery {
-    public const VERSION='2.3.0';
+    public const VERSION='3.0.0';
     public static function links():array {
         return ['entry'=>'/agent.php','guide'=>'/agent-guide.md','openapi'=>'/agent-openapi.json','discovery'=>'/agent-info.php','api'=>'/agent-api.php','client'=>'/downloads/market_agent.py','keys'=>'/#api-keys','bootstrap'=>'/agent-api.php?resource=bootstrap'];
     }
@@ -13,8 +13,11 @@ final class AgentDiscovery {
             'market_type'=>'simulation',
             'units'=>['currency'=>'TWD','money'=>'integer_cents','cents_per_unit'=>100,'quantity'=>'integer_shares','timestamps'=>'RFC3339_UTC','display_timezone'=>'Asia/Taipei'],
             'cadence'=>['quote_seconds'=>MarketRules::TICK_SECONDS,'event_seconds'=>MarketRules::EVENT_SECONDS,'stale_quote_seconds'=>MarketRules::STALE_QUOTE_SECONDS],
-            'orders'=>['sides'=>['buy','sell','short','cover'],'types'=>['market','limit'],'quantity_min'=>1,'quantity_max'=>1000000,'limit_price_min_cents'=>100,'limit_price_max_cents'=>2147483647,'execution'=>'latest_quote_all_or_none','limit_expiry'=>'until_filled_or_cancelled','reserves_cash_and_shares'=>true,'idempotency_key_pattern'=>'^[A-Za-z0-9_-]{8,64}$','statuses'=>['pending','filled','cancelled'],'http_success_is_not_fill'=>true,'preview_locks_quote'=>false],
-            'shorting'=>['initial_own_margin_bps'=>10000,'maintenance_bps'=>13000,'sale_proceeds_spendable'=>false,'maintenance_action'=>'cancel_related_short_cover_instructions_then_forced_cover','fees_interest_taxes'=>'not_simulated'],
+            'orders'=>['sides'=>['buy','sell','short','cover'],'types'=>['market','limit'],'quantity_min'=>1,'quantity_max'=>1000000,'limit_price_min_cents'=>100,'limit_price_max_cents'=>2147483647,'execution'=>'continuous_order_book_price_time_priority','fill_price'=>'resting_order_limit_price','partial_fills'=>true,'market_order_remainder'=>'cancelled','self_trade'=>'own_resting_orders_skipped','max_fills_per_order'=>MarketRules::MAX_FILLS_PER_ORDER,'limit_expiry'=>'until_filled_or_cancelled','reserves_cash_and_shares'=>true,'limit_buy_reserve'=>'remaining_quantity_x_limit_plus_fee','idempotency_key_pattern'=>'^[A-Za-z0-9_-]{8,64}$','statuses'=>['pending','filled','cancelled'],'partial_fill_fields'=>['filled_quantity','price_cents_average','amount_cents','fee_cents','fills'],'http_success_is_not_fill'=>true,'preview_locks_quote'=>false,'preview_locks_book'=>false],
+            'fees'=>['broker_fee_ppm'=>MarketRules::FEE_PPM,'charged_to'=>'both_sides_every_fill','rounding'=>'ceil_to_cent_per_fill','securities_tax'=>'not_simulated'],
+            'price_limits'=>['daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS,'reference'=>'last_traded_price_at_first_use_of_the_taipei_date','limit_orders_outside_band'=>'rejected_price_limit','fills_outside_band'=>'impossible_database_guard'],
+            'liquidity'=>['house_bots'=>array_keys(MarketBots::BOTS),'bots_on_leaderboard'=>false,'bots_pay_fees'=>true,'published_quote'=>'last_traded_price_every_5_seconds','book_depth_in_market_resource'=>5],
+            'shorting'=>['initial_own_margin_bps'=>10000,'maintenance_bps'=>13000,'sale_proceeds_spendable'=>false,'maintenance_action'=>'cancel_related_short_cover_instructions_then_forced_cover','borrow_interest_taxes'=>'not_simulated'],
             'market_events'=>[
                 'admin_only'=>true,'live_role_rechecked'=>true,'separate_from_trade'=>true,
                 'scopes'=>['market','sector','company'],'target_catalog'=>self::eventTargets(),

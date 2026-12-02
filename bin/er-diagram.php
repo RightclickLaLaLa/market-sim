@@ -13,8 +13,10 @@ $fkCols=[];foreach($fks as $f)$fkCols[$f['t']][$f['c']]=true;
 // Unique single/multi-column keys decide 1:1 vs 1:N cardinality on the child side.
 $uniq=[];foreach($q("SELECT table_name t,index_name i,GROUP_CONCAT(column_name ORDER BY seq_in_index) cs FROM information_schema.statistics WHERE table_schema=? AND non_unique=0 GROUP BY table_name,index_name") as $r)$uniq[$r['t']][]=$r['cs'];
 $out="# ER 圖（由 bin/er-diagram.php 依實際資料庫產生）\n\n資料庫 `$schema`：".count($tables).' 張表、'.count(array_unique(array_column($fks,'n'))).' 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。'."\n\n```mermaid\nerDiagram\n";
+// Composite foreign keys (e.g. trade_fills -> daily_reference) are labelled with all their columns.
+$fkColumns=[];foreach($fks as $f)$fkColumns[$f['t'].'|'.$f['n']][]=$f['c'];
 $seen=[];foreach($fks as $f){
-    $key=$f['t'].'|'.$f['n'];if(isset($seen[$key]))continue;$seen[$key]=true;
+    $key=$f['t'].'|'.$f['n'];if(isset($seen[$key]))continue;$seen[$key]=true;$f['c']=implode(',',$fkColumns[$key]);
     $one=in_array($f['c'],$uniq[$f['t']]??[],true);$nullable=false;foreach($cols[$f['t']] as $c)if($c['c']===$f['c'])$nullable=$c['n']==='YES';
     $out.='    '.$f['rt'].' '.($nullable?'|o':'||').'--'.($one?'o|':'o{').' '.$f['t'].' : "'.$f['c']."\"\n";
 }

@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim`：22 張表、39 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim_test`：26 張表、52 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
@@ -11,17 +11,22 @@ erDiagram
     users ||--o{ agent_audit : "user_id"
     orders |o--o{ agent_audit : "order_id"
     users ||--o{ api_keys : "user_id"
+    memberships ||--o{ bot_state : "membership_id"
+    companies ||--o{ bot_state : "symbol"
     memberships ||--o{ cash_ledger : "membership_id"
     orders |o--o| cash_ledger : "order_id"
     admin_grants |o--o| cash_ledger : "grant_id"
     companies ||--o{ company_relationships : "company_symbol"
     companies ||--o{ company_relationships : "rival_symbol"
+    competitions ||--o{ daily_reference : "competition_id"
+    companies ||--o{ daily_reference : "symbol"
     game_events ||--o{ event_impacts : "event_id"
     companies ||--o{ event_impacts : "symbol"
     memberships ||--o| final_results : "membership_id"
     market_batches ||--o{ final_results : "batch_id"
     competitions ||--o{ game_events : "competition_id"
     competitions ||--o{ market_batches : "competition_id"
+    users ||--o| market_bots : "user_id"
     competitions ||--o{ market_interventions : "competition_id"
     users ||--o{ market_interventions : "actor_user_id"
     api_keys ||--o{ market_interventions : "api_key_id"
@@ -29,9 +34,11 @@ erDiagram
     users |o--o{ market_interventions : "cancelled_by_user_id"
     competitions ||--o{ memberships : "competition_id"
     users ||--o{ memberships : "user_id"
+    trade_fills |o--o{ orders : "fill_id"
     memberships ||--o{ orders : "membership_id"
     companies ||--o{ orders : "symbol"
     market_batches ||--o{ orders : "batch_id"
+    trade_instructions |o--o{ orders : "instruction_id"
     memberships ||--o{ positions : "membership_id"
     companies ||--o{ positions : "symbol"
     competitions ||--o{ price_bars_1m : "competition_id"
@@ -40,6 +47,12 @@ erDiagram
     companies ||--o{ prices : "symbol"
     memberships ||--o{ short_positions : "membership_id"
     companies ||--o{ short_positions : "symbol"
+    daily_reference ||--o{ trade_fills : "competition_id,symbol,trade_date"
+    market_batches ||--o{ trade_fills : "batch_id"
+    trade_instructions ||--o{ trade_fills : "buy_instruction_id"
+    trade_instructions ||--o{ trade_fills : "sell_instruction_id"
+    memberships ||--o{ trade_fills : "buyer_membership_id"
+    memberships ||--o{ trade_fills : "seller_membership_id"
     memberships ||--o{ trade_instructions : "membership_id"
     companies ||--o{ trade_instructions : "symbol"
     orders |o--o| trade_instructions : "order_id"
@@ -89,6 +102,11 @@ erDiagram
         int attempt_count
         datetime last_attempt_at
     }
+    bot_state {
+        bigint membership_id PK,FK
+        varchar symbol PK,FK
+        datetime panic_until
+    }
     cash_ledger {
         bigint id PK
         bigint membership_id FK
@@ -122,6 +140,12 @@ erDiagram
         datetime next_event_at
         datetime worker_heartbeat_at
     }
+    daily_reference {
+        int competition_id PK,FK
+        varchar symbol PK,FK
+        date trade_date PK
+        int ref_cents
+    }
     event_impacts {
         char event_id PK,FK
         varchar symbol PK,FK
@@ -148,6 +172,11 @@ erDiagram
         bigint id PK
         int competition_id FK
         datetime slot_at
+    }
+    market_bots {
+        bigint user_id PK,FK
+        enum kind UK
+        varchar description
     }
     market_interventions {
         bigint id PK
@@ -183,6 +212,9 @@ erDiagram
         char request_hash
         datetime created_at
         enum source
+        bigint fee_cents
+        bigint instruction_id FK
+        bigint fill_id FK
     }
     positions {
         bigint membership_id PK,FK
@@ -210,6 +242,7 @@ erDiagram
         int change_bps
         int noise_bps
         int event_bps
+        int fair_cents
     }
     short_positions {
         bigint membership_id PK,FK
@@ -219,6 +252,23 @@ erDiagram
         bigint collateral_cents
         varchar risk_error
     }
+    trade_fills {
+        bigint id PK
+        int competition_id FK
+        varchar symbol FK
+        date trade_date FK
+        bigint batch_id FK
+        int price_cents
+        int quantity
+        bigint buy_instruction_id FK
+        bigint sell_instruction_id FK
+        bigint buyer_membership_id FK
+        bigint seller_membership_id FK
+        enum taker_side
+        bigint buyer_fee_cents
+        bigint seller_fee_cents
+        datetime created_at
+    }
     trade_instructions {
         bigint id PK
         bigint membership_id FK
@@ -226,6 +276,7 @@ erDiagram
         enum side
         enum order_type
         int quantity
+        int filled_quantity
         int limit_price_cents
         enum status
         bigint reserved_cash_cents

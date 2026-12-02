@@ -115,7 +115,7 @@ class MarketClient:
 
     def _request(self, path, *, payload=None, public=False):
         url = self._path(path)
-        headers = {'Accept': 'application/json', 'User-Agent': 'MarketAgentPython/2.3.0'}
+        headers = {'Accept': 'application/json', 'User-Agent': 'MarketAgentPython/3.0.0'}
         if not public:
             token = os.environ.get('MARKET_AGENT_TOKEN', '')
             if not token or any(ord(c) < 33 or ord(c) > 126 for c in token):

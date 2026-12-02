@@ -1,6 +1,6 @@
 {
   "name": "Market Simulation Agent API",
-  "api_version": "2.3.0",
+  "api_version": "3.0.0",
   "discovery_url": "/agent-info.php",
   "documentation_url": "/agent.php",
   "guide_url": "/agent-guide.md",
