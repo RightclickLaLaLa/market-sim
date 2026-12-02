@@ -10,6 +10,7 @@ try{
     foreach(['a','b'] as $label){$name='api_trade_'.$label.'_'.$suffix;$ids[]=$game->register($name,$name,'test-api-password-123',$now)['id'];}
     $keys=new MarketSim\ApiKeys($db);$read=$keys->create($ids[0],'read','read')['token'];$trade=$keys->create($ids[0],'trade','trade')['token'];$other=$keys->create($ids[1],'other','trade')['token'];
     $snapshot=$game->snapshot($ids[0],$now);$company=$snapshot['companies'][0];
+    require_once __DIR__.'/book-fixture.php';$P=$company['reference_cents'];bookAt($db,$company['symbol'],$P,$P,$now);
     $port=random_int(24000,28000);
     $server=proc_open([PHP_BINARY,'-S','127.0.0.1:'.$port,'-t',dirname(__DIR__).'/public'],[['pipe','r'],['pipe','w'],['pipe','w']],$pipes);
     for($i=0;$i<40;$i++){$socket=@fsockopen('127.0.0.1',$port,$errno,$errstr,.1);if($socket){fclose($socket);break;}usleep(100000);}
@@ -22,7 +23,7 @@ try{
     };
     [$status,$result]=$request('GET',$read,null,'?resource=instructions');
     verifyTradingApi($status===200&&$result['instructions']===[],'read instructions resource');
-    $input=['action'=>'order','symbol'=>$company['symbol'],'side'=>'buy','quantity'=>2,'order_type'=>'limit','limit_price_cents'=>max(100,intdiv($company['price_cents'],2)),'idempotency_key'=>'api-limit-'.$suffix];
+    $input=['action'=>'order','symbol'=>$company['symbol'],'side'=>'buy','quantity'=>2,'order_type'=>'limit','limit_price_cents'=>$company['limit_down_cents'],'idempotency_key'=>'api-limit-'.$suffix];
     [$status,$result]=$request('POST',$trade,$input);
     verifyTradingApi($status===200&&$result['order']['status']==='pending','limit request returns pending');$instruction=$result['order']['instruction_id'];
     [$status,$retry]=$request('POST',$trade,$input);
@@ -41,17 +42,13 @@ try{
         verifyTradingApi($status===200&&$result['order']['status']==='filled'&&is_int($result['order']['id']),'agent '.$side.' execution');
     }
     [$status,$result]=$request('GET',$read,null,'?resource=portfolio');
-    verifyTradingApi($status===200&&$result['portfolio']['equity_cents']===10000000&&$result['portfolio']['available_cash_cents']===10000000,'API short and cover preserve equity at same quote');
+    verifyTradingApi($status===200&&$result['portfolio']['equity_cents']===10000000-2*MarketSim\MarketRules::fee($P)&&$result['portfolio']['available_cash_cents']===10000000-2*MarketSim\MarketRules::fee($P),'API short and cover at one price cost only the two fees');
     verifyTradingApi((int)$db->query("SELECT COUNT(*) FROM agent_audit WHERE resource='order' AND status_code=200 AND order_id IS NULL")->fetchColumn()>0,'pending instructions audited without execution foreign key');
     echo "PASS: $checks trading API assertions\n";
 }finally{
     if(is_resource($server)){proc_terminate($server);foreach($pipes as $pipe)fclose($pipe);proc_close($server);}
     foreach($ids as $id){
         $db->prepare('DELETE FROM agent_audit WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);
-        $q=$db->prepare('SELECT id FROM memberships WHERE user_id=?');$q->execute([$id]);
-        foreach($q->fetchAll(PDO::FETCH_COLUMN) as $mid){
-            foreach(['cash_ledger','trade_instructions','short_positions','positions','orders','final_results'] as $table)$db->prepare('DELETE FROM '.$table.' WHERE membership_id=?')->execute([$mid]);
-        }
-        $db->prepare('DELETE FROM memberships WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);
+        // Trading rows stay: fills are shared with the house maker, and game.php truncates the test DB on the next run.
     }
 }

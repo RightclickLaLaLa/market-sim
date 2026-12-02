@@ -11,7 +11,10 @@ $db->beginTransaction();
 try {
     // This rollback-only fixture removes only new stocks, and refuses to remove holdings/orders.
     $new="'APEX','VOLT','BANK','NEXO'";
-    foreach(['positions','orders'] as $table)if($db->query("SELECT COUNT(*) FROM $table WHERE symbol IN ($new)")->fetchColumn())throw new RuntimeException('Run before trading new stocks in isolated test DB.');
+    $bots="(SELECT m.id FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.role='bot')";
+    foreach(['positions','orders','trade_instructions'] as $table)if($db->query("SELECT COUNT(*) FROM $table WHERE symbol IN ($new) AND membership_id NOT IN $bots")->fetchColumn())throw new RuntimeException('Run before players trade the new stocks in isolated test DB.');
+    // House bots trade every listed stock; drop their rows for these four along with the stocks (rolled back below).
+    foreach(['trade_fills','trade_instructions','bot_state','daily_reference','positions'] as $table)$db->exec("DELETE FROM $table WHERE symbol IN ($new)");
     $db->exec("DELETE FROM event_impacts WHERE symbol IN ($new)");
     $db->exec("DELETE FROM company_relationships WHERE company_symbol IN ($new) OR rival_symbol IN ($new)");
     $db->exec("DELETE FROM prices WHERE symbol IN ($new)");

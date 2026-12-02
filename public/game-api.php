@@ -16,9 +16,17 @@ try {
     if($method==='GET') {
         session_write_close();
         $resource=$_GET['resource']??'';
-        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
+        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events','trades_csv'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
         if($resource==='admin_market_events')gameReply(200,['interventions'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->listAdmin($userId,utcNow())]);
         if($resource==='api_activity')gameReply(200,['activity'=>(new MarketSim\AgentAudit($db))->listOwn($userId)]);
+        if($resource==='bots')gameReply(200,['bots'=>gameService($db)->bots()]);
+        if($resource==='trades_csv'){
+            // Spreadsheet-friendly statement of the player's own executions (UTF-8 BOM so Excel keeps the Chinese text).
+            header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="trades-'.gmdate('Ymd').'.csv"');
+            $out=fopen('php://output','w');fwrite($out,"\xEF\xBB\xBF");
+            foreach(gameService($db)->tradeStatement($userId) as $row)fputcsv($out,$row,',','"','');
+            fclose($out);exit;
+        }
         if($resource==='api_keys')gameReply(200,['keys'=>(new MarketSim\ApiKeys($db))->list($userId)]);
         if($resource==='admin')gameReply(200,(new MarketSim\AdminFunding($db))->summary($userId,utcNow()));
         if(isset($_GET['view'])&&!is_string($_GET['view']))gameReply(422,['error'=>'行情檢視格式不正確。','code'=>'invalid_view']);

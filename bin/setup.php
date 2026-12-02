@@ -10,10 +10,12 @@ require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
 MarketSim\TradingMigration::migrate($db);
 MarketSim\MarketInterventionMigration::migrate($db);
 MarketSim\HistoryBars::migrate($db);
+MarketSim\OrderBookMigration::migrate($db);
 gameService($db)->seed(utcNow());
 $relationshipSchema=dirname(__DIR__).'/database/relationships.sql';
 if(is_file($relationshipSchema)){
     $db->exec(file_get_contents($relationshipSchema));
     MarketSim\MarketCatalog::sync($db,require dirname(__DIR__).'/config/market.php');
 }
+MarketSim\MarketBots::ensure($db);
 echo "Schema ready; fictional demo competition initialized.\n";

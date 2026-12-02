@@ -13,7 +13,9 @@ def run(code):
     return json.loads(subprocess.check_output([php, '-r', code, str(root / 'src/game-bootstrap.php')], env=env))
 setup = '''require $argv[1]; $c=require getenv('MARKET_DB_CONFIG'); if(!str_ends_with($c['database'],'_test'))exit(1);
 $db=gameDb();$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 MINUTE,ends_at=UTC_TIMESTAMP()+INTERVAL 1 HOUR,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 30 SECOND WHERE id=1");
-$g=gameService($db);$u=$g->register('並行測試','race_'.bin2hex(random_bytes(5)),'test-password');$g->join($u['id'],utcNow());$s=$g->snapshot($u['id'],utcNow());echo json_encode(['uid'=>$u['id'],'price'=>$s['companies'][0]['price_cents']]);'''
+require dirname($argv[1]).'/../tests/book-fixture.php';MarketSim\\MarketBots::ensure($db);
+$g=gameService($db);$u=$g->register('並行測試','race_'.bin2hex(random_bytes(5)),'test-password');$g->join($u['id'],utcNow());$s=$g->snapshot($u['id'],utcNow());
+$p=$s['companies'][0]['reference_cents'];bookAt($db,'NOVA',$p,$p,utcNow(),100000);echo json_encode(['uid'=>$u['id'],'price'=>$p]);'''
 data = run(setup)
 def place(order):
     p = subprocess.run([php, str(root / 'tests/process-order.php')], input=json.dumps({'user_id': data['uid'], 'order': order}), text=True, capture_output=True, env=env, check=True)
@@ -36,5 +38,8 @@ assert all(r['ok'] for r in results), results
 assert len({r['order']['id'] for r in results}) == 1, results
 state = run(f"require $argv[1]; echo json_encode(gameService()->snapshot({data['uid']},utcNow()));")
 assert len(state['orders']) == 3 and state['portfolio']['positions'][0]['quantity'] == 1
-assert state['membership']['cash_cents'] == 10000000 - data['price']
+def fee(amount):
+    return (amount * 399 + 999_999) // 1_000_000
+# Bought qty and sold it back at the same quoted price, then bought one more: only fees and that share cost.
+assert state['membership']['cash_cents'] == 10000000 - 2 * fee(qty * data['price']) - data['price'] - fee(data['price'])
 print('PASS: separate MySQL connections prevent overspend/oversell and duplicate execution')

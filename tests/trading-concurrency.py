@@ -1,4 +1,4 @@
-"""Real, separate MySQL connections exercise reservations and short balances."""
+"""Real, separate MySQL connections race reservations, shorts, duplicate delivery and cancel-versus-match on the order book."""
 import concurrent.futures
 import json
 import os
@@ -9,9 +9,13 @@ import sys
 root = Path(__file__).resolve().parents[1]
 php = str(Path(sys.argv[1]).resolve())
 env = dict(os.environ, MARKET_DB_CONFIG=str(root / 'storage/db.test.php'))
-prefix = """require $argv[1]; $cfg=require getenv('MARKET_DB_CONFIG');
+prefix = """require $argv[1]; require dirname($argv[1]).'/../tests/book-fixture.php'; $cfg=require getenv('MARKET_DB_CONFIG');
 if(!str_ends_with($cfg['database'],'_test'))exit(1); $db=gameDb();$g=gameService($db);
 """
+
+
+def fee(amount):
+    return (amount * 399 + 999_999) // 1_000_000
 
 
 def run(code, payload=None):
@@ -22,11 +26,13 @@ def run(code, payload=None):
 
 
 def fresh_user():
+    """New player; the house maker quotes exactly bid=ask=reference on one symbol, deep enough for every test."""
     return run("""$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR,
     ends_at=NULL,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 5 SECOND WHERE id=1");
+    MarketSim\\MarketBots::ensure($db);
     $name='orders_race_'.bin2hex(random_bytes(6));$u=$g->register($name,$name,'race-password-123');
-    $s=$g->snapshot($u['id'],utcNow());
-    echo json_encode(['uid'=>$u['id'],'price'=>$s['companies'][0]['price_cents'],'symbol'=>$s['companies'][0]['symbol']]);""")
+    $c=$g->snapshot($u['id'],utcNow())['companies'][0];$p=$c['reference_cents'];bookAt($db,$c['symbol'],$p,$p,utcNow(),100000);
+    echo json_encode(['uid'=>$u['id'],'ref'=>$p,'quote'=>$c['price_cents'],'low'=>$c['limit_down_cents'],'symbol'=>$c['symbol']]);""")
 
 
 def request(user, order):
@@ -46,37 +52,40 @@ def state(user):
     return run(f"echo json_encode($g->snapshot({user['uid']},utcNow()));")
 
 
+# Two resting buys that each need 60% of the cash: exactly one reserves, the other is refused.
 user = fresh_user()
-limit = max(100, user['price'] // 2)
+limit = user['low']
 qty = 6_000_000 // limit
-base = dict(symbol=user['symbol'], side='buy', quantity=qty,
-            order_type='limit', limit_price_cents=limit)
+reserve = qty * limit + fee(qty * limit)
+base = dict(symbol=user['symbol'], side='buy', quantity=qty, order_type='limit', limit_price_cents=limit)
 results = simultaneous(user, [{'order': dict(base, idempotency_key=f'reserved-buy-{i:04}')} for i in range(2)])
 assert sum(row['ok'] for row in results) == 1, results
 assert any(row.get('code') == 'insufficient_cash' for row in results), results
 instruction = next(row['result']['instruction_id'] for row in results if row['ok'])
 snapshot = state(user)
-assert snapshot['portfolio']['reserved_cash_cents'] == qty * limit, snapshot['portfolio']
-assert snapshot['portfolio']['available_cash_cents'] == 10_000_000 - qty * limit
+assert snapshot['portfolio']['reserved_cash_cents'] == reserve, snapshot['portfolio']
+assert snapshot['portfolio']['available_cash_cents'] == 10_000_000 - reserve
 assert snapshot['portfolio']['equity_cents'] == 10_000_000
 results = simultaneous(user, [{'cancel': instruction}] * 4)
 assert all(row['ok'] for row in results), results
 assert state(user)['portfolio']['available_cash_cents'] == 10_000_000
 
+# Two shorts that each need 60% of the cash as collateral: one fills; two full covers: one fills.
 user = fresh_user()
-qty = max(1, 6_000_000 // user['price'])
+p = user['ref']
+qty = max(1, 6_000_000 // p)
 base = dict(symbol=user['symbol'], side='short', quantity=qty)
 results = simultaneous(user, [{'order': dict(base, idempotency_key=f'concurrent-short-{i:04}')} for i in range(2)])
 assert sum(row['ok'] for row in results) == 1, results
 assert any(row.get('code') == 'insufficient_cash' for row in results), results
 snapshot = state(user)
-assert snapshot['portfolio']['short_collateral_cents'] == 2 * qty * user['price']
-assert snapshot['portfolio']['equity_cents'] == 10_000_000
+assert snapshot['portfolio']['short_collateral_cents'] == 2 * qty * p
+assert snapshot['portfolio']['equity_cents'] == 10_000_000 - fee(qty * p) + qty * (p - user['quote'])
 cover = dict(base, side='cover')
 results = simultaneous(user, [{'order': dict(cover, idempotency_key=f'concurrent-cover-{i:04}')} for i in range(2)])
 assert sum(row['ok'] for row in results) == 1, results
 assert state(user)['portfolio']['short_collateral_cents'] == 0
-assert state(user)['portfolio']['available_cash_cents'] == 10_000_000
+assert state(user)['portfolio']['available_cash_cents'] == 10_000_000 - 2 * fee(qty * p)
 
 duplicate = dict(base, quantity=1, idempotency_key='duplicate-short-0001')
 results = simultaneous(user, [{'order': duplicate}] * 4)
@@ -84,31 +93,24 @@ assert all(row['ok'] for row in results), results
 assert len({row['result']['id'] for row in results}) == 1, results
 assert state(user)['portfolio']['short_positions'][0]['quantity'] == 1
 
-# Cancel and worker matching compete for the same market lock on separate connections.
+# A crossing requote and the owner's cancel compete for the same market lock on separate connections.
 user = fresh_user()
-limit = max(100, user['price'] // 2)
-pending = request(user, {'order': dict(symbol=user['symbol'], side='buy', quantity=1,
-                  order_type='limit', limit_price_cents=limit, idempotency_key='match-cancel-race')})
+limit = user['ref'] - 10
+run("""$d=json_decode(stream_get_contents(STDIN),true);bookAt($db,$d['symbol'],$d['bid'],null,utcNow());echo 1;""",
+    {'symbol': user['symbol'], 'bid': limit - 10})
+pending = request(user, {'order': dict(symbol=user['symbol'], side='buy', quantity=1, order_type='limit',
+                                       limit_price_cents=limit, idempotency_key='match-cancel-race')})
 assert pending['ok'] and pending['result']['status'] == 'pending', pending
 instruction = pending['result']['instruction_id']
-batch = run("""$data=json_decode(stream_get_contents(STDIN),true);
-$db->beginTransaction();$db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE');
-$previous=$db->query('SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
-$at=(new DateTimeImmutable($previous['slot_at'],new DateTimeZone('UTC')))->modify('+5 seconds')->format('Y-m-d H:i:s');
-$db->prepare('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)')->execute([$at]);$bid=(int)$db->lastInsertId();
-$db->prepare('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps) SELECT ?,symbol,IF(symbol=?, ?,price_cents),0,0,0 FROM prices WHERE batch_id=?')->execute([$bid,$data['symbol'],$data['price'],$previous['id']]);
-$db->commit();echo json_encode($bid);""", {'symbol': user['symbol'], 'price': limit})
 
 
-def match():
-    return run("""$bid=json_decode(stream_get_contents(STDIN),true);
-    $db->beginTransaction();$db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE');
-    (new MarketSim\\TradingEngine($db,require dirname($argv[1]).'/../config/market.php'))->processBatch($bid,utcNow());
-    $db->commit();echo json_encode(['ok'=>true]);""", batch)
+def cross():
+    return run("""$d=json_decode(stream_get_contents(STDIN),true);bookAt($db,$d['symbol'],$d['bid'],$d['ask'],utcNow());echo json_encode(['ok'=>true]);""",
+               {'symbol': user['symbol'], 'bid': limit - 10, 'ask': limit - 5})
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-    matching = pool.submit(match)
+    matching = pool.submit(cross)
     cancelling = pool.submit(request, user, {'cancel': instruction})
     assert matching.result()['ok'] and cancelling.result()['ok']
 snapshot = state(user)
@@ -116,5 +118,7 @@ status = next(item['status'] for item in snapshot['instructions'] if item['id'] 
 assert status in ['filled', 'cancelled'], snapshot
 assert snapshot['portfolio']['reserved_cash_cents'] == 0
 assert len(snapshot['orders']) == (1 if status == 'filled' else 0)
-assert snapshot['portfolio']['cash_cents'] == 10_000_000 - (limit if status == 'filled' else 0)
-print('PASS: concurrent reservations, repeated cancel, short funding, cover, duplicate delivery, cancel-versus-match')
+# A fill happens at the resting bid (the maker price), never at the better incoming ask.
+assert snapshot['portfolio']['cash_cents'] == 10_000_000 - ((limit + fee(limit)) if status == 'filled' else 0)
+assert run("echo json_encode(auditClean($db));"), 'integrity audit'
+print(f'PASS: concurrent reservations, repeated cancel, short funding, cover, duplicate delivery, cancel-versus-match ({status})')

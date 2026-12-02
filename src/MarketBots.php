@@ -1,0 +1,124 @@
+<?php
+declare(strict_types=1);
+namespace MarketSim;
+use DateTimeImmutable;
+use DateTimeZone;
+use PDO;
+use Random\Randomizer;
+/**
+ * House accounts that keep the order book alive. They are ordinary members with cash and shares and trade
+ * through the same TradingEngine as players (fees, limits and guards included); they never appear on the leaderboard.
+ *  - market_maker: quotes an 8-level ladder around a centre that is pulled toward the hidden fair value each tick.
+ *  - noise: small random market orders, so the last price follows the ladder even when nobody plays.
+ *  - momentum / value: chase a 6-quote trend / trade back toward fair value when 2% away.
+ *  - panic: dumps part of its holding for a while after sharply negative news.
+ */
+final class MarketBots {
+    public const BOTS=[
+        'market_maker'=>['name'=>'造市商','cash'=>2000000000,'stock_value'=>300000000,'description'=>'在合理價上下掛 8 檔買賣單，提供流動性'],
+        'noise'=>['name'=>'散戶','cash'=>500000000,'stock_value'=>50000000,'description'=>'隨機小額市價單，讓價格持續成交'],
+        'momentum'=>['name'=>'動能派','cash'=>100000000,'stock_value'=>10000000,'description'=>'最近 6 次報價多數上漲（下跌）就追買（賣）'],
+        'value'=>['name'=>'價值派','cash'=>100000000,'stock_value'=>10000000,'description'=>'價格偏離合理價 2% 以上就反向交易'],
+        'panic'=>['name'=>'恐慌賣壓','cash'=>100000000,'stock_value'=>20000000,'description'=>'重大利空後連續拋售持股 20 秒'],
+    ];
+    /** Ladder offsets from the centre in parts per million (0.25% ... 10%). */
+    public const LADDER_PPM=[2500,6000,10000,20000,30000,50000,70000,100000];
+    /** Resting notional per 1% of price on each side: about half a starting balance moves a stock 1%. */
+    public const NOTIONAL_PER_PCT_CENTS=5000000;
+    /** Share of the gap between last trade and fair value the maker's centre closes each tick. */
+    public const CENTRE_PULL_PCT=30;
+    public const NOISE_CHANCE_PCT=12;
+
+    public function __construct(private PDO $db,private TradingEngine $engine,private Randomizer $random=new Randomizer()) {}
+
+    /** Creates missing bot accounts and seeds their starting shares for any symbol they do not hold yet. */
+    public static function ensure(PDO $db): void {
+        $db->beginTransaction();
+        try{
+            $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
+            foreach(self::BOTS as $kind=>$bot){
+                $q=$db->prepare('SELECT b.user_id,m.id mid FROM market_bots b LEFT JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind=?');$q->execute([$kind]);$row=$q->fetch(PDO::FETCH_ASSOC);
+                if(!$row){
+                    $db->prepare("INSERT INTO users(name,username,email,password_hash,role) VALUES(?,NULL,NULL,'!bot-no-login','bot')")->execute([$bot['name']]);$uid=(int)$db->lastInsertId();
+                    $db->prepare('INSERT INTO market_bots(user_id,kind,description) VALUES(?,?,?)')->execute([$uid,$kind,$bot['description']]);
+                    $row=['user_id'=>$uid,'mid'=>null];
+                }
+                if(!$row['mid']){
+                    $db->prepare('INSERT INTO memberships(competition_id,user_id,cash_cents,initial_cash_cents) VALUES(1,?,?,?)')->execute([$row['user_id'],$bot['cash'],$bot['cash']]);$mid=(int)$db->lastInsertId();
+                    $db->prepare("INSERT INTO cash_ledger(membership_id,delta_cents,balance_after_cents,entry_type) VALUES(?,?,?,'initial')")->execute([$mid,$bot['cash'],$bot['cash']]);
+                }else $mid=(int)$row['mid'];
+                // Starting inventory is issued once per symbol (positions row absent), valued at the current quote.
+                $db->prepare('INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents)
+                    SELECT ?,p.symbol,CEIL(?/p.price_cents),CEIL(?/p.price_cents)*p.price_cents FROM prices p
+                    WHERE p.batch_id=(SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1)
+                      AND NOT EXISTS (SELECT 1 FROM positions x WHERE x.membership_id=? AND x.symbol=p.symbol)')->execute([$mid,$bot['stock_value'],$bot['stock_value'],$mid]);
+            }
+            $db->commit();
+        }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    /** One tick of bot activity; runs inside the worker transaction after fair values were updated. */
+    public function run(int $batch,array $fair,DateTimeImmutable $now): void {
+        $bots=[];foreach($this->db->query("SELECT b.kind,m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1")->fetchAll(PDO::FETCH_ASSOC) as $b)$bots[$b['kind']]=(int)$b['id'];
+        if(!isset($bots['market_maker']))return;
+        $panicNews=$this->panicNews($now);
+        foreach($fair as $symbol=>$value){
+            $band=$this->engine->band($symbol,$now);$last=$this->engine->lastPrice($symbol);
+            $centre=$last+intdiv(($value-$last)*self::CENTRE_PULL_PCT,100);
+            $centre=max($band['low'],min($band['high'],$centre));
+            $this->engine->requote($bots['market_maker'],$symbol,$this->ladder($bots['market_maker'],$symbol,$centre,$band),$batch,$now);
+            $unit=$this->unit($centre);
+            if(isset($bots['noise'])&&$this->random->getInt(1,100)<=self::NOISE_CHANCE_PCT)
+                $this->engine->botOrder($bots['noise'],$symbol,$this->random->getInt(0,1)?'buy':'sell',$this->random->getInt(1,max(1,intdiv($unit,2))),null,$batch,$now);
+            if(isset($bots['momentum'])){
+                $trend=$this->trend($symbol,$last);
+                if($trend!==0)$this->engine->botOrder($bots['momentum'],$symbol,$trend>0?'buy':'sell',max(1,intdiv($unit,3)),null,$batch,$now);
+            }
+            if(isset($bots['value'])){
+                $last=$this->engine->lastPrice($symbol);
+                if($last*1000<$value*980)$this->engine->botOrder($bots['value'],$symbol,'buy',max(1,intdiv($unit,2)),null,$batch,$now);
+                elseif($last*1000>$value*1020)$this->engine->botOrder($bots['value'],$symbol,'sell',max(1,intdiv($unit,2)),null,$batch,$now);
+            }
+            if(isset($bots['panic']))$this->panic($bots['panic'],$symbol,$panicNews[$symbol]??false,$unit,$batch,$now);
+        }
+    }
+    /** Bid and ask levels around the centre, strictly ordered, inside the limit band, sized by cash and inventory. */
+    private function ladder(int $mid,string $symbol,int $centre,array $band): array {
+        $q=$this->db->prepare("SELECT m.cash_cents-COALESCE((SELECT SUM(reserved_cash_cents) FROM trade_instructions WHERE membership_id=m.id AND status='pending' AND NOT (symbol=? AND side='buy')),0) cash,
+            COALESCE((SELECT quantity FROM positions WHERE membership_id=m.id AND symbol=?),0) shares FROM memberships m WHERE m.id=?");
+        $q->execute([$symbol,$symbol,$mid]);['cash'=>$cash,'shares'=>$shares]=$q->fetch(PDO::FETCH_ASSOC);$cash=(int)$cash;$shares=(int)$shares;
+        $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
+        foreach(self::LADDER_PPM as $ppm){
+            $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*($ppm-$prevPpm),10000*$centre));$prevPpm=$ppm;
+            $bid=min($prevBid-1,intdiv($centre*(1000000-$ppm),1000000));$ask=max($prevAsk+1,intdiv($centre*(1000000+$ppm)+999999,1000000));
+            if($bid>=$band['low']){$prevBid=$bid;$cost=$bid*$qty;$cost+=MarketRules::fee($cost);$take=$cost<=$cash?$qty:intdiv($cash,max(1,$bid+1));if($take>0){$bids[]=[$bid,$take];$cash-=$bid*$take+MarketRules::fee($bid*$take);}}
+            if($ask<=$band['high']){$prevAsk=$ask;$take=min($qty,$shares);if($take>0){$asks[]=[$ask,$take];$shares-=$take;}}
+        }
+        return ['buy'=>$bids,'sell'=>$asks];
+    }
+    /** Size of the first ladder level: the typical bot order size for a stock at this price. */
+    private function unit(int $centre): int {return max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*self::LADDER_PPM[0],10000*$centre));}
+    /** +1 when at least 4 of the last 5 steps rose and the 6 quotes gained 0.6%, -1 for the mirror image, else 0. */
+    private function trend(string $symbol,int $last): int {
+        $q=$this->db->prepare('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 5');$q->execute([$symbol]);
+        $p=array_reverse(array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)));$p[]=$last;if(count($p)<6)return 0;
+        $up=$down=0;for($k=1;$k<6;$k++){$up+=$p[$k]>$p[$k-1]?1:0;$down+=$p[$k]<$p[$k-1]?1:0;}
+        if($up>=4&&$p[5]*1000>=$p[0]*1006)return 1;if($down>=4&&$p[5]*1000<=$p[0]*994)return -1;return 0;
+    }
+    /** Symbols hit in the last 10 s by news whose combined impact is -60 bps or worse. */
+    private function panicNews(DateTimeImmutable $now): array {
+        $t=$now->setTimezone(new DateTimeZone('UTC'));
+        $q=$this->db->prepare("SELECT i.symbol FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at>? AND e.active_at<=? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL GROUP BY i.symbol HAVING SUM(i.impact_bps)<=-60");
+        $q->execute([$t->modify('-10 seconds')->format('Y-m-d H:i:s'),$t->format('Y-m-d H:i:s')]);
+        return array_fill_keys($q->fetchAll(PDO::FETCH_COLUMN),true);
+    }
+    private function panic(int $mid,string $symbol,bool $news,int $unit,int $batch,DateTimeImmutable $now): void {
+        $stamp=$now->setTimezone(new DateTimeZone('UTC'));
+        if($news)$this->db->prepare('INSERT INTO bot_state(membership_id,symbol,panic_until) VALUES(?,?,?) ON DUPLICATE KEY UPDATE panic_until=GREATEST(panic_until,?)')->execute([$mid,$symbol,$u=$stamp->modify('+20 seconds')->format('Y-m-d H:i:s'),$u]);
+        $q=$this->db->prepare('SELECT (SELECT panic_until FROM bot_state WHERE membership_id=? AND symbol=?) until,COALESCE((SELECT quantity FROM positions WHERE membership_id=? AND symbol=?),0) held');$q->execute([$mid,$symbol,$mid,$symbol]);$s=$q->fetch(PDO::FETCH_ASSOC);
+        $held=(int)$s['held'];
+        if($s['until']!==null&&$s['until']>=$stamp->format('Y-m-d H:i:s')){if($held>0)$this->engine->botOrder($mid,$symbol,'sell',max(1,intdiv($held,10)),null,$batch,$now);}
+        // Calm again: slowly rebuy so there is something to sell next time.
+        elseif($this->random->getInt(1,100)<=5)$this->engine->botOrder($mid,$symbol,'buy',max(1,intdiv($unit,4)),null,$batch,$now);
+    }
+}

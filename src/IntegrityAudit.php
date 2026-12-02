@@ -1,0 +1,49 @@
+<?php
+declare(strict_types=1);
+namespace MarketSim;
+use PDO;
+/**
+ * Read-only consistency checks over the whole trading history. Each check is one SQL query that counts
+ * violations; a healthy database returns 0 for every check. Safe to run against production at any time.
+ */
+final class IntegrityAudit {
+    public const CHECKS=[
+        'player_cash_equals_ledger'=>"SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id
+            WHERE u.role<>'bot' AND m.cash_cents<>(SELECT COALESCE(SUM(delta_cents),0) FROM cash_ledger l WHERE l.membership_id=m.id)",
+        'ledger_balance_chain'=>"SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id
+            WHERE u.role<>'bot' AND m.cash_cents<>(SELECT balance_after_cents FROM cash_ledger l WHERE l.membership_id=m.id ORDER BY l.id DESC LIMIT 1)",
+        'bot_cash_equals_tape'=>"SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.role='bot' AND m.cash_cents<>m.initial_cash_cents
+            +(SELECT COALESCE(SUM(f.price_cents*f.quantity-f.seller_fee_cents),0) FROM trade_fills f WHERE f.seller_membership_id=m.id)
+            -(SELECT COALESCE(SUM(f.price_cents*f.quantity+f.buyer_fee_cents),0) FROM trade_fills f WHERE f.buyer_membership_id=m.id)",
+        'player_shares_equal_executions'=>"SELECT COUNT(*) FROM positions p JOIN memberships m ON m.id=p.membership_id JOIN users u ON u.id=m.user_id
+            WHERE u.role<>'bot' AND p.quantity<>(SELECT COALESCE(SUM(CASE o.side WHEN 'buy' THEN o.quantity WHEN 'sell' THEN -o.quantity ELSE 0 END),0) FROM orders o WHERE o.membership_id=p.membership_id AND o.symbol=p.symbol)",
+        'player_shorts_equal_executions'=>"SELECT COUNT(*) FROM short_positions s
+            WHERE s.quantity<>(SELECT COALESCE(SUM(CASE o.side WHEN 'short' THEN o.quantity WHEN 'cover' THEN -o.quantity ELSE 0 END),0) FROM orders o WHERE o.membership_id=s.membership_id AND o.symbol=s.symbol)",
+        'filled_quantity_equals_fills'=>"SELECT COUNT(*) FROM trade_instructions i
+            WHERE EXISTS (SELECT 1 FROM trade_fills f WHERE f.buy_instruction_id=i.id OR f.sell_instruction_id=i.id)
+              AND i.filled_quantity<>(SELECT COALESCE(SUM(f.quantity),0) FROM trade_fills f WHERE f.buy_instruction_id=i.id OR f.sell_instruction_id=i.id)",
+        'one_statement_row_per_player_fill'=>"SELECT COUNT(*) FROM trade_fills f JOIN memberships m ON m.id IN (f.buyer_membership_id,f.seller_membership_id) JOIN users u ON u.id=m.user_id
+            WHERE u.role<>'bot' AND (SELECT COUNT(*) FROM orders o WHERE o.fill_id=f.id AND o.membership_id=m.id)<>1",
+        'reservation_formula'=>"SELECT COUNT(*) FROM trade_instructions WHERE reserved_cash_cents<>CASE
+            WHEN status='pending' AND order_type='limit' AND side IN ('buy','short')
+            THEN (quantity-filled_quantity)*limit_price_cents+((quantity-filled_quantity)*limit_price_cents*399+999999) DIV 1000000 ELSE 0 END",
+        'reservations_within_cash'=>"SELECT COUNT(*) FROM memberships m WHERE m.cash_cents<(SELECT COALESCE(SUM(reserved_cash_cents),0) FROM trade_instructions i WHERE i.membership_id=m.id AND i.status='pending')",
+        'fills_inside_daily_limit'=>"SELECT COUNT(*) FROM trade_fills f JOIN daily_reference r ON r.competition_id=f.competition_id AND r.symbol=f.symbol AND r.trade_date=f.trade_date
+            WHERE f.price_cents<GREATEST(100,CEIL(r.ref_cents*0.9)) OR f.price_cents>FLOOR(r.ref_cents*1.1)",
+        'fills_respect_limits'=>"SELECT COUNT(*) FROM trade_fills f JOIN trade_instructions b ON b.id=f.buy_instruction_id JOIN trade_instructions s ON s.id=f.sell_instruction_id
+            WHERE f.price_cents>COALESCE(b.limit_price_cents,f.price_cents) OR f.price_cents<COALESCE(s.limit_price_cents,f.price_cents)
+               OR b.side NOT IN ('buy','cover') OR s.side NOT IN ('sell','short') OR b.symbol<>f.symbol OR s.symbol<>f.symbol",
+        'fill_fees'=>"SELECT COUNT(*) FROM trade_fills WHERE buyer_fee_cents<>(price_cents*quantity*399+999999) DIV 1000000 OR seller_fee_cents<>(price_cents*quantity*399+999999) DIV 1000000",
+        'no_crossed_book'=>"SELECT COUNT(*) FROM trade_instructions b JOIN trade_instructions a ON a.symbol=b.symbol AND a.membership_id<>b.membership_id
+              AND a.status='pending' AND a.order_type='limit' AND a.side IN ('sell','short') AND a.limit_price_cents<=b.limit_price_cents
+            JOIN daily_reference r ON r.competition_id=1 AND r.symbol=b.symbol AND r.trade_date=(SELECT MAX(trade_date) FROM daily_reference WHERE competition_id=1 AND symbol=b.symbol)
+            WHERE b.status='pending' AND b.order_type='limit' AND b.side IN ('buy','cover')
+              AND b.limit_price_cents BETWEEN GREATEST(100,CEIL(r.ref_cents*0.9)) AND FLOOR(r.ref_cents*1.1)
+              AND a.limit_price_cents BETWEEN GREATEST(100,CEIL(r.ref_cents*0.9)) AND FLOOR(r.ref_cents*1.1)",
+        'no_negative_holdings'=>"SELECT (SELECT COUNT(*) FROM positions WHERE quantity<0)+(SELECT COUNT(*) FROM short_positions WHERE quantity<0)+(SELECT COUNT(*) FROM memberships WHERE cash_cents<0)",
+    ];
+    /** @return array<string,int> violations per check */
+    public static function run(PDO $db): array {
+        $out=[];foreach(self::CHECKS as $name=>$sql)$out[$name]=(int)$db->query($sql)->fetchColumn();return $out;
+    }
+}

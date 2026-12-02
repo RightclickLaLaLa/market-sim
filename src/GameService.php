@@ -85,14 +85,25 @@ final class GameService {
             if($this->one('SELECT id FROM market_batches WHERE competition_id=1 AND slot_at=?',[$this->sql($slot)])) return;
             $previous=$this->all('SELECT * FROM prices WHERE batch_id=?',[$latest['id']]);
             $this->execute('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$this->sql($slot)]); $batch=(int)$this->db->lastInsertId();
-            $marketNoise=$this->random->getInt(-MarketRules::MARKET_NOISE_BPS,MarketRules::MARKET_NOISE_BPS);
+            $engine=new TradingEngine($this->db,$this->market);
+            // 1. The hidden fair value follows news and noise (as the old quote did), drifts back toward the day's
+            //    reference price and stays inside the limit band. 2. Short margin calls. 3. Bots trade on the book.
+            // 4. The published quote is the last traded price.
+            $marketNoise=$this->random->getInt(-MarketRules::MARKET_NOISE_BPS,MarketRules::MARKET_NOISE_BPS);$fair=[];$parts=[];
             foreach($previous as $row) {
-                $impact=(int)$this->one("SELECT COALESCE(SUM(i.impact_bps),0) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND i.symbol=? AND e.active_at<=? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$row['symbol'],$this->sql($slot),$this->sql($slot)])['bps'];
-                $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact)); $noise=$marketNoise+$this->random->getInt(-MarketRules::COMPANY_NOISE_BPS,MarketRules::COMPANY_NOISE_BPS); $bps=max(-MarketRules::RETURN_LIMIT_BPS,min(MarketRules::RETURN_LIMIT_BPS,$impact+$noise));
-                $price=(int)$row['price_cents']; $next=MarketRules::priceAfter($price,$bps);
-                $this->execute('INSERT INTO prices VALUES(?,?,?,?,?,?)',[$batch,$row['symbol'],$next,(int)round(($next-$price)*10000/$price),$noise,$impact]);
+                $symbol=$row['symbol'];
+                $impact=(int)$this->one("SELECT COALESCE(SUM(i.impact_bps),0) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND i.symbol=? AND e.active_at<=? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$symbol,$this->sql($slot),$this->sql($slot)])['bps'];
+                $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact)); $noise=$marketNoise+$this->random->getInt(-MarketRules::COMPANY_NOISE_BPS,MarketRules::COMPANY_NOISE_BPS);
+                $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
+                $reversion=intdiv(($band['ref']-$old)*MarketRules::FAIR_REVERSION_PPM,$band['ref']*100);
+                $fair[$symbol]=max($band['low'],min($band['high'],MarketRules::priceAfter($old,$impact+$noise+$reversion)));$parts[$symbol]=[$noise,$impact];
             }
-            (new TradingEngine($this->db,$this->market))->processBatch($batch,$slot);
+            $engine->marginCalls($batch,$slot);
+            (new MarketBots($this->db,$engine,$this->random))->run($batch,$fair,$slot);
+            foreach($previous as $row) {
+                $symbol=$row['symbol']; $price=(int)$row['price_cents']; $next=$engine->lastPrice($symbol);
+                $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps,fair_cents) VALUES(?,?,?,?,?,?,?)',[$batch,$symbol,$next,(int)round(($next-$price)*10000/$price),$parts[$symbol][0],$parts[$symbol][1],$fair[$symbol]]);
+            }
             $this->execute('UPDATE competitions SET last_tick_at=?,next_tick_at=? WHERE id=1',[$this->sql($slot),$this->sql($slot->modify('+'.MarketRules::TICK_SECONDS.' seconds'))]);
         });
     }
@@ -113,8 +124,15 @@ final class GameService {
             $companies=$this->all('SELECT c.symbol,c.name,c.sector,p.price_cents,p.change_bps FROM companies c JOIN prices p ON p.symbol=c.symbol WHERE p.batch_id=? ORDER BY c.symbol',[$bid]);
             $catalogOrder=array_flip(array_keys($this->market['companies']));
             usort($companies,static fn($a,$b)=>(($catalogOrder[$a['symbol']]??PHP_INT_MAX)<=>($catalogOrder[$b['symbol']]??PHP_INT_MAX))?:strcmp($a['symbol'],$b['symbol']));
+            $books=$engine->books(5);
+            // Before the first trade or tick of a Taipei day the reference is not stored yet; it will be the last price.
+            $refs=array_column($this->all('SELECT symbol,ref_cents FROM daily_reference WHERE competition_id=1 AND trade_date=?',[MarketRules::tradeDate($now)]),'ref_cents','symbol');
+            foreach($companies as $company)$refs[$company['symbol']]??=$engine->lastPrice($company['symbol']);
             foreach($companies as &$company) {
                 $company['price_cents']=(int)$company['price_cents']; $company['change_bps']=(int)$company['change_bps']; $company['owned_quantity']=$owned[$company['symbol']]??0;
+                $ref=(int)($refs[$company['symbol']]??$company['price_cents']);[$low,$high]=MarketRules::band($ref);$book=$books[$company['symbol']]??['bids'=>[],'asks'=>[]];
+                $company['reference_cents']=$ref;$company['limit_down_cents']=$low;$company['limit_up_cents']=$high;$company['day_change_bps']=(int)round(($company['price_cents']-$ref)*10000/$ref);
+                $company['best_bid_cents']=$book['bids'][0]['price_cents']??null;$company['best_ask_cents']=$book['asks'][0]['price_cents']??null;$company['book']=$book;
                 $resources=$member?$engine->resources((int)$member['id'],$company['symbol']):['available_quantity'=>0,'cover_quantity'=>0];
                 $company['available_quantity']=$resources['available_quantity'];$company['cover_quantity']=$resources['cover_quantity'];
                 $company['rival_symbol']=$this->market['rivals'][$company['symbol']]['symbol']??null;
@@ -139,14 +157,35 @@ final class GameService {
             $eventLimit=$lite?20:100;
             $events=array_map(static fn($r)=>json_decode($r['payload'],true,512,JSON_THROW_ON_ERROR),$this->all('SELECT payload FROM game_events WHERE competition_id=1 ORDER BY active_at DESC,id DESC LIMIT '.$eventLimit));
             $orders=$member?array_map(fn($o)=>$this->orderView($o),$this->all('SELECT o.* FROM orders o WHERE o.membership_id=? ORDER BY o.id DESC LIMIT 100',[$member['id']])):[];
+            $trades=$this->trades($lite?15:30);
             $competition=['id'=>1,'name'=>$comp['name'],'status'=>(MarketWindow::hasEnded($comp,$now)?'closed':$comp['status']),'is_open_ended'=>$comp['ends_at']===null,'initial_cash_cents'=>(int)$comp['initial_cash_cents'],'tick_seconds'=>MarketRules::TICK_SECONDS,'event_interval_seconds'=>MarketRules::EVENT_SECONDS];
             foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
             $fundingHistory=$member?$this->all('SELECT g.id,g.amount_cents,g.reason,g.created_at,u.username AS actor_username FROM admin_grants g JOIN users u ON u.id=g.actor_user_id WHERE g.membership_id=? ORDER BY g.id DESC LIMIT 100',[$member['id']]):[];
             foreach($fundingHistory as &$grant){$grant['id']=(int)$grant['id'];$grant['amount_cents']=(int)$grant['amount_cents'];$grant['created_at']=$this->iso($grant['created_at']);}unset($grant);
-            return ['quote_batch_id'=>$bid,'last_quote_at'=>$this->iso($batch['slot_at']),'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8,'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard];
+            return ['quote_batch_id'=>$bid,'last_quote_at'=>$this->iso($batch['slot_at']),'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8,'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$trades,'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
         });
     }
 
+    /** Latest fills on the public tape, with display names of both sides. */
+    public function trades(int $limit=30,?string $symbol=null): array {
+        $rows=$this->all('SELECT f.id,f.symbol,f.price_cents,f.quantity,f.taker_side,f.created_at,ub.name buyer,ub.role buyer_role,us.name seller,us.role seller_role FROM trade_fills f JOIN memberships mb ON mb.id=f.buyer_membership_id JOIN users ub ON ub.id=mb.user_id JOIN memberships ms ON ms.id=f.seller_membership_id JOIN users us ON us.id=ms.user_id WHERE f.competition_id=1'.($symbol?' AND f.symbol=?':'').' ORDER BY f.id DESC LIMIT '.max(1,min(200,$limit)),$symbol?[$symbol]:[]);
+        return array_map(fn($r)=>['id'=>(int)$r['id'],'symbol'=>$r['symbol'],'price_cents'=>(int)$r['price_cents'],'quantity'=>(int)$r['quantity'],'taker_side'=>$r['taker_side'],'buyer'=>$r['buyer'],'buyer_is_bot'=>$r['buyer_role']==='bot','seller'=>$r['seller'],'seller_is_bot'=>$r['seller_role']==='bot','at'=>$this->iso(substr($r['created_at'],0,19))],$rows);
+    }
+    /** The player's executions as CSV rows (header first), oldest first, times in Taipei. */
+    public function tradeStatement(int $userId): array {
+        $labels=['buy'=>'買進','sell'=>'賣出','short'=>'放空','cover'=>'回補'];$sources=['user'=>'自行下單','forced_cover'=>'維持率不足強制回補','bot'=>'機器人'];
+        $rows=[['成交時間（台北）','股票代號','公司','買賣','股數','成交價（元）','成交金額（元）','手續費（元）','現金變動（元）','委託編號','來源']];
+        $q=$this->all('SELECT o.*,c.name,l.delta_cents FROM orders o JOIN memberships m ON m.id=o.membership_id JOIN companies c ON c.symbol=o.symbol LEFT JOIN cash_ledger l ON l.order_id=o.id WHERE m.competition_id=1 AND m.user_id=? ORDER BY o.id',[$userId]);
+        $money=static fn($c)=>number_format($c/100,2,'.','');
+        foreach($q as $o)$rows[]=[$this->date($o['created_at'])->setTimezone(new DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s'),$o['symbol'],$o['name'],$labels[$o['side']]??$o['side'],(int)$o['quantity'],$money((int)$o['price_cents']),$money((int)$o['amount_cents']),$money((int)$o['fee_cents']),$o['delta_cents']===null?'':$money((int)$o['delta_cents']),$o['instruction_id']??'',$sources[$o['source']]??$o['source']];
+        return $rows;
+    }
+    /** House bots with their current equity at the latest quote (public). */
+    public function bots(): array {
+        $bid=(int)$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];
+        $rows=$this->all('SELECT b.kind,b.description,u.name,m.cash_cents,m.initial_cash_cents,COALESCE(SUM(p.quantity*v.price_cents),0) holdings FROM market_bots b JOIN users u ON u.id=b.user_id JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN prices v ON v.symbol=p.symbol AND v.batch_id=? GROUP BY b.kind,b.description,u.name,m.cash_cents,m.initial_cash_cents ORDER BY b.user_id',[$bid]);
+        return array_map(fn($r)=>['kind'=>$r['kind'],'name'=>$r['name'],'description'=>$r['description'],'cash_cents'=>(int)$r['cash_cents'],'holdings_value_cents'=>(int)$r['holdings'],'equity_cents'=>(int)$r['cash_cents']+(int)$r['holdings']],$rows);
+    }
     private function rankings(int $bid): array {
         $rows=$this->all('SELECT m.id AS membership_id,m.user_id,u.name,u.is_demo,m.cash_cents,m.initial_cash_cents,COALESCE((SELECT SUM(g.amount_cents) FROM admin_grants g WHERE g.membership_id=m.id),0) AS grants_cents,COALESCE(SUM(p.quantity*v.price_cents),0) AS holdings_value_cents FROM memberships m JOIN users u ON u.id=m.user_id LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN prices v ON v.symbol=p.symbol AND v.batch_id=? WHERE m.competition_id=1 AND u.is_demo=0 AND u.username IS NOT NULL GROUP BY m.id,m.user_id,u.name,u.is_demo,m.cash_cents,m.initial_cash_cents',[$bid]);
         foreach($rows as &$row){foreach(['membership_id','user_id','cash_cents','holdings_value_cents','initial_cash_cents','grants_cents'] as $field)$row[$field]=(int)$row[$field];$shorts=(new TradingEngine($this->db,$this->market))->shortPositions($row['membership_id'],$bid);$row['equity_cents']=$row['cash_cents']+$row['holdings_value_cents']+array_sum(array_column($shorts,'locked_cents'))-array_sum(array_column($shorts,'liability_cents'));} unset($row);
@@ -168,7 +207,7 @@ final class GameService {
     }
     private function orderView(array $order): array {
         $result=[];foreach(['id','quantity','price_cents','amount_cents'] as $k)$result[$k]=(int)$order[$k];
-        $result['source']=$order['source']??'user';$result['symbol']=$order['symbol'];$result['side']=$order['side'];$result['company_name']=$this->market['companies'][$order['symbol']]['name'];$result['created_at']=$this->iso($order['created_at']);return $result;
+        $result['source']=$order['source']??'user';$result['fee_cents']=(int)($order['fee_cents']??0);$result['symbol']=$order['symbol'];$result['side']=$order['side'];$result['company_name']=$this->market['companies'][$order['symbol']]['name'];$result['created_at']=$this->iso($order['created_at']);return $result;
     }
     private function transaction(callable $operation): mixed {
         $this->db->beginTransaction();
