@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim_test`：26 張表、52 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim`：26 張表、52 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
