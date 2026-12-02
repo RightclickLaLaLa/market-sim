@@ -8,10 +8,12 @@ use Random\Randomizer;
 /**
  * House accounts that keep the order book alive. They are ordinary members with cash and shares and trade
  * through the same TradingEngine as players (fees, limits and guards included); they never appear on the leaderboard.
- *  - market_maker: quotes an 8-level ladder around a centre that is pulled toward the hidden fair value each tick.
+ *  - market_maker: quotes an 8-level ladder around a centre that is pulled toward the hidden fair value each tick
+ *    and leaned against its inventory, so it does not run out of cash or shares.
  *  - noise: small random market orders, so the last price follows the ladder even when nobody plays.
  *  - momentum / value: chase a 6-quote trend / trade back toward fair value when 2% away.
- *  - panic: dumps part of its holding for a while after sharply negative news.
+ *  - panic: dumps part of its holding for a while after sharply negative news, then slowly rebuys.
+ * Directional bots stop buying a stock once they hold twice their starting stake in it.
  */
 final class MarketBots {
     public const BOTS=[
@@ -21,13 +23,17 @@ final class MarketBots {
         'value'=>['name'=>'價值派','cash'=>100000000,'stock_value'=>10000000,'description'=>'價格偏離合理價 2% 以上就反向交易'],
         'panic'=>['name'=>'恐慌賣壓','cash'=>100000000,'stock_value'=>20000000,'description'=>'重大利空後連續拋售持股 20 秒'],
     ];
-    /** Ladder offsets from the centre in parts per million (0.25% ... 10%). */
-    public const LADDER_PPM=[2500,6000,10000,20000,30000,50000,70000,100000];
+    /** Ladder offsets from the centre in parts per million (0.15% ... 10%). */
+    public const LADDER_PPM=[1500,4000,8000,15000,25000,40000,60000,100000];
     /** Resting notional per 1% of price on each side: about half a starting balance moves a stock 1%. */
     public const NOTIONAL_PER_PCT_CENTS=5000000;
     /** Share of the gap between last trade and fair value the maker's centre closes each tick. */
     public const CENTRE_PULL_PCT=30;
-    public const NOISE_CHANCE_PCT=12;
+    public const NOISE_CHANCE_PCT=25;
+    /** The maker leans its quotes against its inventory: up to this many bps when holding twice (or none of) its target. */
+    public const INVENTORY_SKEW_BPS=40;
+    /** Directional bots stop adding to a stock above this multiple of their starting stake in it. */
+    public const MAX_STAKE_MULTIPLE=2;
 
     public function __construct(private PDO $db,private TradingEngine $engine,private Randomizer $random=new Randomizer()) {}
 
@@ -65,18 +71,19 @@ final class MarketBots {
         foreach($fair as $symbol=>$value){
             $band=$this->engine->band($symbol,$now);$last=$this->engine->lastPrice($symbol);
             $centre=$last+intdiv(($value-$last)*self::CENTRE_PULL_PCT,100);
+            $centre=(int)round($centre*(1-$this->inventorySkewBps($bots['market_maker'],$symbol,$centre)/10000));
             $centre=max($band['low'],min($band['high'],$centre));
             $this->engine->requote($bots['market_maker'],$symbol,$this->ladder($bots['market_maker'],$symbol,$centre,$band),$batch,$now);
             $unit=$this->unit($centre);
             if(isset($bots['noise'])&&$this->random->getInt(1,100)<=self::NOISE_CHANCE_PCT)
-                $this->engine->botOrder($bots['noise'],$symbol,$this->random->getInt(0,1)?'buy':'sell',$this->random->getInt(1,max(1,intdiv($unit,2))),null,$batch,$now);
+                $this->engine->botOrder($bots['noise'],$symbol,$this->random->getInt(0,1)?'buy':'sell',$this->random->getInt(1,max(1,intdiv($unit,3))),null,$batch,$now);
             if(isset($bots['momentum'])){
                 $trend=$this->trend($symbol,$last);
-                if($trend!==0)$this->engine->botOrder($bots['momentum'],$symbol,$trend>0?'buy':'sell',max(1,intdiv($unit,3)),null,$batch,$now);
+                if($trend!==0&&($trend<0||$this->roomToBuy($bots['momentum'],'momentum',$symbol,$last)))$this->engine->botOrder($bots['momentum'],$symbol,$trend>0?'buy':'sell',max(1,intdiv($unit,3)),null,$batch,$now);
             }
             if(isset($bots['value'])){
                 $last=$this->engine->lastPrice($symbol);
-                if($last*1000<$value*980)$this->engine->botOrder($bots['value'],$symbol,'buy',max(1,intdiv($unit,2)),null,$batch,$now);
+                if($last*1000<$value*980&&$this->roomToBuy($bots['value'],'value',$symbol,$last))$this->engine->botOrder($bots['value'],$symbol,'buy',max(1,intdiv($unit,2)),null,$batch,$now);
                 elseif($last*1000>$value*1020)$this->engine->botOrder($bots['value'],$symbol,'sell',max(1,intdiv($unit,2)),null,$batch,$now);
             }
             if(isset($bots['panic']))$this->panic($bots['panic'],$symbol,$panicNews[$symbol]??false,$unit,$batch,$now);
@@ -95,6 +102,18 @@ final class MarketBots {
             if($ask<=$band['high']){$prevAsk=$ask;$take=min($qty,$shares);if($take>0){$asks[]=[$ask,$take];$shares-=$take;}}
         }
         return ['buy'=>$bids,'sell'=>$asks];
+    }
+    private function stakeValue(int $mid,string $symbol,int $price): int {
+        $q=$this->db->prepare('SELECT COALESCE((SELECT quantity FROM positions WHERE membership_id=? AND symbol=?),0)');$q->execute([$mid,$symbol]);
+        return (int)$q->fetchColumn()*$price;
+    }
+    private function roomToBuy(int $mid,string $kind,string $symbol,int $price): bool {
+        return $this->stakeValue($mid,$symbol,$price)<self::BOTS[$kind]['stock_value']*self::MAX_STAKE_MULTIPLE;
+    }
+    /** Positive when the maker holds more than its starting stake (quote lower to sell), negative when it holds less. */
+    private function inventorySkewBps(int $mid,string $symbol,int $centre): int {
+        $target=self::BOTS['market_maker']['stock_value'];$held=$this->stakeValue($mid,$symbol,$centre);
+        return (int)round(max(-1.0,min(1.0,($held-$target)/$target))*self::INVENTORY_SKEW_BPS);
     }
     /** Size of the first ladder level: the typical bot order size for a stock at this price. */
     private function unit(int $centre): int {return max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*self::LADDER_PPM[0],10000*$centre));}
@@ -118,7 +137,7 @@ final class MarketBots {
         $q=$this->db->prepare('SELECT (SELECT panic_until FROM bot_state WHERE membership_id=? AND symbol=?) until,COALESCE((SELECT quantity FROM positions WHERE membership_id=? AND symbol=?),0) held');$q->execute([$mid,$symbol,$mid,$symbol]);$s=$q->fetch(PDO::FETCH_ASSOC);
         $held=(int)$s['held'];
         if($s['until']!==null&&$s['until']>=$stamp->format('Y-m-d H:i:s')){if($held>0)$this->engine->botOrder($mid,$symbol,'sell',max(1,intdiv($held,10)),null,$batch,$now);}
-        // Calm again: slowly rebuy so there is something to sell next time.
-        elseif($this->random->getInt(1,100)<=5)$this->engine->botOrder($mid,$symbol,'buy',max(1,intdiv($unit,4)),null,$batch,$now);
+        // Calm again: rebuild the stake toward its starting size so there is something to sell next time.
+        elseif($this->random->getInt(1,100)<=20&&$this->stakeValue($mid,$symbol,$this->engine->lastPrice($symbol))<self::BOTS['panic']['stock_value'])$this->engine->botOrder($mid,$symbol,'buy',max(1,intdiv($unit,2)),null,$batch,$now);
     }
 }

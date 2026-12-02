@@ -1,0 +1,63 @@
+<?php
+declare(strict_types=1);
+namespace MarketSim;
+use Random\Randomizer;
+/**
+ * Hidden fair value of one stock, updated every tick (price model v4).
+ *
+ *   fair = anchor x (1 + transient / 10000)
+ *
+ * - anchor: the company's fundamental value. Only news moves it (a permanent share of each event's impact),
+ *   plus a very slow pull toward the company's long-run value so prices cannot random-walk to nothing.
+ * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 10 minutes), takes the rest of
+ *   each news impact (an overreaction that fades) and a small Gaussian shock every tick, part of it shared by the
+ *   whole market. This gives visible intraday movement without the drift of the old random walk.
+ * The result stays inside the day's limit band and moves at most RETURN_LIMIT_BPS per tick.
+ */
+final class PriceModel {
+    /** Share of an event's per-tick impact that reaches the price at all (event_bps itself is unchanged). */
+    public const NEWS_SCALE_PCT=40;
+    /** Share of a news impact that changes the fundamental value; the rest is transient overreaction. */
+    public const NEWS_PERMANENT_PCT=25;
+    /** Transient sentiment half-life and its long-run standard deviation. */
+    public const TRANSIENT_HALF_LIFE_TICKS=120;
+    public const TRANSIENT_SD_BPS=40;
+    /** Share of the transient shock variance that is common to all stocks (market factor). */
+    public const MARKET_VARIANCE_PCT=30;
+    /** Half-life of the pull from the fundamental value back to the long-run value. */
+    public const LONG_RUN_HALF_LIFE_DAYS=5;
+
+    public static function persistence(): float {return 2**(-1/self::TRANSIENT_HALF_LIFE_TICKS);}
+    /** Per-tick shock size that gives TRANSIENT_SD_BPS in the stationary state. */
+    public static function shockSd(): float {$p=self::persistence();return self::TRANSIENT_SD_BPS*sqrt(1-$p*$p);}
+    public static function gaussian(Randomizer $random): float {
+        $u=$random->getFloat(PHP_FLOAT_EPSILON,1.0);$v=$random->getFloat(0.0,1.0);
+        return sqrt(-2*log($u))*cos(2*M_PI*$v);
+    }
+    /** Shocks for one tick: a market draw shared by every symbol and one idiosyncratic draw per symbol (in bps). */
+    public static function shocks(Randomizer $random,array $symbols): array {
+        $sd=self::shockSd();$market=self::gaussian($random)*$sd*sqrt(self::MARKET_VARIANCE_PCT/100);$idio=$sd*sqrt(1-self::MARKET_VARIANCE_PCT/100);
+        $out=[];foreach($symbols as $s)$out[$s]=$market+self::gaussian($random)*$idio;return $out;
+    }
+    /**
+     * @param array{anchor:float,transient:float,fair:int} $state previous tick
+     * @param int $impactBps active news impact this tick (already capped)
+     * @param float $shockBps transient shock this tick
+     * @param array{low:int,high:int} $band today's limit band
+     * @return array{anchor:float,transient:float,fair:int}
+     */
+    public static function step(array $state,int $impactBps,float $shockBps,int $longRun,array $band): array {
+        $anchor=max(100.0,(float)$state['anchor']);$news=$impactBps*self::NEWS_SCALE_PCT/100;
+        $pull=log(max(100,$longRun)/$anchor)*(1-2**(-1/(self::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS)))*10000;
+        // The anchor keeps sub-cent precision: the long-run pull is far below a cent per tick.
+        $anchor=max(100.0,$anchor*(1+($news*self::NEWS_PERMANENT_PCT/100+$pull)/10000));
+        $transient=self::persistence()*(float)$state['transient']+$news*(100-self::NEWS_PERMANENT_PCT)/100+$shockBps;
+        $target=(int)round($anchor*(1+$transient/10000));
+        $previous=(int)$state['fair'];
+        $fair=max(MarketRules::priceAfter($previous,-MarketRules::RETURN_LIMIT_BPS),min(MarketRules::priceAfter($previous,MarketRules::RETURN_LIMIT_BPS),$target));
+        $fair=max($band['low'],min($band['high'],$fair));
+        // Keep the stored transient consistent with what was published when a cap bound the move.
+        if($fair!==$target)$transient=($fair/$anchor-1)*10000;
+        return ['anchor'=>$anchor,'transient'=>$transient,'fair'=>$fair];
+    }
+}

@@ -27,7 +27,7 @@ $seen=[];
 foreach(['market','sector','company'] as $scope)foreach(['positive','negative','neutral'] as $sentiment)for($i=0;$i<100;$i++){
     $event=$provider->generate($now,$scope,$sentiment);
     competitionCheck($event===$copy->generate($now,$scope,$sentiment),'seeded reproducibility');
-    competitionCheck($event['rule_version']===3,'fast competitive event rules version three');
+    competitionCheck($event['rule_version']===4,'event rules version four');
     $direct=$event['direct_symbols'];$effects=$event['effects'];
     competitionCheck(count($direct)===match($scope){'market'=>10,'sector'=>2,'company'=>1},'direct scope count');
     competitionCheck(array_column($effects,'symbol')===$event['affected_symbols'],'complete affected union');

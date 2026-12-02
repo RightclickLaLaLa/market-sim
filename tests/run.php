@@ -44,7 +44,7 @@ foreach (['market', 'sector', 'company'] as $scope) {
             $bps = $event['impact_bps'];
             check(abs($bps) <= 100, 'effect bounded');
             check(match ($sentiment) { 'positive' => $bps > 0, 'negative' => $bps < 0, 'neutral' => $bps === 0 }, 'polarity consistent');
-            check($event['source'] === 'template' && $event['rule_version'] === 3, 'traceable source');
+            check($event['source'] === 'template' && $event['rule_version'] === 4, 'traceable source');
             $targets = $event['direct_symbols'];
             check(count($targets) === match ($scope) { 'market' => 10, 'sector' => 2, 'company' => 1 }, 'direct target count');
             check(count($event['affected_symbols'])===count($targets)+($scope==='company'&&$sentiment!=='neutral'?1:0),'competitor included once');

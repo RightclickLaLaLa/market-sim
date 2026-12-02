@@ -20,6 +20,9 @@ try {
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line -match '^CREATE DATABASE .*`market_sim`') { $line = "CREATE DATABASE IF NOT EXISTS ``$Database`` DEFAULT CHARACTER SET utf8mb4;" }
             elseif ($line -match '^USE `market_sim`;') { $line = "USE ``$Database``;" }
+            # Triggers and procedures carry DEFINER=`market_app`@...; that account has no rights on a scratch copy, so
+            # outside the live database they are recreated under the restoring account instead.
+            if ($Database -ne 'market_sim') { $line = $line -replace '/\*!50017 DEFINER=`[^`]+`@`[^`]+`\*/\s*', '' -replace 'DEFINER=`[^`]+`@`[^`]+`\s*', '' }
             $writer.WriteLine($line)
         }
     } finally { $writer.Dispose(); $reader.Dispose() }

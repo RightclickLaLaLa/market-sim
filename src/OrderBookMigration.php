@@ -25,6 +25,11 @@ final class OrderBookMigration {
             $db->exec('UPDATE orders o JOIN trade_instructions i ON i.order_id=o.id SET o.instruction_id=i.id WHERE o.instruction_id IS NULL');
         }
         if(!self::column($db,'prices','fair_cents'))$db->exec("ALTER TABLE prices ADD COLUMN fair_cents INT NULL COMMENT 'hidden fundamental value the house bots quote around'");
+        // Price model v4: fundamental anchor and transient sentiment are stored with every quote; each company's
+        // long-run value starts at its current price, so the change of model gives nobody a windfall.
+        if(!self::column($db,'prices','anchor_cents'))$db->exec("ALTER TABLE prices ADD COLUMN anchor_cents DECIMAL(16,4) NULL COMMENT 'fundamental value in cents, sub-cent precision (price model v4)', ADD COLUMN transient_bps INT NULL COMMENT 'fading sentiment in bps (price model v4)'");
+        if(!self::column($db,'companies','long_run_cents')){$db->exec("ALTER TABLE companies ADD COLUMN long_run_cents INT NULL COMMENT 'value the fundamental slowly returns to'");}
+        $db->exec('UPDATE companies c SET long_run_cents=COALESCE((SELECT p.price_cents FROM prices p WHERE p.symbol=c.symbol ORDER BY p.batch_id DESC LIMIT 1),c.initial_price_cents) WHERE long_run_cents IS NULL');
         self::statements($db,'orderbook-guards.sql');
     }
     private static function column(PDO $db,string $table,string $column): bool {

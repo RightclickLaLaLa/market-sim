@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+// Price model v4 and event rule v4 properties (no database).
+require dirname(__DIR__).'/src/bootstrap.php';
+use MarketSim\MarketRules;
+use MarketSim\PriceModel;
+use MarketSim\TemplateEventProvider;
+use Random\Randomizer;
+use Random\Engine\Mt19937;
+$checks=0;
+function pm(bool $ok,string $label): void {global $checks;if(!$ok)throw new RuntimeException('FAIL: '.$label);$checks++;}
+$wide=['low'=>100,'high'=>PHP_INT_MAX];$tick=fn(array $s,int $i,float $e,int $l,array $b=['low'=>100,'high'=>PHP_INT_MAX])=>PriceModel::step($s,$i,$e,$l,$b);
+
+// 1. Without news the transient settles around zero with the configured spread; the price stays in bounds.
+$r=new Randomizer(new Mt19937(3));$s=['anchor'=>10000,'transient'=>0.0,'fair'=>10000];$xs=[];$maxMove=0;
+for($i=0;$i<40000;$i++){$prev=$s['fair'];$s=$tick($s,0,PriceModel::shocks($r,['A'])['A'],10000);$xs[]=$s['transient'];$maxMove=max($maxMove,abs($s['fair']-$prev)*10000/$prev);}
+$mean=array_sum($xs)/count($xs);$sd=sqrt(array_sum(array_map(fn($x)=>($x-$mean)**2,$xs))/count($xs));
+pm(abs($sd-PriceModel::TRANSIENT_SD_BPS)<PriceModel::TRANSIENT_SD_BPS*0.25,"transient spread near target ($sd bps)");
+pm(abs($mean)<PriceModel::TRANSIENT_SD_BPS*0.5,'transient centred on zero');
+pm($maxMove<=MarketRules::RETURN_LIMIT_BPS+1,'per-tick move within the quote cap');
+pm(abs($s['anchor']-10000)<0.01,'anchor does not wander without news');
+
+// 2. A news impulse: part of it stays in the anchor, the overreaction fades.
+$s=['anchor'=>10000,'transient'=>0.0,'fair'=>10000];$peak=0;
+for($i=0;$i<5;$i++){$s=$tick($s,100,0.0,10000);$peak=max($peak,$s['fair']);}
+$permanent=10000*(100*PriceModel::NEWS_SCALE_PCT/100*PriceModel::NEWS_PERMANENT_PCT/100*5)/10000;
+pm(abs(($s['anchor']-10000)-$permanent)<=2,'permanent share moves the anchor');
+pm($peak-10000>2*$permanent,'price overreacts beyond the permanent change');
+for($i=0;$i<PriceModel::TRANSIENT_HALF_LIFE_TICKS*10;$i++)$s=$tick($s,0,0.0,10000);
+pm(abs($s['fair']-$s['anchor'])<=2,'overreaction fades to the new anchor');
+pm($s['fair']>10000+$permanent/2,'good news leaves the price higher');
+
+// 3. The anchor drifts back to the long-run value with the configured half-life.
+$s=['anchor'=>20000,'transient'=>0.0,'fair'=>20000];$days=PriceModel::LONG_RUN_HALF_LIFE_DAYS;
+for($i=0;$i<$days*86400/MarketRules::TICK_SECONDS;$i++)$s=$tick($s,0,0.0,10000);
+pm(abs($s['anchor']/10000-sqrt(2))<0.03,'log distance to the long-run value halves in one half-life');
+
+// 4. The daily limit band always wins, and the stored transient matches what was published.
+$s=['anchor'=>10000,'transient'=>0.0,'fair'=>10000];$band=MarketRules::band(10000);$b=['low'=>$band[0],'high'=>$band[1]];
+for($i=0;$i<200;$i++)$s=$tick($s,180,50.0,10000,$b);
+pm($s['fair']===$b['high'],'sustained good news stops at limit up');
+pm(abs($s['anchor']*(1+$s['transient']/10000)-$s['fair'])<2,'transient consistent with the capped price');
+
+// 5. Event rules v4: weights, strength-matched headlines, no immediate repeats, random cadence.
+$market=require dirname(__DIR__).'/config/market.php';$p=new TemplateEventProvider($market,new Randomizer(new Mt19937(9)));
+$now=new DateTimeImmutable('2026-12-02T00:00:00Z');$n=6000;$count=['scope'=>[],'sentiment'=>[],'strength'=>[]];$recent=[];$repeats=0;
+for($i=0;$i<$n;$i++){
+    $e=$p->generate($now,null,null,$recent);
+    foreach($count as $k=>$_)$count[$k][$e[$k]]=($count[$k][$e[$k]]??0)+1;
+    pm($e['rule_version']===4&&!str_contains($e['title'],'{'),'v4 event with a resolved headline');
+    pm($e['sentiment']==='neutral'?str_contains($e['template_id'],'.neutral.'):str_contains($e['template_id'],'.'.$e['strength'].'.'),'headline chosen for its strength');
+    if(in_array($e['template_id'],$recent,true))$repeats++;
+    pm(!in_array($e['template_id'],array_slice($recent,0,4),true),'no headline repeats within the last 4 events');
+    $recent=array_slice(array_merge([$e['template_id']],$recent),0,12);
+}
+$share=fn(string $k,string $v)=>($count[$k][$v]??0)/$n;
+pm(abs($share('scope','company')-0.5)<0.03&&abs($share('scope','market')-0.15)<0.03,'scope weights 15/35/50');
+pm(abs($share('sentiment','neutral')-0.1)<0.02,'neutral news about 10%');
+pm(abs(($count['strength']['high']??0)/($n-($count['sentiment']['neutral']??0))-0.1)<0.02,'high-strength news about 10%');
+pm($repeats<$n*0.02,'headline repeats within 12 events are rare');
+$gaps=[];$g=new Randomizer(new Mt19937(5));for($i=0;$i<5000;$i++)$gaps[]=MarketRules::nextEventGap($g);
+pm(min($gaps)>=MarketRules::EVENT_MIN_SECONDS&&max($gaps)<=MarketRules::EVENT_MAX_SECONDS,'event gaps clamped');
+pm(abs(array_sum($gaps)/count($gaps)-MarketRules::EVENT_SECONDS)<MarketRules::EVENT_SECONDS*0.15,'event gaps average near the mean');
+echo "PASS: $checks price model and event rule assertions\n";

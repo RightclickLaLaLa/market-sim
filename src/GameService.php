@@ -40,7 +40,7 @@ final class GameService {
             ]);
             $base=array_column($this->market['companies'],'initial_price_cents');
             $base=array_combine(array_keys($this->market['companies']),$base);
-            foreach($this->market['companies'] as $symbol=>$c) { $this->execute('INSERT INTO companies VALUES(?,?,?,?,?)',[$symbol,$c['name'],$c['sector'],$this->market['sectors'][$c['sector']],$base[$symbol]]); }
+            foreach($this->market['companies'] as $symbol=>$c) { $this->execute('INSERT INTO companies(symbol,name,sector_code,sector,initial_price_cents) VALUES(?,?,?,?,?)',[$symbol,$c['name'],$c['sector'],$this->market['sectors'][$c['sector']],$base[$symbol]]); }
             $rng=new Randomizer(new Mt19937(42)); $prices=$base; $latestBatch=0;
             for($i=29;$i>=0;$i--) {
                 $at=$slot->modify('-'.($i*30).' seconds');
@@ -73,11 +73,13 @@ final class GameService {
             if(MarketWindow::hasEnded($comp,$now)) { $this->close(); return; }
             if($now < $this->date($comp['starts_at'])) return;
             if($now >= $this->date($comp['next_event_at'])) {
-                $event=$this->events->generate($now); $event['trigger']='scheduled';
+                // Headlines used in the last dozen events are skipped while an alternative exists.
+                $recent=array_column($this->all("SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.template_id')) t FROM game_events WHERE competition_id=1 ORDER BY active_at DESC LIMIT 12"),'t');
+                $event=$this->events instanceof TemplateEventProvider?$this->events->generate($now,null,null,array_filter($recent)):$this->events->generate($now); $event['trigger']='scheduled';
                 $this->execute('INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,generation_slot) VALUES(?,1,?,?,?,?)',[$event['id'],json_encode($event,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$this->sql($now),$this->sql(new DateTimeImmutable($event['expires_at'])),$this->sql($now)]);
                 $effects=$event['effects']??array_map(static fn($symbol)=>['symbol'=>$symbol,'impact_bps'=>$event['impact_bps']],$event['affected_symbols']);
                 foreach($effects as $effect) $this->execute('INSERT INTO event_impacts(event_id,symbol,impact_bps) VALUES(?,?,?)',[$event['id'],$effect['symbol'],$effect['impact_bps']]);
-                $this->execute('UPDATE competitions SET next_event_at=? WHERE id=1',[$this->sql($now->modify('+'.MarketRules::EVENT_SECONDS.' seconds'))]);
+                $this->execute('UPDATE competitions SET next_event_at=? WHERE id=1',[$this->sql($now->modify('+'.MarketRules::nextEventGap($this->random).' seconds'))]);
             }
             if($now < $this->date($comp['next_tick_at'])) return;
             $slot=$this->slot($now);
@@ -86,26 +88,29 @@ final class GameService {
             $previous=$this->all('SELECT * FROM prices WHERE batch_id=?',[$latest['id']]);
             $this->execute('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$this->sql($slot)]); $batch=(int)$this->db->lastInsertId();
             $engine=new TradingEngine($this->db,$this->market);
-            // 1. The hidden fair value follows news and noise (as the old quote did), drifts back toward the day's
-            //    reference price and stays inside the limit band. 2. Short margin calls. 3. Bots trade on the book.
-            // 4. The published quote is the last traded price.
-            $marketNoise=$this->random->getInt(-MarketRules::MARKET_NOISE_BPS,MarketRules::MARKET_NOISE_BPS);$fair=[];$parts=[];
+            // 1. The hidden fair value follows PriceModel: news moves a fundamental anchor (partly) and a fading
+            //    transient sentiment; it stays inside the limit band. 2. Short margin calls. 3. Bots trade on the
+            //    book around the fair value. 4. The published quote is the last traded price.
+            $fair=[];$parts=[];$state=[];
+            $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));
+            $longRun=array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol');
             // Active event impact for every symbol in one query. Events last at most a few minutes, so the
             // active_at range is bounded to the last hour (index on competition_id, active_at) instead of all history.
             $impacts=array_column($this->all("SELECT i.symbol,SUM(i.impact_bps) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL GROUP BY i.symbol",[$this->sql($slot),$this->sql($slot->modify('-1 hour')),$this->sql($slot)]),'bps','symbol');
             foreach($previous as $row) {
                 $symbol=$row['symbol'];
                 $impact=(int)($impacts[$symbol]??0);
-                $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact)); $noise=$marketNoise+$this->random->getInt(-MarketRules::COMPANY_NOISE_BPS,MarketRules::COMPANY_NOISE_BPS);
+                $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact));
                 $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
-                $reversion=intdiv(($band['ref']-$old)*MarketRules::FAIR_REVERSION_PPM,$band['ref']*100);
-                $fair[$symbol]=max($band['low'],min($band['high'],MarketRules::priceAfter($old,$impact+$noise+$reversion)));$parts[$symbol]=[$noise,$impact];
+                $prev=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'fair'=>$old];
+                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],(int)($longRun[$symbol]??$old),$band);
+                $fair[$symbol]=$state[$symbol]['fair'];$parts[$symbol]=[(int)round($shocks[$symbol]),$impact];
             }
             $engine->marginCalls($batch,$slot);
             (new MarketBots($this->db,$engine,$this->random))->run($batch,$fair,$slot);
             foreach($previous as $row) {
                 $symbol=$row['symbol']; $price=(int)$row['price_cents']; $next=$engine->lastPrice($symbol);
-                $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps,fair_cents) VALUES(?,?,?,?,?,?,?)',[$batch,$symbol,$next,(int)round(($next-$price)*10000/$price),$parts[$symbol][0],$parts[$symbol][1],$fair[$symbol]]);
+                $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps,fair_cents,anchor_cents,transient_bps) VALUES(?,?,?,?,?,?,?,?,?)',[$batch,$symbol,$next,(int)round(($next-$price)*10000/$price),$parts[$symbol][0],$parts[$symbol][1],$fair[$symbol],round($state[$symbol]['anchor'],4),(int)round($state[$symbol]['transient'])]);
             }
             $this->execute('UPDATE competitions SET last_tick_at=?,next_tick_at=? WHERE id=1',[$this->sql($slot),$this->sql($slot->modify('+'.MarketRules::TICK_SECONDS.' seconds'))]);
         });

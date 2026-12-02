@@ -15,7 +15,7 @@ ok(count($lite['events'])<=20,'lite events bounded');
 $db->beginTransaction();
 try{
  $db->exec("INSERT INTO competitions(id,name,starts_at,status,initial_cash_cents,last_tick_at,next_tick_at,next_event_at) VALUES(987,'history fixture','1999-01-01','active',10000000,'1999-01-01','1999-01-01','1999-01-01')");
- $db->exec("INSERT INTO companies VALUES('HISTEST','history','test','test',100)");
+ $db->exec("INSERT INTO companies(symbol,name,sector_code,sector,initial_price_cents) VALUES('HISTEST','history','test','test',100)");
  // Deliberately use market1: the service must not mix the other competition.
  $rows=[['1999-12-31 15:59:55',200],['1999-12-31 16:00:00',220],['1999-12-31 16:00:05',190],['1999-12-31 16:00:20',210],['1999-12-31 16:01:00',230]];
  foreach($rows as [$at,$price]){$q=$db->prepare('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)');$q->execute([$at]);$id=$db->lastInsertId();$q=$db->prepare("INSERT INTO prices(batch_id,symbol,price_cents,change_bps) VALUES(?,'HISTEST',?,0)");$q->execute([$id,$price]);}
@@ -37,10 +37,10 @@ try{
  $long=$h->query(array_replace($input,['from'=>'1900-01-01T00:00:00Z','interval'=>'auto']),$now);
  ok($long['interval_seconds']>86400&&count($long['points'])<=1200,'auto interval grows beyond a day');
  foreach([5,30,60,300,900,3600,86400] as $seconds){$r=$h->query(array_replace($input,['interval'=>(string)$seconds]),$now);ok($r['interval_seconds']===$seconds&&count($r['points'])<=1200,'supported interval '.$seconds);}
- $db->exec("INSERT INTO companies VALUES('EMPTYH','empty','test','test',100)");
+ $db->exec("INSERT INTO companies(symbol,name,sector_code,sector,initial_price_cents) VALUES('EMPTYH','empty','test','test',100)");
  $empty=$h->query(['symbol'=>'EMPTYH','range'=>'all'],$now);
  ok($empty['available']===['from'=>null,'to'=>null]&&$empty['requested']===['from'=>null,'to'=>null]&&$empty['points']===[],'no quote bounds null');
- $db->exec("INSERT INTO companies VALUES('GAPTEST','gap','test','test',100)");
+ $db->exec("INSERT INTO companies(symbol,name,sector_code,sector,initial_price_cents) VALUES('GAPTEST','gap','test','test',100)");
  $batchInsert=$db->prepare('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)');$priceInsert=$db->prepare("INSERT INTO prices(batch_id,symbol,price_cents,change_bps) VALUES(?,'GAPTEST',200,0)");
  $base=new DateTimeImmutable('1998-01-01T00:00:00Z');
  for($i=0;$i<1203;$i++){$batchInsert->execute([$base->modify('+'.($i*10).' seconds')->format('Y-m-d H:i:s')]);$priceInsert->execute([$db->lastInsertId()]);}

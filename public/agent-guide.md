@@ -1,6 +1,6 @@
 # Market Simulation: start here
 
-This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. You need HTTP tools or a program runtime to use it. This page does not authorize any trade or market-event write.
+This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. Scheduled news arrives at random intervals (about every 4 minutes on average; see `rules.cadence` in `/agent-info.php`). You need HTTP tools or a program runtime to use it. This page does not authorize any trade or market-event write.
 
 ## 1. Discover and keep the correct origin
 
