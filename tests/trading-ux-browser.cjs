@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
  page.on('pageerror',error=>errors.push(error.message));
  const base=process.env.MARKET_URL||'http://127.0.0.1:8080';
  const fixture=await (await page.request.get(base+'/game-api.php')).json();
- const first=fixture.companies[0];first.change_bps=0;
+ const first=fixture.companies[0];first.change_bps=0;first.day_change_bps=0;
  fixture.user={id:987653,name:'介面隔離測試',role:'player'};fixture.membership={id:1};
  fixture.portfolio={positions:[{symbol:first.symbol,name:first.name,quantity:5,market_value_cents:50000,unrealized_cents:0}],short_positions:[{symbol:first.symbol,name:first.name,quantity:4,locked_cents:80000,liability_cents:40000,unrealized_cents:0,maintenance_pct:200}],cash_cents:10000000,available_cash_cents:10000000,reserved_cash_cents:0,equity_cents:10090000,return_pct:0,initial_cash_cents:10000000,invested_cents:10000000,grants_cents:0,rank:1};
  fixture.companies.forEach(c=>{c.available_quantity=3;c.cover_quantity=2;c.owned_quantity=5;});fixture.orders=[];fixture.funding_history=[];
