@@ -90,9 +90,12 @@ final class GameService {
             //    reference price and stays inside the limit band. 2. Short margin calls. 3. Bots trade on the book.
             // 4. The published quote is the last traded price.
             $marketNoise=$this->random->getInt(-MarketRules::MARKET_NOISE_BPS,MarketRules::MARKET_NOISE_BPS);$fair=[];$parts=[];
+            // Active event impact for every symbol in one query. Events last at most a few minutes, so the
+            // active_at range is bounded to the last hour (index on competition_id, active_at) instead of all history.
+            $impacts=array_column($this->all("SELECT i.symbol,SUM(i.impact_bps) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL GROUP BY i.symbol",[$this->sql($slot),$this->sql($slot->modify('-1 hour')),$this->sql($slot)]),'bps','symbol');
             foreach($previous as $row) {
                 $symbol=$row['symbol'];
-                $impact=(int)$this->one("SELECT COALESCE(SUM(i.impact_bps),0) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND i.symbol=? AND e.active_at<=? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$symbol,$this->sql($slot),$this->sql($slot)])['bps'];
+                $impact=(int)($impacts[$symbol]??0);
                 $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact)); $noise=$marketNoise+$this->random->getInt(-MarketRules::COMPANY_NOISE_BPS,MarketRules::COMPANY_NOISE_BPS);
                 $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
                 $reversion=intdiv(($band['ref']-$old)*MarketRules::FAIR_REVERSION_PPM,$band['ref']*100);
