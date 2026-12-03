@@ -29,7 +29,7 @@ final class MarketBots {
     public const NOTIONAL_PER_PCT_CENTS=5000000;
     /** Share of the gap between last trade and fair value the maker's centre closes each tick. */
     public const CENTRE_PULL_PCT=30;
-    public const NOISE_CHANCE_PCT=25;
+    public const NOISE_CHANCE_PCT=60;
     /** The maker leans its quotes against its inventory: up to this many bps when holding twice (or none of) its target. */
     public const INVENTORY_SKEW_BPS=40;
     /** Directional bots stop adding to a stock above this multiple of their starting stake in it. */

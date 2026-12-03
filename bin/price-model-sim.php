@@ -33,7 +33,7 @@ function effects(string $scope,int $bps,Randomizer $r,array $market): array {
 function run(string $model,int $days,int $seed,array $symbols,array $start,array $market,int $ticksPerDay): array {
     $r=new Randomizer(new Mt19937($seed));$provider=new TemplateEventProvider($market,new Randomizer(new Mt19937($seed+1)));
     $fair=$start;$state=[];foreach($symbols as $s)$state[$s]=['anchor'=>$start[$s],'transient'=>0.0,'fair'=>$start[$s]];
-    $active=[];$nextEvent=0;$stats=[];$events=0;$titles=[];$recent=[];
+    $active=[];$hr=[];$nextEvent=0;$stats=[];$events=0;$titles=[];$recent=[];
     for($d=0;$d<$days;$d++){
         $ref=$fair;$hi=$fair;$lo=$fair;$touch=array_fill_keys($symbols,false);
         for($t=0;$t<$ticksPerDay;$t++){
@@ -53,14 +53,14 @@ function run(string $model,int $days,int $seed,array $symbols,array $start,array
                     $rev=intdiv(($ref[$s]-$fair[$s])*10000,$ref[$s]*100);
                     $fair[$s]=max($bl,min($bh,MarketRules::priceAfter($fair[$s],$imp+$m+$r->getInt(-60,60)+$rev)));
                 }else{$state[$s]=PriceModel::step($state[$s],$imp,$shocks[$s],$start[$s],['low'=>$bl,'high'=>$bh]);$fair[$s]=$state[$s]['fair'];}
-                $hi[$s]=max($hi[$s],$fair[$s]);$lo[$s]=min($lo[$s],$fair[$s]);if($fair[$s]<=$bl||$fair[$s]>=$bh)$touch[$s]=true;
+                $hk=$s.intdiv($tick,720);$hr[$hk]=[min($hr[$hk][0]??PHP_INT_MAX,$fair[$s]),max($hr[$hk][1]??0,$fair[$s])];$hi[$s]=max($hi[$s],$fair[$s]);$lo[$s]=min($lo[$s],$fair[$s]);if($fair[$s]<=$bl||$fair[$s]>=$bh)$touch[$s]=true;
             }
         }
         foreach($symbols as $s)$stats[]=['range'=>($hi[$s]-$lo[$s])/$ref[$s]*100,'ret'=>($fair[$s]/$ref[$s]-1)*100,'touch'=>$touch[$s]];
     }
     $rets=array_column($stats,'ret');$mean=array_sum($rets)/count($rets);
     $final=array_map(fn($s)=>$fair[$s]/$start[$s],$symbols);sort($final);
-    return ['model'=>$model,'events_per_hour'=>round($events/($days*24),1),'distinct_titles'=>count($titles),'avg_daily_range_pct'=>round(array_sum(array_column($stats,'range'))/count($stats),1),
+    return ['model'=>$model,'events_per_hour'=>round($events/($days*24),1),'distinct_titles'=>count($titles),'avg_hourly_range_pct'=>round(array_sum(array_map(fn($x)=>($x[1]-$x[0])*100/$x[0],$hr))/count($hr),1),'avg_daily_range_pct'=>round(array_sum(array_column($stats,'range'))/count($stats),1),
         'daily_return_sd_pct'=>round(sqrt(array_sum(array_map(fn($x)=>($x-$mean)**2,$rets))/count($rets)),2),
         'days_touching_limit_pct'=>round(100*count(array_filter($stats,fn($x)=>$x['touch']))/count($stats)),
         "price_vs_start_after_{$days}d"=>'min '.round($final[0],2).'x / median '.round($final[4],2).'x / max '.round($final[9],2).'x'];

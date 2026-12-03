@@ -9,19 +9,19 @@ use Random\Randomizer;
  *
  * - anchor: the company's fundamental value. Only news moves it (a permanent share of each event's impact),
  *   plus a very slow pull toward the company's long-run value so prices cannot random-walk to nothing.
- * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 10 minutes), takes the rest of
+ * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 3 minutes), takes the rest of
  *   each news impact (an overreaction that fades) and a small Gaussian shock every tick, part of it shared by the
  *   whole market. This gives visible intraday movement without the drift of the old random walk.
  * The result stays inside the day's limit band and moves at most RETURN_LIMIT_BPS per tick.
  */
 final class PriceModel {
     /** Share of an event's per-tick impact that reaches the price at all (event_bps itself is unchanged). */
-    public const NEWS_SCALE_PCT=40;
+    public const NEWS_SCALE_PCT=60;
     /** Share of a news impact that changes the fundamental value; the rest is transient overreaction. */
     public const NEWS_PERMANENT_PCT=25;
     /** Transient sentiment half-life and its long-run standard deviation. */
-    public const TRANSIENT_HALF_LIFE_TICKS=120;
-    public const TRANSIENT_SD_BPS=40;
+    public const TRANSIENT_HALF_LIFE_TICKS=36;
+    public const TRANSIENT_SD_BPS=100;
     /** Share of the transient shock variance that is common to all stocks (market factor). */
     public const MARKET_VARIANCE_PCT=30;
     /** Half-life of the pull from the fundamental value back to the long-run value. */
