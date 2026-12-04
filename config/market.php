@@ -2,17 +2,20 @@
 declare(strict_types=1);
 return [
     'sectors' => ['tech' => '科技', 'energy' => '能源', 'consumer' => '消費', 'mobility' => '移動', 'finance' => '金融'],
+    // Company profile (2026-12-04, after Tim's per-stock liquidity/volatility): 'shares' is the fictional number of
+    // issued shares (market cap = shares x price, the weight in the TIDE index and how deep the market maker quotes);
+    // 'volatility_pct' scales the stock's sentiment and trend noise (100 = market average).
     'companies' => [
-        'NOVA' => ['name' => '星河科技', 'sector' => 'tech', 'initial_price_cents' => 12500],
-        'CHIP' => ['name' => '晶禾電子', 'sector' => 'tech', 'initial_price_cents' => 8600],
-        'SUN' => ['name' => '日曜能源', 'sector' => 'energy', 'initial_price_cents' => 6400],
-        'GRID' => ['name' => '綠川電力', 'sector' => 'energy', 'initial_price_cents' => 4200],
-        'MORI' => ['name' => '森日生活', 'sector' => 'consumer', 'initial_price_cents' => 9800],
-        'TASTE' => ['name' => '味境食品', 'sector' => 'consumer', 'initial_price_cents' => 5600],
-        'APEX' => ['name' => '峰岳汽車', 'sector' => 'mobility', 'initial_price_cents' => 11200],
-        'VOLT' => ['name' => '伏特動力', 'sector' => 'mobility', 'initial_price_cents' => 7800],
-        'BANK' => ['name' => '安信金融', 'sector' => 'finance', 'initial_price_cents' => 6800],
-        'NEXO' => ['name' => '新程金控', 'sector' => 'finance', 'initial_price_cents' => 9200],
+        'NOVA' => ['name' => '星河科技', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120],
+        'CHIP' => ['name' => '晶禾電子', 'sector' => 'tech', 'initial_price_cents' => 8600, 'shares' => 180000000, 'volatility_pct' => 130],
+        'SUN' => ['name' => '日曜能源', 'sector' => 'energy', 'initial_price_cents' => 6400, 'shares' => 90000000, 'volatility_pct' => 140],
+        'GRID' => ['name' => '綠川電力', 'sector' => 'energy', 'initial_price_cents' => 4200, 'shares' => 120000000, 'volatility_pct' => 90],
+        'MORI' => ['name' => '森日生活', 'sector' => 'consumer', 'initial_price_cents' => 9800, 'shares' => 110000000, 'volatility_pct' => 85],
+        'TASTE' => ['name' => '味境食品', 'sector' => 'consumer', 'initial_price_cents' => 5600, 'shares' => 70000000, 'volatility_pct' => 110],
+        'APEX' => ['name' => '峰岳汽車', 'sector' => 'mobility', 'initial_price_cents' => 11200, 'shares' => 200000000, 'volatility_pct' => 100],
+        'VOLT' => ['name' => '伏特動力', 'sector' => 'mobility', 'initial_price_cents' => 7800, 'shares' => 60000000, 'volatility_pct' => 150],
+        'BANK' => ['name' => '安信金融', 'sector' => 'finance', 'initial_price_cents' => 6800, 'shares' => 350000000, 'volatility_pct' => 70],
+        'NEXO' => ['name' => '新程金控', 'sector' => 'finance', 'initial_price_cents' => 9200, 'shares' => 220000000, 'volatility_pct' => 75],
     ],
     // Fictional gameplay rule: company-specific news has an opposite 50% rival effect.
     'rivals' => [

@@ -32,6 +32,9 @@ final class OrderBookMigration {
         if(!self::column($db,'prices','trend_bps'))$db->exec("ALTER TABLE prices ADD COLUMN trend_bps DECIMAL(10,4) NULL COMMENT 'multi-hour sentiment wave in bps (price model v4.1)'");
         if(!self::column($db,'companies','long_run_cents')){$db->exec("ALTER TABLE companies ADD COLUMN long_run_cents INT NULL COMMENT 'value the fundamental slowly returns to'");}
         $db->exec('UPDATE companies c SET long_run_cents=COALESCE((SELECT p.price_cents FROM prices p WHERE p.symbol=c.symbol ORDER BY p.batch_id DESC LIMIT 1),c.initial_price_cents) WHERE long_run_cents IS NULL');
+        CompanyProfiles::ensureColumns($db);
+        // Chart volume per bucket reads fills by symbol and time.
+        if(!$db->query("SHOW INDEX FROM trade_fills WHERE Key_name='fills_symbol_time'")->fetch())$db->exec('ALTER TABLE trade_fills ADD INDEX fills_symbol_time(competition_id,symbol,created_at)');
         self::statements($db,'orderbook-guards.sql');
     }
     private static function column(PDO $db,string $table,string $column): bool {

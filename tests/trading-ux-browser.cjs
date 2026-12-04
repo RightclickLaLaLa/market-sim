@@ -23,7 +23,7 @@ const assert=require('node:assert/strict');
   posts.push(request.postDataJSON());return route.fulfill({json:{ok:true,order:{id:20,instruction_id:20,status:'filled',price_cents:10000,amount_cents:20000}}});
  });
  await page.goto(base);await page.waitForFunction(()=>document.querySelectorAll('#companies [data-symbol]').length===10);
- await page.locator('#chart .mh-svg').waitFor();await page.locator('#chart [data-action=back]').click();await page.waitForTimeout(100);assert.equal(posts.length,0,'chart controls must never send trading actions');
+ await page.locator('#chart .mh-canvas canvas').first().waitFor();await page.locator('#chart [data-range="1h"]').click();await page.waitForTimeout(100);assert.equal(posts.length,0,'chart controls must never send trading actions');
  assert.equal(await page.locator('[data-ticket-side]').count(),4,'four visible direction controls');
  assert((await page.locator('#company-detail').innerText()).includes('較參考價'));
  assert((await page.locator('#companies').innerText()).includes('平盤'));

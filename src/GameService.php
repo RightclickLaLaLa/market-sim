@@ -94,6 +94,9 @@ final class GameService {
             $fair=[];$parts=[];$state=[];
             $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));$trendShocks=PriceModel::trendShocks($this->random,array_column($previous,'symbol'));
             $longRun=array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol');
+            // Per-company character: volatility_pct scales the stock's own sentiment and trend noise.
+            $profiles=CompanyProfiles::all($this->db);
+            foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k;$trendShocks[$s]*=$k;}
             // Active event impact for every symbol in one query. Events last at most a few minutes, so the
             // active_at range is bounded to the last hour (index on competition_id, active_at) instead of all history.
             $impacts=array_column($this->all("SELECT i.symbol,SUM(i.impact_bps) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL GROUP BY i.symbol",[$this->sql($slot),$this->sql($slot->modify('-1 hour')),$this->sql($slot)]),'bps','symbol');
@@ -136,6 +139,7 @@ final class GameService {
             // Before the first trade or tick of a Taipei day the reference is not stored yet; it will be the last price.
             $refs=array_column($this->all('SELECT symbol,ref_cents FROM daily_reference WHERE competition_id=1 AND trade_date=?',[MarketRules::tradeDate($now)]),'ref_cents','symbol');
             foreach($companies as $company)$refs[$company['symbol']]??=$engine->lastPrice($company['symbol']);
+            $profiles=CompanyProfiles::all($this->db);$last=array_column($companies,'price_cents','symbol');$weights=CompanyProfiles::weightsBps($profiles,$last);
             foreach($companies as &$company) {
                 $company['price_cents']=(int)$company['price_cents']; $company['change_bps']=(int)$company['change_bps']; $company['owned_quantity']=$owned[$company['symbol']]??0;
                 $ref=(int)($refs[$company['symbol']]??$company['price_cents']);[$low,$high]=MarketRules::band($ref);$book=$books[$company['symbol']]??['bids'=>[],'asks'=>[]];
@@ -144,6 +148,10 @@ final class GameService {
                 $resources=$member?$engine->resources((int)$member['id'],$company['symbol']):['available_quantity'=>0,'cover_quantity'=>0];
                 $company['available_quantity']=$resources['available_quantity'];$company['cover_quantity']=$resources['cover_quantity'];
                 $company['rival_symbol']=$this->market['rivals'][$company['symbol']]['symbol']??null;
+                $p=$profiles[$company['symbol']]??['shares'=>0,'volatility_pct'=>100];
+                $company['shares_outstanding']=$p['shares'];$company['market_cap_cents']=$p['shares']*$company['price_cents'];
+                $company['volatility_pct']=$p['volatility_pct'];$company['volatility_label']=CompanyProfiles::volatilityLabel($p['volatility_pct']);
+                $company['index_weight_bps']=$weights[$company['symbol']]??0;
                 if(!$lite){
                     $history=$this->all('SELECT b.slot_at,p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 60',[$company['symbol']]);
                     $company['history']=array_map(fn($h)=>['at'=>$this->iso($h['slot_at']),'price_cents'=>(int)$h['price_cents']],array_reverse($history));
@@ -170,7 +178,9 @@ final class GameService {
             foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
             $fundingHistory=$member?$this->all('SELECT g.id,g.amount_cents,g.reason,g.created_at,u.username AS actor_username FROM admin_grants g JOIN users u ON u.id=g.actor_user_id WHERE g.membership_id=? ORDER BY g.id DESC LIMIT 100',[$member['id']]):[];
             foreach($fundingHistory as &$grant){$grant['id']=(int)$grant['id'];$grant['amount_cents']=(int)$grant['amount_cents'];$grant['created_at']=$this->iso($grant['created_at']);}unset($grant);
-            return ['quote_batch_id'=>$bid,'last_quote_at'=>$this->iso($batch['slot_at']),'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8,'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$trades,'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
+            $index=['symbol'=>CompanyProfiles::INDEX_SYMBOL,'name'=>CompanyProfiles::INDEX_NAME,'value_cents'=>CompanyProfiles::indexCents($profiles,$last),'reference_cents'=>CompanyProfiles::indexCents($profiles,$refs)];
+            $index['day_change_bps']=$index['reference_cents']?(int)round(($index['value_cents']-$index['reference_cents'])*10000/$index['reference_cents']):0;
+            return ['quote_batch_id'=>$bid,'market_index'=>$index,'last_quote_at'=>$this->iso($batch['slot_at']),'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8,'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$trades,'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
         });
     }
 

@@ -11,3 +11,5 @@
 驗證：tests/history-chart-readability.cjs 先因範圍未裁切失敗，再通過；檢查非負價格刻度、無重疊文字、背景合併、游標說明、自訂邊界保留及 375px 版面。原 history-chart-browser.cjs（K 線／部分桶／缺資料／逾時／偏好／觸碰）與 trading-ux-browser.cjs 均通過，JS 語法檢查通過。
 
 正式 HTTPS 網站僅做 GET 驗收：1 月範圍顯示可用起點、不含負數刻度及「缺口」文字、手機無橫向溢出、零 JavaScript 錯誤。畫面見 history-month-fixed.png、history-month-fixed-mobile.png。沒有資料庫、帳戶或資產變更。
+
+> 2026-12-04：自製 SVG 圖表已換成 TradingView Lightweight Charts，本文的缺口底色與 `tests/history-chart-readability.cjs` 隨之移除；新圖表的測試見 `tests/history-chart-browser.cjs`。

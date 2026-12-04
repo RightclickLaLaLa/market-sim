@@ -85,7 +85,7 @@ erDiagram
 users(id PK, username UK, name, password_hash, role, is_demo)
 competitions(id PK, name, status, starts_at, ends_at, initial_cash_cents, last_tick_at, ...)
 memberships(id PK, competition_id FK, user_id FK, cash_cents, initial_cash_cents, UK(competition_id,user_id))
-companies(symbol PK, name, sector_code, sector, initial_price_cents)
+companies(symbol PK, name, sector_code, sector, initial_price_cents, shares_outstanding, volatility_pct)
 market_batches(id PK, competition_id FK, slot_at, UK(competition_id,slot_at))
 prices(batch_id PK/FK, symbol PK/FK, price_cents, change_bps, noise_bps, event_bps)
 orders(id PK, membership_id FK, symbol FK, batch_id FK, side, quantity, price_cents, idempotency_key, UK(membership_id,idempotency_key))
@@ -336,6 +336,19 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 - 模型加入趨勢後，以 `--redo` 依 `history_backfills` 只刪除每段空白「內部」的模擬報價（兩端真實報價保留，刪除觸發器同步更新 K 線），再用新模型重畫；同時補上重啟網站留下的 20 秒小空白。
 
 同時發現稽核 `filled_quantity_equals_fills` 在 15 萬筆委託上要跑超過 10 分鐘：子查詢 `buy_instruction_id=i.id OR sell_instruction_id=i.id` 讓 MySQL 無法使用索引。改為把成交表依買方、賣方各掃一次（`UNION ALL` 後 `GROUP BY`）再與委託表連接，結果相同，正式資料上降到約 0.7 秒，14 項稽核合計約 1.2 秒。
+
+### 9.3.2 公司規模、潮汐指數與 TradingView 圖表（2026-12-04）
+
+參考組員 Tim 版本「每檔股票各自的流動性與波動」設定，替 10 間公司加上虛構的規模與個性：
+
+- `companies.shares_outstanding`（發行股數）與 `volatility_pct`（波動倍數，100＝平均）。來源是 `config/market.php`，每次 setup 由 `CompanyProfiles::sync` 寫入；欄位由遷移自動新增，舊資料不需重建。
+- **市值**＝發行股數 × 股價，不另外存欄位，避免和報價不一致（是由 `prices` 推導的值）。
+- **造市深度**：造市商每檔的掛單量 ＝ 平均量 × √(市值 ÷ 平均市值)，限制在 40%–250%。大公司要推動 1% 需要更多資金，小公司較容易被拉抬。
+- **個股波動**：價格模型的短期情緒與趨勢雜訊乘上 `volatility_pct`；例如 VOLT 150%、BANK 70%。
+- **潮汐指數 TIDE**：市值加權，全部股票回到初始價時為 1000：`1000 × Σ(股數 × 現價) ÷ Σ(股數 × 初始價)`。指數不另存表，歷史走勢在查詢時由 `price_bars_1m`（整分鐘間隔，`HAVING COUNT(*)=公司數` 只取十檔都有資料的分鐘）或原始 `prices` 彙總算出；正式資料上 1 週約 0.37 秒、全部歷史約 0.2 秒。
+- **成交量與消息標記**：歷史 API 另回傳每根 K 線的成交股數（`trade_fills` 依時間分桶加總）及區間內影響這檔股票的消息（`event_impacts`）。為此在 `trade_fills` 加索引 `(competition_id, symbol, created_at)`，避免依時間掃描全表。
+
+前端走勢圖改用 TradingView 開源的 **Lightweight Charts 5.3**（Apache-2.0，檔案放在 `public/vendor/lightweight-charts`，保留授權檔與圖上的 TradingView 標誌作為署名）。參考它的教學範例加入：圖例（開高低收、漲跌、成交量、該根消息）、成交量窗格、MA5／MA20、消息箭頭（利多▲、利空▼，每根只畫最強的一則）、參考價／漲跌停／持股平均成本價線、浮水印、往左拖到底自動載入更早資料，以及新報價即時更新。網站的 CSP 只允許自家腳本，所以函式庫放在本機而非 CDN；它為標誌插入的那段樣式以 SHA-256 雜湊個別放行。
 
 ### 9.4 NoSQL 對照
 

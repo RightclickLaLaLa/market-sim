@@ -24,11 +24,13 @@ final class HistoryService {
         $from=$all?null:$this->parse($input['from']??'');
         $to=$all?null:$this->parse($input['to']??'');
         if(!$all&&$from>$to)$this->invalid();
-        if(!$this->rows('SELECT symbol FROM companies WHERE symbol=?',[$symbol]))throw new GameError('股票代碼不存在。','unknown_symbol',404);
+        $isIndex=$symbol===CompanyProfiles::INDEX_SYMBOL;
+        if(!$isIndex&&!$this->rows('SELECT symbol FROM companies WHERE symbol=?',[$symbol]))throw new GameError('股票代碼不存在。','unknown_symbol',404);
         // Two index endpoint probes avoid scanning all historical prices for bounds.
         $bounds=[];
         foreach(['ASC','DESC'] as $direction){
-            $r=$this->rows("SELECT b.slot_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 ORDER BY b.slot_at $direction LIMIT 1",[$symbol]);
+            $r=$isIndex?$this->rows("SELECT slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at $direction LIMIT 1",[])
+                :$this->rows("SELECT b.slot_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 ORDER BY b.slot_at $direction LIMIT 1",[$symbol]);
             $bounds[]=$r?$this->date($r[0]['slot_at']):null;
         }
         [$first,$last]=$bounds;
@@ -37,20 +39,64 @@ final class HistoryService {
         if($from&&$to&&$this->bucketCount($from,$to,$seconds)>1200){
             throw new HistoryIntervalError($this->automatic($from,$to));
         }
-        $response=['symbol'=>$symbol,'available'=>['from'=>$this->iso($first),'to'=>$this->iso($last)],'requested'=>['from'=>$this->iso($from),'to'=>$this->iso($to)],'interval_seconds'=>$seconds,'points'=>[],'gaps'=>[],'gap_count'=>0,'gaps_truncated'=>false,'has_partial_bar'=>false,'server_time'=>$this->iso($now)];
+        $response=['symbol'=>$symbol,'available'=>['from'=>$this->iso($first),'to'=>$this->iso($last)],'requested'=>['from'=>$this->iso($from),'to'=>$this->iso($to)],'interval_seconds'=>$seconds,'points'=>[],'gaps'=>[],'gap_count'=>0,'gaps_truncated'=>false,'has_partial_bar'=>false,'events'=>[],'server_time'=>$this->iso($now)];
         if(!$from||!$to||!$first||$from>$last||$to<$first)return $response;
         // Whole-minute intervals read the trigger-maintained 1-minute table; 5 s / 30 s scan raw quotes.
-        [$bars,$gaps]=$this->useBars&&$seconds%60===0?$this->fromMinuteBars($symbol,$from,$to,$seconds):$this->fromRawQuotes($symbol,$from,$to,$seconds);
+        [$bars,$gaps]=$isIndex?$this->indexBars($from,$to,$seconds):($this->useBars&&$seconds%60===0?$this->fromMinuteBars($symbol,$from,$to,$seconds):$this->fromRawQuotes($symbol,$from,$to,$seconds));
+        $volume=$isIndex?[]:$this->volume($symbol,$from,$to,$seconds);
         foreach($bars as $bar){
             $bucket=(int)$bar['bucket'];$firstAt=$this->date($bar['first_at']);$lastAt=$this->date($bar['last_at']);
             $incomplete=$from->getTimestamp()>$bucket||$to->getTimestamp()<$bucket+$seconds-5||$now->getTimestamp()<$bucket+$seconds||$firstAt->getTimestamp()>$bucket||$lastAt->getTimestamp()<$bucket+$seconds-5||(int)$bar['n']<intdiv($seconds,5);
-            $response['points'][]=['at'=>$this->iso(new DateTimeImmutable('@'.$bucket)),'open_cents'=>(int)$bar['open_cents'],'high_cents'=>(int)$bar['high_cents'],'low_cents'=>(int)$bar['low_cents'],'close_cents'=>(int)$bar['close_cents'],'count'=>(int)$bar['n'],'first_at'=>$this->iso($firstAt),'last_at'=>$this->iso($lastAt),'gap_before'=>(bool)$bar['gap_before'],'incomplete'=>$incomplete];
+            $response['points'][]=['at'=>$this->iso(new DateTimeImmutable('@'.$bucket)),'open_cents'=>(int)$bar['open_cents'],'high_cents'=>(int)$bar['high_cents'],'low_cents'=>(int)$bar['low_cents'],'close_cents'=>(int)$bar['close_cents'],'count'=>(int)$bar['n'],'first_at'=>$this->iso($firstAt),'last_at'=>$this->iso($lastAt),'gap_before'=>(bool)$bar['gap_before'],'incomplete'=>$incomplete,'volume'=>(int)($volume[$bucket]??0)];
             $response['has_partial_bar']=$response['has_partial_bar']||$incomplete;
         }
         $response['gap_count']=$gaps?(int)$gaps[0]['gap_count']:0;
         $response['gaps_truncated']=$response['gap_count']>1200;
         foreach($gaps as $gap)$response['gaps'][]=['from'=>$this->iso($this->date($gap['prev_at'])),'to'=>$this->iso($this->date($gap['slot_at']))];
+        $response['events']=$this->events($symbol,$isIndex,$from,$to);
         return $response;
+    }
+    /** Shares traded per bucket (the public tape; bot and player fills alike). */
+    private function volume(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
+        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',created_at)+28800)/$seconds)*$seconds-28800 AS bucket,SUM(quantity) AS q FROM trade_fills
+            WHERE competition_id=1 AND symbol=? AND created_at>=? AND created_at<=? GROUP BY bucket",[$symbol,$this->sql($from),$this->sql($to)]);
+        return array_map('intval',array_column($rows,'q','bucket'));
+    }
+    /** News that moved this stock (or, for the index, market-wide news) inside the range, newest first, at most 200. */
+    private function events(string $symbol,bool $isIndex,DateTimeImmutable $from,DateTimeImmutable $to): array {
+        $rows=$isIndex
+            ?$this->rows("SELECT e.active_at,e.payload,JSON_EXTRACT(e.payload,'$.impact_bps') AS impact_bps FROM game_events e WHERE e.competition_id=1 AND e.active_at>=? AND e.active_at<=?
+                AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.scope'))='market' AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL ORDER BY e.active_at DESC LIMIT 200",[$this->sql($from),$this->sql($to)])
+            :$this->rows("SELECT e.active_at,e.payload,i.impact_bps FROM game_events e JOIN event_impacts i ON i.event_id=e.id AND i.symbol=? WHERE e.competition_id=1 AND e.active_at>=? AND e.active_at<=?
+                AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL ORDER BY e.active_at DESC LIMIT 200",[$symbol,$this->sql($from),$this->sql($to)]);
+        return array_map(function(array $r): array {$p=json_decode($r['payload'],true)?:[];$bps=(int)$r['impact_bps'];
+            return ['at'=>$this->iso($this->date($r['active_at'])),'title'=>(string)($p['title']??'市場消息'),'sentiment'=>$bps>0?'positive':($bps<0?'negative':'neutral'),'strength'=>(string)($p['strength']??''),'impact_bps'=>$bps];},$rows);
+    }
+    /**
+     * TIDE index: market-cap weighted (shares_outstanding x price), 1000 at the initial prices. Whole-minute intervals
+     * combine the 1-minute bars of all companies (minutes missing a company are skipped); finer intervals use raw quotes.
+     * Within a minute the index only knows the closes, so its high/low are taken from minute closes.
+     */
+    private function indexBars(DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
+        $base=(float)$this->rows('SELECT SUM(COALESCE(shares_outstanding,100000000)*initial_price_cents) b FROM companies',[])[0]['b'];
+        $count=(int)$this->rows('SELECT COUNT(*) n FROM companies',[])[0]['n'];
+        $bucket="FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',t)+28800)/$seconds)*$seconds-28800";
+        if($this->useBars&&$seconds%60===0){
+            $series="SELECT b.bucket_at t,SUM(COALESCE(c.shares_outstanding,100000000)*b.open_cents) vo,SUM(COALESCE(c.shares_outstanding,100000000)*b.close_cents) vc,MIN(b.first_at) first_at,MAX(b.last_at) last_at,MIN(b.n) n
+                FROM price_bars_1m b JOIN companies c ON c.symbol=b.symbol WHERE b.competition_id=1 AND b.bucket_at>=? AND b.bucket_at<=? GROUP BY b.bucket_at HAVING COUNT(*)=$count";
+            $args=[gmdate('Y-m-d H:i:00',$from->getTimestamp()),$this->sql($to)];
+        }else{
+            $series="SELECT b.slot_at t,SUM(COALESCE(c.shares_outstanding,100000000)*p.price_cents) vo,SUM(COALESCE(c.shares_outstanding,100000000)*p.price_cents) vc,b.slot_at first_at,b.slot_at last_at,1 n
+                FROM market_batches b JOIN prices p ON p.batch_id=b.id JOIN companies c ON c.symbol=p.symbol WHERE b.competition_id=1 AND b.slot_at>=? AND b.slot_at<=? GROUP BY b.slot_at,b.id HAVING COUNT(*)=$count";
+            $args=[$this->sql($from),$this->sql($to)];
+        }
+        $rows=$this->rows("WITH s AS ($series), k AS (SELECT s.*,$bucket AS bucket FROM s)
+            SELECT bucket,MIN(first_at) first_at,MAX(last_at) last_at,SUM(n) n,MIN(vc) lo,MAX(vc) hi,
+                   SUBSTRING_INDEX(GROUP_CONCAT(vo ORDER BY t),',',1) o,SUBSTRING_INDEX(GROUP_CONCAT(vc ORDER BY t DESC),',',1) c FROM k GROUP BY bucket ORDER BY bucket",$args);
+        $scale=fn($v)=>$base>0?(int)round(CompanyProfiles::INDEX_BASE*100*(float)$v/$base):0;
+        $bars=array_map(fn($r)=>['bucket'=>$r['bucket'],'first_at'=>$r['first_at'],'last_at'=>$r['last_at'],'n'=>$r['n'],'open_cents'=>$scale($r['o']),'close_cents'=>$scale($r['c']),
+            'high_cents'=>max($scale($r['hi']),$scale($r['o'])),'low_cents'=>min($scale($r['lo']),$scale($r['o'])),'gap_before'=>0],$rows);
+        return [$bars,[]];
     }
     /** Reference path: every quote in range. LAG runs on raw timestamps BEFORE grouping, so gaps inside a candle survive. */
     private function fromRawQuotes(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {

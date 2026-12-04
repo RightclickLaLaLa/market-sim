@@ -1,67 +1,151 @@
-/* Public price history. Prices are simulation quote OHLC, never trade volume. */
+/* Price history chart on TradingView Lightweight Charts (Apache-2.0, vendor/lightweight-charts, attribution logo kept).
+   Patterns from the library's tutorials: legend, range switcher, realtime refresh, infinite history (load older data
+   when scrolled to the left edge), price lines, series markers, volume in its own pane, moving averages, watermark.
+   Prices are simulation quote OHLC; volume is shares traded on the public tape. Times are shown in Taipei time. */
 (() => {
  'use strict';
- const PRESETS={ '5m':[300,'5 分'],'15m':[900,'15 分'],'1h':[3600,'1 小時'],'4h':[14400,'4 小時'],'1d':[86400,'1 日'],'1w':[604800,'1 週'],'1mo':[2592000,'1 月'],all:[null,'全部'] };
- const KEY='market-history-preferences-v1';
- const fmt=(t,short=false)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',...(short?{}:{year:'numeric',second:'2-digit'}),hour12:false}).format(new Date(t));
+ const LWC=window.LightweightCharts;
+ const PRESETS={'5m':[300,'5 分'],'15m':[900,'15 分'],'1h':[3600,'1 小時'],'4h':[14400,'4 小時'],'1d':[86400,'1 日'],'1w':[604800,'1 週'],'1mo':[2592000,'1 月'],all:[null,'全部']};
+ const INTERVALS=[['auto','自動'],['5','5 秒'],['30','30 秒'],['60','1 分'],['300','5 分'],['900','15 分'],['3600','1 小時'],['86400','1 日']];
+ const KEY='market-history-preferences-v2';
+ const TAIPEI=28800; // Lightweight Charts works in UTC; shifting by +8 h makes its axis read in Taipei time.
+ const toChart=iso=>Math.floor(Date.parse(iso)/1000)+TAIPEI;
+ const fmt=(t,withYear=false)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'UTC',...(withYear?{year:'numeric'}:{}),month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t*1000));
  const money=c=>(c/100).toFixed(2);
- const local=t=>new Date(t+28800000).toISOString().slice(0,16);
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const css=(el,name,fallback)=>getComputedStyle(el).getPropertyValue(name).trim()||fallback;
+ const sma=(bars,n)=>{const out=[];let sum=0;for(let i=0;i<bars.length;i++){sum+=bars[i].close;if(i>=n)sum-=bars[i-n].close;if(i>=n-1)out.push({time:bars[i].time,value:sum/n});}return out;};
+
  class MarketHistoryChart {
-  constructor(container,{symbol}={}) {
-   this.el=container;this.symbol=symbol;this.version=0;this.live=true;this.lastBatch=null;this.pending=false;this.points=[];this.pref={preset:'15m',interval:'auto',type:'line',duration:900};
-   try {const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset]||p.preset==='recent'||p.preset==='custom')this.pref.preset=p.preset;if(['auto','5','30','60','300','900','3600','86400'].includes(p.interval))this.pref.interval=p.interval;if(['line','candles'].includes(p.type))this.pref.type=p.type;if(Number.isFinite(p.duration)&&p.duration>0&&p.duration<=315360000)this.pref.duration=p.duration;if(p.from&&p.to&&Number.isFinite(Date.parse(p.from))&&Date.parse(p.to)>Date.parse(p.from)){this.pref.from=p.from;this.pref.to=p.to;}}catch{}
-   if(this.pref.preset==='custom'&&this.pref.from){this.range={from:Date.parse(this.pref.from),to:Date.parse(this.pref.to)};this.live=false;}
+  constructor(container,{symbol,name}={}) {
+   this.el=container;this.symbol=symbol;this.name=name||symbol;this.version=0;this.live=true;this.bars=[];this.events=[];this.lines={};this.loadingOlder=false;
+   this.pref={preset:'1d',interval:'auto',type:'candles',ma:true,volume:true};
+   try{const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset])this.pref.preset=p.preset;if(INTERVALS.some(([k])=>k===p.interval))this.pref.interval=p.interval;if(['line','area','candles'].includes(p.type))this.pref.type=p.type;if(typeof p.ma==='boolean')this.pref.ma=p.ma;if(typeof p.volume==='boolean')this.pref.volume=p.volume;}catch{}
    this.build();this.fetchHistory();
   }
   build(){
-   this.el.classList.add('mh-chart');this.el.dataset.historySymbol=this.symbol;
-   this.el.innerHTML=`<div class="mh-presets" role="group" aria-label="歷史範圍">${Object.entries(PRESETS).map(([k,v])=>`<button type="button" data-range="${k}">${v[1]}</button>`).join('')}</div>
-    <div class="mh-tools"><label>間隔<select aria-label="資料間隔">${[['auto','自動'],['5','5 秒'],['30','30 秒'],['60','1 分'],['300','5 分'],['900','15 分'],['3600','1 小時'],['86400','1 日']].map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><label>圖形<select aria-label="圖形"><option value="line">折線</option><option value="candles">報價 K 線</option></select></label><details class="mh-custom"><summary>自訂範圍</summary><div class="mh-custom-fields"><label>起始時間（台北）<input type="datetime-local" data-from></label><label>結束時間（台北）<input type="datetime-local" data-to></label><button type="button" data-action="dates">套用日期</button><div class="mh-recent"><label>最近<input type="number" min="1" max="3650" value="30" aria-label="最近長度"></label><label>單位<select aria-label="最近單位"><option value="60">分鐘</option><option value="3600">小時</option><option value="86400">天</option></select></label><button type="button" data-action="recent">套用最近</button></div></div></details></div>
-    <div class="mh-view"><span class="mh-mode"></span><button type="button" data-action="live">回到即時</button></div><div class="mh-status" role="status" aria-live="polite"></div><div class="mh-stage"><svg class="mh-svg" viewBox="0 0 720 280" role="img" tabindex="0" aria-label="歷史報價圖，左右方向鍵移動範圍，加減鍵縮放"></svg><output class="mh-tooltip" hidden></output><output class="mh-gap-tooltip" hidden></output></div><div class="mh-navigation" role="group" aria-label="圖表瀏覽"><button type="button" data-action="back" aria-label="往前瀏覽">←</button><button type="button" data-action="in" aria-label="縮小範圍">＋</button><button type="button" data-action="out" aria-label="放大範圍">−</button><button type="button" data-action="forward" aria-label="往後瀏覽">→</button><button type="button" data-action="reset">重設範圍</button></div><p class="mh-meta"></p><p class="mh-help">台北時間 · K 線為模擬報價 OHLC · 淡色區為無報價時段（移動游標查看）<br>拖曳瀏覽；Ctrl／⌘＋滾輪縮放，也可使用上方按鈕。</p>`;
-   this.svg=this.el.querySelector('.mh-svg');this.status=this.el.querySelector('.mh-status');this.tip=this.el.querySelector('.mh-tooltip');this.gapTip=this.el.querySelector('.mh-gap-tooltip');
-   this.interval=this.el.querySelector('[aria-label="資料間隔"]');this.type=this.el.querySelector('[aria-label="圖形"]');this.interval.value=this.pref.interval;this.type.value=this.pref.type;
-   const now=Date.now();this.el.querySelector('[data-from]').value=local(this.range?.from||now-86400000);this.el.querySelector('[data-to]').value=local(this.range?.to||now);
-   this.el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.range){this.pref.preset=b.dataset.range;this.range=null;this.live=true;this.save();this.fetchHistory();}const a=b.dataset.action;if(a==='live'||a==='reset'){this.live=true;this.range=null;if(this.pref.preset==='custom')this.pref.preset='15m';this.save();this.fetchHistory();}if(a==='in'||a==='out')this.zoom(a==='in'?.5:2);if(a==='back'||a==='forward')this.pan(a==='back'?-.5:.5);if(a==='dates')this.dates();if(a==='recent')this.recent();if(a==='retry')this.fetchHistory();if(a==='auto'){this.pref.interval='auto';this.interval.value='auto';this.save();this.fetchHistory();}});
-   this.interval.addEventListener('change',()=>{this.pref.interval=this.interval.value;this.save();this.fetchHistory();});this.type.addEventListener('change',()=>{this.pref.type=this.type.value;this.save();this.draw();});
-   this.svg.addEventListener('pointermove',e=>this.pointer(e));this.svg.addEventListener('pointerleave',()=>{if(!this.drag)this.clearTip();});
-   this.svg.addEventListener('pointerdown',e=>{if(e.button!==0)return;this.drag={x:e.clientX,y:e.clientY,pointer:e.pointerId};this.svg.setPointerCapture(e.pointerId);this.pointer(e);});
-   this.svg.addEventListener('pointerup',e=>{if(!this.drag)return;const d=this.drag;this.drag=null;const dx=e.clientX-d.x;if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(e.clientY-d.y))this.pan(-dx/this.svg.getBoundingClientRect().width);});
-   this.svg.addEventListener('pointercancel',()=>{this.drag=null;});
-   this.svg.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();this.zoom(e.deltaY>0?1.5:1/1.5);},{passive:false});
-   this.svg.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','+','=','-'].includes(e.key)){e.preventDefault();if(e.key==='ArrowLeft'||e.key==='ArrowRight')this.pan(e.key==='ArrowLeft'?-.5:.5);else this.zoom(e.key==='-'?2:.5);}});
-   this.resizeObserver=new ResizeObserver(()=>this.draw());this.resizeObserver.observe(this.svg);this.sync();
+   this.el.classList.add('mh-chart');
+   this.el.innerHTML=`<div class="mh-toolbar"><div class="mh-presets" role="group" aria-label="歷史範圍">${Object.entries(PRESETS).map(([k,v])=>`<button type="button" data-range="${k}">${v[1]}</button>`).join('')}</div>
+    <div class="mh-tools"><label>間隔<select data-interval aria-label="資料間隔">${INTERVALS.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label>圖形<select data-type aria-label="圖形"><option value="candles">K 線</option><option value="line">折線</option><option value="area">面積</option></select></label>
+    <label class="mh-check"><input type="checkbox" data-ma> 均線 MA5／MA20</label><label class="mh-check"><input type="checkbox" data-volume> 成交量</label>
+    <button type="button" class="mh-live" data-action="live" hidden>回到即時</button></div></div>
+    <div class="mh-stage"><div class="mh-canvas" role="img" aria-label="歷史報價圖：拖曳平移，Ctrl 加滾輪或雙指縮放"></div><div class="mh-legend" aria-live="off"></div></div>
+    <div class="mh-status" role="status" aria-live="polite"></div><p class="mh-meta"></p>
+    <p class="mh-help">台北時間 · 拖曳平移，Ctrl＋滾輪、雙指或拖曳時間軸縮放，拖到最左邊會自動載入更早的資料 · ▲▼ 為影響這檔股票的市場消息 · 虛線為參考價與漲跌停，持有時金色實線為你的平均成本</p>`;
+   this.canvas=this.el.querySelector('.mh-canvas');this.legend=this.el.querySelector('.mh-legend');this.status=this.el.querySelector('.mh-status');
+   const q=s=>this.el.querySelector(s);q('[data-interval]').value=this.pref.interval;q('[data-type]').value=this.pref.type;q('[data-ma]').checked=this.pref.ma;q('[data-volume]').checked=this.pref.volume;
+   this.el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.range){this.pref.preset=b.dataset.range;this.live=true;this.save();this.fetchHistory();}if(b.dataset.action==='live'){this.live=true;this.fetchHistory();}if(b.dataset.action==='retry')this.fetchHistory();if(b.dataset.action==='auto'){this.pref.interval='auto';this.el.querySelector('[data-interval]').value='auto';this.save();this.fetchHistory();}});
+   q('[data-interval]').addEventListener('change',e=>{this.pref.interval=e.target.value;this.save();this.fetchHistory();});
+   q('[data-type]').addEventListener('change',e=>{this.pref.type=e.target.value;this.save();this.rebuildSeries();});
+   q('[data-ma]').addEventListener('change',e=>{this.pref.ma=e.target.checked;this.save();this.render(false);});
+   q('[data-volume]').addEventListener('change',e=>{this.pref.volume=e.target.checked;this.save();this.render(false);});
+   if(!LWC){this.status.textContent='圖表元件未能載入，請重新整理頁面。';return;}
+   this.chart=LWC.createChart(this.canvas,{autoSize:true,localization:{locale:'zh-TW',priceFormatter:p=>p.toFixed(2),timeFormatter:t=>fmt(t,true)},
+    timeScale:{timeVisible:true,secondsVisible:false,rightOffset:4,borderVisible:false},rightPriceScale:{borderVisible:false,scaleMargins:{top:.12,bottom:.08}},crosshair:{mode:LWC.CrosshairMode.Normal},grid:{vertLines:{visible:false}},
+    // A plain wheel or a vertical swipe keeps scrolling the page; Ctrl+wheel (below), pinch and dragging the time axis zoom.
+    handleScroll:{mouseWheel:false,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:false,pinch:true,axisPressedMouseMove:{time:true,price:true}}});
+   this.canvas.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();this.userMoved=true;this.zoom(e.deltaY>0?1.25:.8);},{passive:false});
+   this.watermark=LWC.createTextWatermark(this.chart.panes()[0],{horzAlign:'center',vertAlign:'center',lines:[{text:this.symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]});
+   this.rebuildSeries();this.applyTheme();
+   this.chart.subscribeCrosshairMove(p=>this.showLegend(p));
+   for(const t of ['pointerdown','wheel','touchstart'])this.canvas.addEventListener(t,()=>{this.userMoved=true;},{passive:true});
+   this.chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(!r||!this.userMoved||performance.now()<this.settleUntil)return;if(r.from<5)this.loadOlder();const last=this.bars.length-1;if(this.bars.length&&r.to<last-2&&this.live){this.live=false;this.sync();}});
+   new MutationObserver(()=>this.applyTheme()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>this.applyTheme());
+   this.sync();
   }
+  zoom(f){const ts=this.chart.timeScale(),r=ts.getVisibleLogicalRange();if(!r)return;const w=Math.max(10,(r.to-r.from)*f);ts.setVisibleLogicalRange({from:r.to-w,to:r.to});}
   save(){try{localStorage.setItem(KEY,JSON.stringify(this.pref));}catch{}}
-  sync(){this.el.dataset.historySymbol=this.symbol;this.el.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.range===this.pref.preset&&!this.range)));this.el.querySelector('.mh-mode').textContent=this.live?'即時追蹤':'歷史檢視 · 範圍已固定';this.el.querySelector('[data-action="live"]').hidden=this.live;}
-  setSymbol(symbol){if(symbol===this.symbol)return;this.symbol=symbol;this.lastBatch=null;this.pending=false;this.points=[];this.data=null;this.view=null;this.svg.innerHTML='';this.el.querySelector('.mh-meta').textContent='';this.clearTip();this.fetchHistory();}
-  updateQuote(company,batchTime){if(!batchTime||batchTime===this.lastBatch||!Number.isFinite(Date.parse(batchTime)))return;this.lastBatch=batchTime;this.latestPrice=company?.price_cents;if(!this.live)return;if(this.controller){this.pending=true;return;}this.fetchHistory();}
-  bounds(){if(this.range)return this.range;const end=Date.now();const secs=PRESETS[this.pref.preset]?.[0]||this.pref.duration||900;return {from:end-secs*1000,to:end};}
-  async fetchHistory(){
-   this.controller?.abort();const controller=new AbortController();this.controller=controller;this.pending=false;const version=++this.version;const symbol=this.symbol;let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},12000);this.sync();this.clearTip();this.status.textContent='載入歷史報價…';this.el.setAttribute('aria-busy','true');
-   const params=new URLSearchParams({resource:'history',symbol,interval:this.pref.interval});const bounds=this.bounds();if(this.pref.preset==='all'&&!this.range)params.set('range','all');else{params.set('from',new Date(bounds.from).toISOString());params.set('to',new Date(bounds.to).toISOString());}
-   try{const response=await fetch(`game-api.php?${params}`,{signal:controller.signal,credentials:'omit'});const data=await response.json();if(version!==this.version||symbol!==this.symbol)return;if(!response.ok){const error=new Error(data.message||(typeof data.error==='string'?data.error:data.error?.message)||'歷史報價載入失敗');error.fine=(data.code||data.error?.code)==='interval_too_fine';throw error;}this.data=data;this.points=(data.points||[]).filter(p=>Number.isFinite(Date.parse(p.at)));const from=Date.parse(data.requested?.from),to=Date.parse(data.requested?.to);this.view={from:Number.isFinite(from)?from:bounds.from,to:Number.isFinite(to)?to:bounds.to};this.rangeClipped=false;const availableFrom=Date.parse(data.available?.from);if(this.live&&!this.range&&this.points.length&&Number.isFinite(availableFrom)&&availableFrom>this.view.from&&availableFrom<=this.view.to){this.view.from=availableFrom;this.rangeClipped=true;}this.status.textContent=this.points.length?'':'此範圍沒有報價。請改選日期或回到即時。';this.draw();
-   }catch(e){if((e.name==='AbortError'&&!timedOut)||version!==this.version)return;this.pending=false;this.status.replaceChildren(document.createTextNode(e.fine?'資料間隔太密。請縮短範圍或改用自動間隔。':timedOut?'歷史報價載入逾時。請重試。':`無法載入歷史報價：${e.message} `));const b=document.createElement('button');b.type='button';b.dataset.action=e.fine?'auto':'retry';b.textContent=e.fine?'改用自動間隔':'重試';this.status.append(b);if(!this.data)this.svg.innerHTML='';
-   }finally{clearTimeout(timeout);if(version===this.version){this.controller=null;this.el.removeAttribute('aria-busy');if(this.pending&&this.live){this.pending=false;this.fetchHistory();}}}
+  sync(){this.el.dataset.historySymbol=this.symbol;this.el.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.range===this.pref.preset)));this.el.querySelector('[data-action="live"]').hidden=this.live;}
+  colors(){const e=this.el;return {ink:css(e,'--ink','#122033'),muted:css(e,'--muted','#5f6f82'),line:css(e,'--line','#e1e6ed'),surface:css(e,'--surface','#fff'),up:css(e,'--up','#d1303d'),down:css(e,'--down','#0d8250'),brand:css(e,'--brand','#1d4f86'),accent:css(e,'--accent','#c98a1b')};}
+  applyTheme(){
+   if(!this.chart)return;const c=this.colors();
+   this.chart.applyOptions({layout:{background:{type:'solid',color:c.surface},textColor:c.muted,fontFamily:css(this.el,'--font','system-ui'),attributionLogo:true},grid:{horzLines:{color:c.line}},crosshair:{vertLine:{color:c.muted,labelBackgroundColor:c.brand},horzLine:{color:c.muted,labelBackgroundColor:c.brand}}});
+   this.rebuildSeries();
   }
-  dates(){const from=this.el.querySelector('[data-from]').value,to=this.el.querySelector('[data-to]').value;const a=Date.parse(from+'+08:00'),b=Date.parse(to+'+08:00');if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a){this.status.textContent='請輸入有效的台北起訖時間，結束時間必須晚於起始時間。';return;}this.range={from:a,to:b};this.live=false;this.pref.preset='custom';this.pref.from=new Date(a).toISOString();this.pref.to=new Date(b).toISOString();this.save();this.fetchHistory();}
-  recent(){const n=Number(this.el.querySelector('[aria-label="最近長度"]').value),unit=Number(this.el.querySelector('[aria-label="最近單位"]').value);if(!Number.isInteger(n)||n<=0||n>3650){this.status.textContent='最近長度請輸入 1 至 3650 的整數。';return;}this.pref.duration=n*unit;this.pref.preset='recent';this.range=null;this.live=true;this.save();this.fetchHistory();}
-  zoom(factor){if(!this.view)return;const {from,to}=this.view;const width=Math.max(10000,(to-from)*factor),center=(to+from)/2;this.range={from:center-width/2,to:center+width/2};this.live=false;this.fetchHistory();}
-  pan(fraction){if(!this.view)return;const {from,to}=this.view,offset=(to-from)*fraction;this.range={from:from+offset,to:to+offset};this.live=false;this.fetchHistory();}
-  draw(){
-   if(!this.data||!this.view)return;const d=this.data,ps=this.points;this.clearTip();const {from,to}=this.view;const width=to-from||1000;this.svgWidth=Math.max(300,this.svg.clientWidth||720);this.plotRight=this.svgWidth-14;this.plotWidth=this.plotRight-54;this.svg.setAttribute('viewBox',`0 0 ${this.svgWidth} 280`);const right=this.plotRight,plot=this.plotWidth;const low=ps.length?Math.min(...ps.map(p=>p.low_cents)):0,high=ps.length?Math.max(...ps.map(p=>p.high_cents)):100,pad=Math.max((high-low)*.12,10);const min=Math.max(0,low-pad),max=Math.max(min+1,high+pad);this.scale={x:t=>54+(t-from)/width*plot,y:p=>230-(p-min)/(max-min)*210};const {x,y}=this.scale;const parts=[];
-   for(let i=0;i<4;i++){const price=min+(max-min)*i/3,yy=230-i*70;parts.push(`<path class="mh-grid" d="M54 ${yy}H${right}"/><text x="48" y="${yy+4}" text-anchor="end">${ps.length?money(price):'—'}</text>`);}for(let i=0;i<3;i++){const t=from+width*i/2;parts.push(`<text x="${54+plot*i/2}" y="254" text-anchor="${i===0?'start':i===2?'end':'middle'}">${fmt(t,true)}</text>`);}
-   parts.push('<defs><clipPath id="mh-clip-'+this.uid()+'"><rect x="54" y="12" width="'+plot+'" height="222"/></clipPath></defs>');
-   parts.push(`<g clip-path="url(#mh-clip-${this.uid()})">`);
-   const bands=[];for(const gap of [...(d.gaps||[])].sort((a,b)=>Date.parse(a.from)-Date.parse(b.from))){const a=Math.max(54,x(Date.parse(gap.from))),b=Math.min(right,x(Date.parse(gap.to)));if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;const previous=bands.at(-1);if(previous&&a<=previous.to+2)previous.to=Math.max(previous.to,b);else bands.push({from:a,to:b});}for(const band of bands)parts.push(`<rect class="mh-gap" x="${band.from}" y="20" width="${band.to-band.from}" height="210"/>`);
-   if(this.pref.type==='candles'){const bw=Math.max(2,Math.min(14,plot*(d.interval_seconds*1000)/width*.65));for(const p of ps){const xx=x(this.pointTime(p)),up=p.close_cents>=p.open_cents;parts.push(`<g class="mh-candle ${up?'mh-up':'mh-down'}${p.incomplete?' mh-incomplete':''}"><path d="M${xx} ${y(p.high_cents)}V${y(p.low_cents)}"/><rect x="${xx-bw/2}" y="${Math.min(y(p.open_cents),y(p.close_cents))}" width="${bw}" height="${Math.max(1,Math.abs(y(p.open_cents)-y(p.close_cents)))}"/></g>`);}}
-   else{let paths=[],current=[];for(const p of ps){if(p.gap_before&&current.length){paths.push(current);current=[];}current.push(`${current.length?'L':'M'}${x(this.pointTime(p))} ${y(p.close_cents)}`);}if(current.length)paths.push(current);for(const path of paths)parts.push(`<path class="mh-line" d="${path.join(' ')}"/>`);for(const p of ps)parts.push(`<circle class="mh-point" cx="${x(this.pointTime(p))}" cy="${y(p.close_cents)}" r="2.5"/>`);}
-   parts.push('</g><path class="mh-crosshair" hidden/><circle class="mh-marker" r="4" hidden/>');this.svg.innerHTML=parts.join('');this.svg.setAttribute('aria-label',`${this.symbol} 歷史報價，${fmt(from)} 至 ${fmt(to)}，${ps.length} 個資料點`);
-   const gapCount=d.gap_count??d.gaps?.length??0;this.el.querySelector('.mh-meta').textContent=`${ps.length} 點 · ${d.interval_seconds} 秒間隔${d.has_partial_bar?' · 含不完整區間':''}${gapCount?` · ${gapCount} 段無報價時段`:''}${d.gaps_truncated?'（背景已合併，詳情最多 1200 段）':''}${this.rangeClipped?' · 已略過首筆報價前的空白':''}${d.available?.from?` · 可用起點 ${fmt(d.available.from)}`:''}`;
+  /** Taiwan convention: rising red, falling green. */
+  rebuildSeries(){
+   if(!this.chart)return;const c=this.colors();
+   for(const s of [this.main,this.vol,this.ma5,this.ma20])if(s)this.chart.removeSeries(s);this.lines={};this.markers=null;
+   if(this.pref.type==='candles')this.main=this.chart.addSeries(LWC.CandlestickSeries,{upColor:c.up,downColor:c.down,borderUpColor:c.up,borderDownColor:c.down,wickUpColor:c.up,wickDownColor:c.down,priceLineVisible:true});
+   else if(this.pref.type==='area')this.main=this.chart.addSeries(LWC.AreaSeries,{lineColor:c.brand,topColor:c.brand+'55',bottomColor:c.brand+'05',lineWidth:2});
+   else this.main=this.chart.addSeries(LWC.LineSeries,{color:c.brand,lineWidth:2});
+   this.ma5=this.chart.addSeries(LWC.LineSeries,{color:c.accent,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:'MA5'});
+   this.ma20=this.chart.addSeries(LWC.LineSeries,{color:c.muted,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:'MA20'});
+   this.vol=this.chart.addSeries(LWC.HistogramSeries,{priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false},1);
+   this.markers=LWC.createSeriesMarkers(this.main,[]);
+   this.render(false);
   }
-  pointTime(p){const first=Date.parse(p.first_at||p.at),last=Date.parse(p.last_at||p.at);return this.pref.type==='line'?last:(first+last)/2;}
-  uid(){return this._id||(this._id='h'+Math.random().toString(36).slice(2));}
-  clearTip(){this.tip.hidden=true;if(this.gapTip)this.gapTip.hidden=true;this.svg.querySelector('.mh-crosshair')?.setAttribute('hidden','');this.svg.querySelector('.mh-marker')?.setAttribute('hidden','');}
-  pointer(e){if(!this.points.length||!this.scale)return;this.gapTip.hidden=true;const box=this.svg.getBoundingClientRect(),xx=(e.clientX-box.left)/box.width*this.svgWidth;const t=this.view.from+(xx-54)/this.plotWidth*(this.view.to-this.view.from);const p=this.points.reduce((a,b)=>Math.abs(this.pointTime(a)-t)<Math.abs(this.pointTime(b)-t)?a:b);const candleWidth=Math.max(2,Math.min(14,this.plotWidth*(this.data.interval_seconds*1000)/(this.view.to-this.view.from)*.65));const candleHit=this.pref.type==='candles'&&Math.abs(this.scale.x(this.pointTime(p))-xx)<=Math.max(8,candleWidth/2+4);const gap=(this.data.gaps||[]).find(g=>t>Date.parse(g.from)&&t<Date.parse(g.to));if(!candleHit&&gap){this.clearTip();this.gapTip.textContent=`此時段無報價\n${fmt(gap.from)} 至 ${fmt(gap.to)}\n沒有可顯示的價格；不是股價跳空。`;this.gapTip.hidden=false;return;}const x=this.scale.x(this.pointTime(p)),y=this.scale.y(p.close_cents);const cross=this.svg.querySelector('.mh-crosshair'),marker=this.svg.querySelector('.mh-marker');cross.setAttribute('d',`M${x} 20V230 M54 ${y}H${this.plotRight}`);cross.removeAttribute('hidden');marker.setAttribute('cx',x);marker.setAttribute('cy',y);marker.removeAttribute('hidden');this.tip.hidden=false;this.tip.textContent=`${fmt(p.at)}${p.incomplete?' · 未完成':''}\n開 ${money(p.open_cents)}　高 ${money(p.high_cents)}\n低 ${money(p.low_cents)}　收 ${money(p.close_cents)}\n${p.count} 筆報價${p.gap_before?' · 期間有無報價時段':''}`;}
+  setSymbol(symbol,name){if(symbol===this.symbol)return;this.symbol=symbol;this.name=name||symbol;this.bars=[];this.events=[];this.live=true;this.watermark?.applyOptions({lines:[{text:symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]});this.fetchHistory();}
+  /** Called on every snapshot; refreshes reference/limit lines and, while following live, reloads the window. */
+  updateQuote(company,batchTime,costCents=null){
+   this.quote=company;this.cost=costCents;this.drawPriceLines();
+   if(!batchTime||batchTime===this.lastBatch)return;this.lastBatch=batchTime;if(this.live&&!this.controller)this.fetchHistory(true);
+  }
+  bounds(){const end=Date.now(),secs=PRESETS[this.pref.preset][0];return secs?{from:end-secs*1000,to:end}:null;}
+  params(range,interval){const p=new URLSearchParams({resource:'history',symbol:this.symbol,interval});if(!range)p.set('range','all');else{p.set('from',new Date(range.from).toISOString());p.set('to',new Date(range.to).toISOString());}return p;}
+  async request(params,signal){const r=await fetch(`game-api.php?${params}`,{signal,credentials:'omit'});const d=await r.json();if(!r.ok){const e=new Error(d.message||(typeof d.error==='string'?d.error:d.error?.message)||'歷史報價載入失敗');e.fine=(d.code||d.error?.code)==='interval_too_fine';throw e;}return d;}
+  async fetchHistory(quiet=false){
+   this.controller?.abort();const controller=new AbortController();this.controller=controller;const version=++this.version,symbol=this.symbol;this.sync();
+   if(!quiet){this.status.textContent='載入歷史報價…';this.userMoved=false;}this.el.setAttribute('aria-busy','true');
+   const timer=setTimeout(()=>controller.abort(),12000);
+   try{const d=await this.request(this.params(this.bounds(),this.pref.interval),controller.signal);if(version!==this.version||symbol!==this.symbol)return;
+    this.data=d;this.interval=d.interval_seconds;this.bars=this.toBars(d.points);this.events=d.events||[];this.available=d.available;
+    this.status.textContent=this.bars.length?'':'此範圍沒有報價。';this.render(!quiet);
+   }catch(e){if(version!==this.version||e.name==='AbortError'&&quiet)return;this.status.replaceChildren(document.createTextNode(e.fine?'這個範圍用這麼密的間隔資料太多。':e.name==='AbortError'?'歷史報價載入逾時。':`無法載入歷史報價：${e.message} `));const b=document.createElement('button');b.type='button';b.dataset.action=e.fine?'auto':'retry';b.textContent=e.fine?'改用自動間隔':'重試';this.status.append(b);
+   }finally{clearTimeout(timer);if(version===this.version){this.controller=null;this.el.removeAttribute('aria-busy');}}
+  }
+  /** Infinite history: when the left edge comes into view, fetch the same span before the first bar at the same interval. */
+  async loadOlder(){
+   if(this.loadingOlder||!this.bars.length||!this.interval||this.pref.preset==='all')return;
+   const first=(this.bars[0].time-TAIPEI)*1000,avail=Date.parse(this.available?.from);if(Number.isFinite(avail)&&first<=avail)return;
+   this.loadingOlder=true;const version=this.version,span=Math.min(1100*this.interval*1000,Math.max(3600000,(this.bars.at(-1).time-this.bars[0].time)*1000));
+   try{const d=await this.request(this.params({from:first-span,to:first-1000},String(this.interval)));if(version!==this.version)return;
+    const older=this.toBars(d.points).filter(b=>b.time<this.bars[0].time);if(!older.length)return;
+    const ts=this.chart.timeScale(),range=ts.getVisibleLogicalRange();this.bars=[...older,...this.bars];this.events=[...this.events,...(d.events||[])];this.live=false;this.sync();
+    this.render(false);if(range)ts.setVisibleLogicalRange({from:range.from+older.length,to:range.to+older.length});
+   }catch{}finally{this.loadingOlder=false;}
+  }
+  toBars(points){return (points||[]).filter(p=>Number.isFinite(Date.parse(p.at))).map(p=>({time:toChart(p.at),open:p.open_cents/100,high:p.high_cents/100,low:p.low_cents/100,close:p.close_cents/100,volume:p.volume||0,count:p.count,incomplete:p.incomplete}));}
+  render(fit){
+   if(!this.chart||!this.main)return;const c=this.colors(),bars=this.bars;
+   this.main.setData(this.pref.type==='candles'?bars.map(({time,open,high,low,close})=>({time,open,high,low,close})):bars.map(b=>({time:b.time,value:b.close})));
+   this.ma5.setData(this.pref.ma?sma(bars,5):[]);this.ma20.setData(this.pref.ma?sma(bars,20):[]);
+   const showVol=this.pref.volume&&bars.some(b=>b.volume>0);this.vol.setData(showVol?bars.map(b=>({time:b.time,value:b.volume,color:(b.close>=b.open?c.up:c.down)+'88'})):[]);
+   const panes=this.chart.panes();if(panes[1])panes[1].setHeight(showVol?Math.round(this.canvas.clientHeight*.22):0);
+   this.markers?.setMarkers(this.eventMarkers(c));this.drawPriceLines();
+   this.settleUntil=performance.now()+400; // range changes caused by setData/fit are not the user scrolling
+   if(fit)this.chart.timeScale().fitContent();
+   const d=this.data;this.el.querySelector('.mh-meta').textContent=d?`${bars.length} 根 · 每根 ${this.label(this.interval)}${d.available?.from?` · 資料起點 ${fmt(toChart(d.available.from),true)}`:''}${this.events.length?` · ${this.events.length} 則相關消息`:''}`:'';
+   this.showLegend(null);
+  }
+  label(s){return s>=86400?`${s/86400} 日`:s>=3600?`${s/3600} 小時`:s>=60?`${s/60} 分`:`${s} 秒`;}
+  /** News that moved this stock, snapped to the bar it happened in. Only the strongest news is drawn (one per bar,
+      at most about one marker per 12 bars) so the candles stay readable; the legend lists every headline of a bar. */
+  eventMarkers(c){
+   if(!this.bars.length)return [];const times=this.bars.map(b=>b.time),best=new Map();
+   for(const e of this.events){const t=toChart(e.at);if(t<times[0]||t>times.at(-1)+this.interval)continue;let lo=0,hi=times.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(times[m]<=t)lo=m;else hi=m-1;}const k=times[lo];const prev=best.get(k);if(!prev||Math.abs(e.impact_bps)>Math.abs(prev.impact_bps))best.set(k,e);}
+   const wide=this.canvas.clientWidth>=600,keep=Math.max(6,Math.round(this.bars.length/12));
+   return [...best].filter(([,e])=>e.impact_bps&&e.strength!=='low').sort((a,b)=>Math.abs(b[1].impact_bps)-Math.abs(a[1].impact_bps)).slice(0,keep).sort((a,b)=>a[0]-b[0]).map(([time,e])=>e.impact_bps>0?{time,position:'belowBar',shape:'arrowUp',color:c.up,text:wide&&e.strength==='high'?'利多':''}:{time,position:'aboveBar',shape:'arrowDown',color:c.down,text:wide&&e.strength==='high'?'利空':''});
+  }
+  /** Reference price and today's limits (dashed), and the player's average cost when they hold the stock. */
+  drawPriceLines(){
+   if(!this.main)return;for(const l of Object.values(this.lines))this.main.removePriceLine(l);this.lines={};const q=this.quote,c=this.colors();
+   if(!q||q.symbol!==this.symbol)return;const add=(k,cents,color,title,style)=>{if(cents)this.lines[k]=this.main.createPriceLine({price:cents/100,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title});};
+   add('ref',q.reference_cents,c.muted,'參考',LWC.LineStyle.Dashed);add('up',q.limit_up_cents,c.up,'漲停',LWC.LineStyle.Dotted);add('down',q.limit_down_cents,c.down,'跌停',LWC.LineStyle.Dotted);
+   if(this.cost)add('cost',this.cost,c.accent,'成本',LWC.LineStyle.Solid);
+  }
+  /** Legend (TradingView tutorial pattern): OHLC, change, volume and the news of the hovered bar, else of the last bar. */
+  showLegend(param){
+   const bars=this.bars;if(!bars.length){this.legend.innerHTML=`<b>${esc(this.symbol)}</b> ${esc(this.name)}`;return;}
+   let i=bars.length-1;if(param?.time!==undefined){const k=bars.findIndex(b=>b.time===param.time);if(k>=0)i=k;}
+   const b=bars[i],prev=bars[i-1]?.close??b.open,ch=prev?(b.close-prev)/prev*100:0,cls=ch>0?'up':ch<0?'down':'flat';
+   const news=this.events.filter(e=>{const t=toChart(e.at);return t>=b.time&&t<b.time+this.interval;}).slice(0,2);
+   this.legend.innerHTML=`<div><b>${esc(this.symbol)}</b> ${esc(this.name)} <span class="mh-when">${fmt(b.time,true)}</span></div>
+    <div class="mh-ohlc">開 <span>${b.open.toFixed(2)}</span> 高 <span>${b.high.toFixed(2)}</span> 低 <span>${b.low.toFixed(2)}</span> 收 <span class="${cls}">${b.close.toFixed(2)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span>${b.volume?` 量 <span>${b.volume.toLocaleString('zh-TW')}</span>`:''}</div>
+    ${news.map(e=>`<div class="mh-news ${e.impact_bps>0?'up':e.impact_bps<0?'down':'flat'}">${e.impact_bps>0?'▲':e.impact_bps<0?'▼':'•'} ${esc(e.title)}</div>`).join('')}`;
+  }
  }
  window.MarketHistoryChart=MarketHistoryChart;
 })();

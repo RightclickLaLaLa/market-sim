@@ -35,6 +35,8 @@ final class MarketBots {
     /** Directional bots stop adding to a stock above this multiple of their starting stake in it. */
     public const MAX_STAKE_MULTIPLE=2;
 
+    /** Depth of the symbol being processed, percent of NOTIONAL_PER_PCT_CENTS (see CompanyProfiles::depthPct). */
+    private int $depth=100;
     public function __construct(private PDO $db,private TradingEngine $engine,private Randomizer $random=new Randomizer()) {}
 
     /** Creates missing bot accounts and seeds their starting shares for any symbol they do not hold yet. */
@@ -68,7 +70,10 @@ final class MarketBots {
         $bots=[];foreach($this->db->query("SELECT b.kind,m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1")->fetchAll(PDO::FETCH_ASSOC) as $b)$bots[$b['kind']]=(int)$b['id'];
         if(!isset($bots['market_maker']))return;
         $panicNews=$this->panicNews($now);
+        // Bigger companies get deeper quotes (sqrt of market cap), so they take more money to move.
+        $depth=CompanyProfiles::depthPct(CompanyProfiles::all($this->db),$fair);
         foreach($fair as $symbol=>$value){
+            $this->depth=$depth[$symbol]??100;
             $band=$this->engine->band($symbol,$now);$last=$this->engine->lastPrice($symbol);
             $centre=$last+intdiv(($value-$last)*self::CENTRE_PULL_PCT,100);
             $centre=(int)round($centre*(1-$this->inventorySkewBps($bots['market_maker'],$symbol,$centre)/10000));
@@ -96,7 +101,7 @@ final class MarketBots {
         $q->execute([$symbol,$symbol,$mid]);['cash'=>$cash,'shares'=>$shares]=$q->fetch(PDO::FETCH_ASSOC);$cash=(int)$cash;$shares=(int)$shares;
         $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
         foreach(self::LADDER_PPM as $ppm){
-            $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*($ppm-$prevPpm),10000*$centre));$prevPpm=$ppm;
+            $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
             $bid=min($prevBid-1,intdiv($centre*(1000000-$ppm),1000000));$ask=max($prevAsk+1,intdiv($centre*(1000000+$ppm)+999999,1000000));
             if($bid>=$band['low']){$prevBid=$bid;$cost=$bid*$qty;$cost+=MarketRules::fee($cost);$take=$cost<=$cash?$qty:intdiv($cash,max(1,$bid+1));if($take>0){$bids[]=[$bid,$take];$cash-=$bid*$take+MarketRules::fee($bid*$take);}}
             if($ask<=$band['high']){$prevAsk=$ask;$take=min($qty,$shares);if($take>0){$asks[]=[$ask,$take];$shares-=$take;}}
@@ -116,7 +121,7 @@ final class MarketBots {
         return (int)round(max(-1.0,min(1.0,($held-$target)/$target))*self::INVENTORY_SKEW_BPS);
     }
     /** Size of the first ladder level: the typical bot order size for a stock at this price. */
-    private function unit(int $centre): int {return max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*self::LADDER_PPM[0],10000*$centre));}
+    private function unit(int $centre): int {return max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*self::LADDER_PPM[0],100*10000*$centre));}
     /** +1 when at least 4 of the last 5 steps rose and the 6 quotes gained 0.6%, -1 for the mirror image, else 0. */
     private function trend(string $symbol,int $last): int {
         $q=$this->db->prepare('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 5');$q->execute([$symbol]);

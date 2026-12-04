@@ -333,3 +333,8 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 body:not([data-view=market]) .page-heading,body:not([data-view=market]) footer{max-width:1120px;margin-inline:auto}
+/* Market-cap index card, company size stats and index weights (2026-12-04). */
+.index-row{background:color-mix(in srgb,var(--brand) 7%,transparent);border-bottom:1px solid var(--line)}.index-row small{color:var(--muted)}
+.profile-stats{margin-top:10px}
+.index-weights{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.index-weights th,.index-weights td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}.index-weights th{color:var(--muted);font-weight:500;font-size:12px}.weight-bar{width:70px;height:8px;margin-right:6px;vertical-align:middle;accent-color:var(--brand)}
+@media(max-width:600px){.weight-bar{display:none}.index-weights td,.index-weights th{padding:5px 4px}}

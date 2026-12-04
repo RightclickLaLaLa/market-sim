@@ -5,17 +5,12 @@ const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[],requests=[];
  page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(request.url().includes('resource=history'))requests.push(new URL(request.url()));});
  await page.goto(base+'/?auth=register');await page.locator('#name').fill('歷史驗收'+Date.now());await page.locator('#password').fill('Isolated-history-2026!');await page.locator('#wall-submit').click();await page.waitForURL(base+'/');
- await page.waitForFunction(()=>document.querySelector('#chart .mh-meta')?.textContent.includes('點'));
+ await page.waitForFunction(()=>document.querySelector('#chart .mh-meta')?.textContent.includes('根'));
  await page.locator('#chart [data-range="1h"]').click();await page.waitForFunction(()=>document.querySelector('#chart').getAttribute('aria-busy')!=='true');
  let query=requests.at(-1);assert.equal(Date.parse(query.searchParams.get('to'))-Date.parse(query.searchParams.get('from')),3600000);
- await page.locator('#chart [aria-label="圖形"]').selectOption('candles');assert(await page.locator('#chart .mh-candle').count()>0);
- await page.locator('#chart .mh-custom summary').click();await page.locator('#chart [aria-label="最近長度"]').fill('37');await page.locator('#chart [aria-label="最近單位"]').selectOption('60');await page.locator('#chart [data-action=recent]').click();await page.waitForFunction(()=>document.querySelector('#chart').getAttribute('aria-busy')!=='true');
- query=requests.at(-1);assert.equal(Date.parse(query.searchParams.get('to'))-Date.parse(query.searchParams.get('from')),37*60000);
- const end=new Date(),start=new Date(+end-3600000),local=t=>new Date(+t+28800000).toISOString().slice(0,16);
- await page.locator('#chart [data-from]').fill(local(start));await page.locator('#chart [data-to]').fill(local(end));await page.locator('#chart [data-action=dates]').click();await page.waitForFunction(()=>document.querySelector('#chart').getAttribute('aria-busy')!=='true');assert((await page.locator('#chart .mh-mode').innerText()).includes('歷史檢視'));
- query=requests.at(-1);assert.equal(Date.parse(query.searchParams.get('from')),Date.parse(local(start)+'+08:00'));
- const requestCount=requests.length;await page.waitForTimeout(5600);assert.equal(requests.length,requestCount,'historical view does not refetch or jump on new quote');
- await page.locator('#chart .mh-custom summary').click();await page.locator('#chart [data-action=live]').click();await page.locator('#ticket-stock').selectOption('CHIP');await page.waitForFunction(()=>document.querySelector('#chart').dataset.historySymbol==='CHIP'&&document.querySelector('#chart').getAttribute('aria-busy')!=='true');
+ await page.locator('#chart [aria-label="圖形"]').selectOption('candles');assert(await page.locator('#chart .mh-canvas canvas').count()>0);assert((await page.locator('#chart .mh-legend').innerText()).includes('開'));
+ await page.locator('#chart [aria-label="資料間隔"]').selectOption('60');await page.waitForFunction(()=>document.querySelector('#chart').getAttribute('aria-busy')!=='true');assert.equal(requests.at(-1).searchParams.get('interval'),'60');
+ await page.locator('#ticket-stock').selectOption('CHIP');await page.waitForFunction(()=>document.querySelector('#chart').dataset.historySymbol==='CHIP'&&document.querySelector('#chart').getAttribute('aria-busy')!=='true');
  assert.equal(requests.at(-1).searchParams.get('symbol'),'CHIP');assert((await page.locator('#ticket-price').innerText()).includes('現價'));
  await page.screenshot({path:'docs/history-ux-desktop.png',fullPage:true});
  async function submit(side,quantity='2',type='market',price){await page.locator(`[data-ticket-side=${side}]`).click();await page.locator('#ticket-type').selectOption(type);await page.locator('#ticket-quantity').fill(quantity);if(price)await page.locator('#ticket-limit').fill(price);await page.locator('#ticket-submit').click();await page.locator('#trade-submit').click();await page.waitForFunction(()=>!document.querySelector('#trade-dialog').open);}
@@ -25,5 +20,5 @@ const browser=await chromium.launch({channel:'chrome',headless:true});try{
  await page.setViewportSize({width:375,height:812});await page.locator('button[data-mobile=market]').click();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'docs/history-chart-mobile.png',fullPage:true});
  await page.locator('button[data-mobile=trade]').click();await page.locator('#ticket-stock').selectOption('NOVA');await page.locator('[data-ticket-side=buy]').click();await page.locator('#ticket-type').selectOption('market');
  assert(await page.locator('#ticket-stock').isVisible());const rect=await page.locator('#ticket-submit').evaluate(e=>{const r=e.getBoundingClientRect();return {bottom:r.bottom,top:r.top,h:innerHeight};});assert(rect.top>=0&&rect.bottom<=rect.h-55);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'docs/history-ticket-mobile.png',fullPage:true});
- assert.deepEqual(errors,[]);console.log('PASS isolated real history/UX: preset/customTaipei/recent37,OHLC,pausedquote,stock sync,position sell/cover,limit/cancel/filter,mobile fixedconfirm/nooverflow,zero JS errors');
+ assert.deepEqual(errors,[]);console.log('PASS isolated real history/UX: preset,interval,candles+legend,stock sync,position sell/cover,limit/cancel/filter,mobile fixedconfirm/nooverflow,zero JS errors');
 }finally{await browser.close();}})().catch(error=>{console.error(error);process.exit(1)});

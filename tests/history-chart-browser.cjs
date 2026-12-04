@@ -1,67 +1,84 @@
+// Browser test for public/history-chart.js on TradingView Lightweight Charts, against a mocked history API.
+// node tests/history-chart-browser.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 (async () => {
  const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
  try {
- const page = await browser.newPage({viewport:{width:1100,height:850}});
- const requests=[]; let delay=0; let tooFine=false; let empty=false; let offline=false; let partial=false;let candleGap=false;
+ const page = await browser.newPage({viewport:{width:1100,height:850}}), errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const requests=[]; let delay=0, tooFine=false, empty=false, offline=false;
  await page.route('http://history.test/**', async route => {
   const u = new URL(route.request().url());
-  if (u.pathname !== '/game-api.php') return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="chart"></div>'});
-  requests.push(u); const symbol=u.searchParams.get('symbol'); const wait=delay;
-  if(wait) await new Promise(r=>setTimeout(r,wait));
-  if(offline)return route.abort('failed');
-  if(empty)return route.fulfill({contentType:'application/json',body:JSON.stringify({symbol,available:{from:null,to:null},requested:{from:null,to:null},points:[],interval_seconds:86400,gaps:[],has_partial_bar:false})});
-  if(tooFine) return route.fulfill({status:422,contentType:'application/json',body:JSON.stringify({code:'interval_too_fine',message:'範圍過長',suggested_interval_seconds:300})});
-  const end=Date.parse(u.searchParams.get('to')||'2026-12-01T07:00:00Z'); const start=Date.parse(u.searchParams.get('from')||new Date(end-3600000).toISOString());
-  const points=[0,.2,.7,1].map((fraction,i)=>({at:new Date(start+(end-start)*fraction).toISOString(),open_cents:10000+i*100,high_cents:10300+i*100,low_cents:9900+i*100,close_cents:10100+i*100,count:2,first_at:new Date(start+(end-start)*fraction).toISOString(),last_at:new Date(start+(end-start)*fraction).toISOString(),gap_before:i===2,incomplete:i===3}));
-  if(partial)points.splice(0,points.length,{...points[0],at:new Date(start-120000).toISOString(),first_at:new Date(start+10000).toISOString(),last_at:new Date(start+20000).toISOString()});
-  if(candleGap)points.splice(0,points.length,{...points[0],first_at:new Date(start).toISOString(),last_at:new Date(end).toISOString()});
-  return route.fulfill({contentType:'application/json',body:JSON.stringify({symbol,available:{from:'2026-11-17T00:00:00Z',to:new Date(end).toISOString()},requested:{from:new Date(start).toISOString(),to:new Date(end).toISOString()},points,interval_seconds:candleGap?86400:5,gaps:candleGap?[{from:new Date(start+5000).toISOString(),to:new Date(end-5000).toISOString()}]:partial?[]:[{from:points[1].at,to:points[2].at}],has_partial_bar:true,server_time:new Date(end).toISOString()})});
+  if (u.pathname !== '/game-api.php') return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="chart" style="width:100%"></div><div style="height:2000px"></div>'});
+  requests.push(u); const symbol=u.searchParams.get('symbol'); if(delay) await new Promise(r=>setTimeout(r,delay));
+  if(offline) return route.abort('failed');
+  if(tooFine) return route.fulfill({status:422,contentType:'application/json',body:JSON.stringify({code:'interval_too_fine',message:'範圍過長'})});
+  const end=Date.parse(u.searchParams.get('to')||'2026-12-04T03:00:00Z'), start=Date.parse(u.searchParams.get('from')||'2026-11-17T00:00:00Z');
+  const step=u.searchParams.get('interval')==='auto'?300:Number(u.searchParams.get('interval')), n=empty?0:Math.min(200,Math.floor((end-start)/1000/step));
+  const points=[...Array(n)].map((_,i)=>{const at=new Date(Math.floor(start/1000/step)*step*1000+i*step*1000).toISOString(),o=10000+Math.round(300*Math.sin(i/7));return {at,open_cents:o,high_cents:o+60,low_cents:o-50,close_cents:o+(i%3-1)*20,count:5,first_at:at,last_at:at,gap_before:false,incomplete:i===n-1,volume:100+i};});
+  const events=n>3?[{at:points[Math.floor(n/2)].at,title:'測試利多消息',sentiment:'positive',strength:'high',impact_bps:120},{at:points[3].at,title:'測試利空消息',sentiment:'negative',strength:'medium',impact_bps:-80}]:[];
+  return route.fulfill({contentType:'application/json',body:JSON.stringify({symbol,available:{from:'2026-11-17T00:00:00Z',to:new Date(end).toISOString()},requested:{from:new Date(start).toISOString(),to:new Date(end).toISOString()},points,events,interval_seconds:step,gaps:[],has_partial_bar:false})});
  });
- await page.goto('http://history.test/');
- if(fs.existsSync(path.join(root,'public/history-chart.css'))) await page.addStyleTag({content:fs.readFileSync(path.join(root,'public/history-chart.css'),'utf8')});
- if(fs.existsSync(path.join(root,'public/history-chart.js'))) await page.addScriptTag({content:fs.readFileSync(path.join(root,'public/history-chart.js'),'utf8')});
- assert.equal(await page.evaluate(()=>typeof window.MarketHistoryChart),'function','history chart constructor must exist');
- await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'NOVA'}));
- await page.waitForSelector('.mh-line');
+ const boot = async () => {
+  await page.goto('http://history.test/');
+  await page.addStyleTag({content:read('public/history-chart.css')});
+  await page.addScriptTag({content:read('public/vendor/lightweight-charts/lightweight-charts.standalone.production.js')});
+  await page.addScriptTag({content:read('public/history-chart.js')});
+  await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'NOVA',name:'星河科技'}));
+  await page.waitForFunction(()=>document.querySelector('.mh-meta')?.textContent.includes('根'));
+ };
+ await boot();
+ assert.equal(await page.evaluate(()=>typeof window.MarketHistoryChart),'function');
  assert.equal(requests[0].searchParams.get('interval'),'auto');
- assert.ok(Math.abs(Date.parse(requests[0].searchParams.get('to'))-Date.parse(requests[0].searchParams.get('from'))-900000)<10);
- assert.equal(await page.locator('.mh-line').count(),2,'gap must split line');
- assert.ok(await page.locator('.mh-meta').innerText().then(t=>t.includes('不完整')));
- await page.getByLabel('圖形').selectOption('candles'); await page.waitForSelector('.mh-candle');
- await page.locator('.mh-svg').hover({position:{x:150,y:100}}); assert.ok((await page.locator('.mh-tooltip').innerText()).includes('開'));
- await page.getByRole('button',{name:'縮小範圍',exact:true}).click(); await page.waitForTimeout(80);
- let n=requests.length;
- await page.evaluate(()=>chart.updateQuote({price_cents:12000},'2026-12-01T08:00:00Z')); await page.waitForTimeout(60);
- assert.equal(requests.length,n,'paused history must not refetch on quote');
- await page.getByRole('button',{name:'回到即時',exact:true}).click(); await page.waitForTimeout(80);
- delay=180; await page.evaluate(()=>chart.updateQuote({price_cents:12000},'2026-12-01T08:00:05Z')); await page.waitForTimeout(20);
- await page.evaluate(()=>{chart.updateQuote({price_cents:12100},'2026-12-01T08:00:10Z');chart.updateQuote({price_cents:12100},'2026-12-01T08:00:10Z')});
- await page.waitForTimeout(450); assert.ok(await page.locator('.mh-candle').count(),'in-flight polling must finish');
- delay=200; await page.evaluate(()=>chart.setSymbol('OLD')); await page.waitForTimeout(20); delay=0; await page.evaluate(()=>chart.setSymbol('NEW')); await page.waitForTimeout(250);
- assert.equal(await page.locator('.mh-chart').getAttribute('data-history-symbol'),'NEW');
- await page.getByRole('button',{name:'全部',exact:true}).click(); await page.waitForTimeout(60); assert.equal(requests.at(-1).searchParams.get('range'),'all');
- tooFine=true; await page.getByLabel('資料間隔').selectOption('5'); await page.waitForTimeout(60); assert.ok((await page.locator('.mh-status').innerText()).includes('間隔')); tooFine=false;
- await page.getByRole('button',{name:'改用自動間隔'}).click(); await page.waitForTimeout(60);
- await page.locator('summary').click(); await page.getByLabel('起始時間（台北）').fill('2026-11-30T09:00');await page.getByLabel('結束時間（台北）').fill('2026-12-01T09:00'); await page.getByRole('button',{name:'套用日期'}).click();await page.waitForTimeout(60); assert.equal(requests.at(-1).searchParams.get('from'),'2026-11-30T01:00:00.000Z');
- await page.setViewportSize({width:375,height:850}); assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=375),'375px must not overflow');
- await page.waitForTimeout(60);assert.ok(await page.locator('.mh-svg text').first().evaluate(e=>e.getBoundingClientRect().height>=10),'mobile axis labels must remain readable');
+ assert.ok(Math.abs(Date.parse(requests[0].searchParams.get('to'))-Date.parse(requests[0].searchParams.get('from'))-86400000)<50,'default range is one day');
+ assert.ok(await page.locator('.mh-canvas canvas').count()>0,'Lightweight Charts canvas rendered');
+ assert.ok(await page.locator('#tv-attr-logo').count()===1,'TradingView attribution logo kept (Apache-2.0 notice)');
+ const legend=await page.locator('.mh-legend').innerText(); assert.ok(legend.includes('NOVA')&&legend.includes('開')&&legend.includes('量'),'legend shows OHLC and volume of the last bar');
+ assert.ok((await page.locator('.mh-meta').innerText()).includes('2 則相關消息'),'events loaded for markers');
+ // price lines from the quote, and the cost line only when a cost is given
+ await page.evaluate(()=>chart.updateQuote({symbol:'NOVA',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,10250));
+ assert.deepEqual(await page.evaluate(()=>Object.keys(chart.lines).sort()),['cost','down','ref','up']);
+ await page.evaluate(()=>chart.updateQuote({symbol:'NOVA',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,null));
+ assert.ok(!(await page.evaluate(()=>'cost' in chart.lines)),'no cost line without a holding');
+ // chart type, MA and volume toggles persist
+ await page.getByLabel('圖形').selectOption('line'); await page.getByLabel('均線 MA5／MA20').uncheck();
+ const pref=await page.evaluate(()=>JSON.parse(localStorage.getItem('market-history-preferences-v2'))); assert.equal(pref.type,'line'); assert.equal(pref.ma,false);
+ await page.getByLabel('圖形').selectOption('candles');
+ // live polling: a new batch refetches once, the same batch does not
+ let n=requests.length; await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(150);
+ assert.equal(requests.length,n+1,'new batch refetches while live');
+ await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(80); assert.equal(requests.length,n+1,'same batch does not refetch');
+ // infinite history: scrolling to the left edge loads the span before the first bar
+ n=requests.length; const first=await page.evaluate(()=>chart.bars[0].time);
+ await page.evaluate(()=>{chart.userMoved=true;chart.settleUntil=0;chart.chart.timeScale().setVisibleLogicalRange({from:-3,to:40});}); await page.waitForTimeout(300);
+ assert.ok(requests.length>n,'older page requested'); assert.ok(Date.parse(requests.at(-1).searchParams.get('to'))<(first-28800)*1000,'older page ends before the first bar');
+ assert.ok(await page.evaluate(f=>chart.bars[0].time<f,first),'older bars prepended');
+ assert.ok(await page.locator('[data-action=live]').isVisible(),'scrolled back shows 回到即時');
+ n=requests.length; await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:10Z')); await page.waitForTimeout(80); assert.equal(requests.length,n,'paused history does not refetch');
+ await page.getByRole('button',{name:'回到即時',exact:true}).click(); await page.waitForTimeout(150); assert.ok(await page.locator('[data-action=live]').isHidden());
+ // plain wheel keeps page scrolling; ctrl+wheel zooms the chart
+ assert.equal(await page.locator('.mh-canvas').evaluate(el=>{const e=new WheelEvent('wheel',{deltaY:100,bubbles:true,cancelable:true});el.dispatchEvent(e);return e.defaultPrevented;}),false,'plain wheel scrolls the page');
+ assert.equal(await page.locator('.mh-canvas').evaluate(el=>{const e=new WheelEvent('wheel',{deltaY:-100,ctrlKey:true,bubbles:true,cancelable:true});el.dispatchEvent(e);return e.defaultPrevented;}),true,'ctrl+wheel zooms');
+ // symbol race: the last symbol wins
+ delay=200; await page.evaluate(()=>chart.setSymbol('OLD')); await page.waitForTimeout(20); delay=0; await page.evaluate(()=>chart.setSymbol('NEW')); await page.waitForTimeout(300);
+ assert.equal(await page.locator('.mh-chart').getAttribute('data-history-symbol'),'NEW'); assert.ok((await page.locator('.mh-legend').innerText()).includes('NEW'));
+ await page.getByRole('button',{name:'全部',exact:true}).click(); await page.waitForTimeout(100); assert.equal(requests.at(-1).searchParams.get('range'),'all');
+ // errors
+ tooFine=true; await page.getByLabel('資料間隔').selectOption('5'); await page.waitForTimeout(100); tooFine=false;
+ await page.getByRole('button',{name:'改用自動間隔'}).click(); await page.waitForTimeout(100); assert.equal(requests.at(-1).searchParams.get('interval'),'auto'); assert.equal(await page.locator('.mh-status').innerText(),'');
+ offline=true; await page.getByRole('button',{name:'5 分',exact:true}).click(); await page.waitForTimeout(100); assert.ok((await page.locator('.mh-status').innerText()).includes('無法載入')); offline=false;
+ await page.getByRole('button',{name:'重試',exact:true}).click(); await page.waitForTimeout(100); assert.equal(await page.locator('.mh-status').innerText(),'');
+ empty=true; await page.getByRole('button',{name:'1 小時',exact:true}).click(); await page.waitForTimeout(100); assert.ok((await page.locator('.mh-status').innerText()).includes('沒有報價')); empty=false;
+ // mobile
+ await page.setViewportSize({width:375,height:850}); await page.getByRole('button',{name:'1 日',exact:true}).click(); await page.waitForTimeout(200);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=375),'375px must not overflow');
  await page.screenshot({path:path.join(require('node:os').tmpdir(),'market-history-chart-mobile.png')});
- const preferences=await page.evaluate(()=>JSON.parse(localStorage.getItem('market-history-preferences-v1')));assert.equal(preferences.type,'candles');
- await page.getByLabel('最近長度').fill('9');await page.getByLabel('最近單位').selectOption('3600');await page.getByRole('button',{name:'套用最近'}).click();await page.waitForTimeout(60);assert.ok(Math.abs(Date.parse(requests.at(-1).searchParams.get('to'))-Date.parse(requests.at(-1).searchParams.get('from'))-32400000)<10);
- n=requests.length;await page.locator('.mh-svg').dispatchEvent('wheel',{deltaY:90,ctrlKey:false});await page.waitForTimeout(50);assert.equal(requests.length,n,'ordinary vertical wheel preserves page scrolling');
- await page.locator('.mh-svg').dispatchEvent('wheel',{deltaY:-90,ctrlKey:true});await page.waitForTimeout(60);assert.equal(requests.length,n+1,'modifier wheel zooms');
- offline=true;await page.getByRole('button',{name:'5 分',exact:true}).click();await page.waitForTimeout(60);assert.ok((await page.locator('.mh-status').innerText()).includes('無法載入'));offline=false;await page.getByRole('button',{name:'重試',exact:true}).click();await page.waitForTimeout(60);assert.equal(await page.locator('.mh-status').innerText(),'');
- empty=true;await page.getByRole('button',{name:'全部',exact:true}).click();await page.waitForTimeout(60);assert.ok((await page.locator('.mh-status').innerText()).includes('沒有報價'),'empty all-history must show empty state without date format crash');
- empty=false;partial=true;await page.getByRole('button',{name:'5 分',exact:true}).click();await page.waitForTimeout(60);assert.ok(Number(await page.locator('.mh-candle rect').first().getAttribute('x'))>=53,'partial bucket whose at precedes requested start must still be visible at actual quote time');
- delay=15000;await page.getByRole('button',{name:'15 分',exact:true}).click();await page.waitForTimeout(12300);assert.ok((await page.locator('.mh-status').innerText()).includes('逾時'),'stalled requests must time out with retry');delay=0;await page.getByRole('button',{name:'重試',exact:true}).click();await page.waitForTimeout(60);assert.equal(await page.locator('.mh-status').innerText(),'');
- partial=false;await page.reload();await page.addStyleTag({content:fs.readFileSync(path.join(root,'public/history-chart.css'),'utf8')});await page.addScriptTag({content:fs.readFileSync(path.join(root,'public/history-chart.js'),'utf8')});await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'NOVA'}));await page.waitForSelector('.mh-candle');assert.equal(await page.getByLabel('圖形').inputValue(),'candles');assert.equal(await page.getByLabel('資料間隔').inputValue(),'auto');assert.equal(await page.locator('[data-range="15m"]').getAttribute('aria-pressed'),'true');
- const box=await page.locator('.mh-svg').boundingBox();await page.locator('.mh-svg').dispatchEvent('pointerdown',{pointerId:1,pointerType:'touch',button:0,clientX:box.x+70,clientY:box.y+70});assert.ok(await page.locator('.mh-tooltip').isVisible(),'touch can inspect quote');await page.locator('.mh-svg').dispatchEvent('pointercancel',{pointerId:1,pointerType:'touch'});
- candleGap=true;await page.getByRole('button',{name:'1 日',exact:true}).click();await page.waitForTimeout(60);const candle=await page.locator('.mh-candle rect').boundingBox();await page.mouse.move(candle.x+candle.width/2,candle.y+candle.height/2);assert.ok(await page.locator('.mh-tooltip').isVisible(),'visible candle with an internal gap must still expose OHLC at its center');await page.getByLabel('圖形').selectOption('line');await page.mouse.move(candle.x+candle.width/2+1,candle.y);assert.ok(await page.locator('.mh-tooltip').isHidden(),'line chart gap hover must remain blank');
- console.log('PASS history chart: real ranges, gaps, OHLC, paused/live, coalesced polling, symbol races, all, actionable interval error, Taipei, preferences, 375px');
- } finally {await browser.close();}
+ assert.deepEqual(errors,[]);
+ console.log('PASS history chart: Lightweight Charts render, attribution, legend, events, price/cost lines, preferences, live refetch, infinite history, wheel, symbol race, errors, 375px');
+ } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -50,6 +50,18 @@
 
 以上每列是雙向競爭關係，共 10 間、5 組。公司詳情會顯示對手。部分公司消息的直接事件影響會以 **50% 反向**傳給對手：例如 NOVA 事件偏移 +0.20%，CHIP 偏移 −0.10%。中性消息不產生反向影響；整體市場／產業事件對受影響公司直接作用，不另外反向套用。
 
+**公司規模與潮汐指數（2026-12-04）**：每間公司有虛構的發行股數與波動倍數（`config/market.php`）。市值＝股數 × 股價；大公司的造市掛單較深、較難推動，波動倍數放大或縮小該股的隨機情緒。行情列表最上方的 **TIDE 潮汐指數**依市值加權，初始為 1000，點開可看各股權重。公司詳情顯示市值、發行股數、指數權重與波動高／中／低。
+
+| 股票 | 發行股數 | 波動 | | 股票 | 發行股數 | 波動 |
+|---|---|---|---|---|---|---|
+| NOVA | 2.6 億 | 120% | | APEX | 2.0 億 | 100% |
+| CHIP | 1.8 億 | 130% | | VOLT | 0.6 億 | 150% |
+| SUN | 0.9 億 | 140% | | BANK | 3.5 億 | 70% |
+| GRID | 1.2 億 | 90% | | NEXO | 2.2 億 | 75% |
+| MORI | 1.1 億 | 85% | | TASTE | 0.7 億 | 110% |
+
+**走勢圖（TradingView Lightweight Charts，Apache-2.0）**：K 線／折線／面積、成交量、MA5／MA20、消息箭頭、參考價與漲跌停虛線、持股成本線、圖例；拖曳平移，Ctrl＋滾輪、雙指或拖曳時間軸縮放，拖到最左邊自動載入更早資料。台北時間。原本的自訂日期欄位改由往回拖曳取代。
+
 這是虛構教學規則。事件影響的是合理價，實際成交價由委託簿決定，事件偏移不是保證漲跌幅。模板消息規則版本為 4，舊消息紀錄保留。尚未接 AI 模型或真實股票資料。
 
 ## 資金、排名與管理員
@@ -151,10 +163,13 @@ python tests/trading-concurrency.py $php
 & $php tests/market-interventions-concurrency.php
 & $php tests/market-interventions-http.php
 & $php tests/market-interventions-effects.php
+& $php tests/company-profiles.php
 & $php tests/market.php
 & $php tests/linked-market.php
 Remove-Item Env:MARKET_DB_CONFIG
 ```
+
+瀏覽器測試（需 Chrome，API 以模擬資料回應）：`node tests/history-chart-browser.cjs`、`$env:MARKET_URL='http://127.0.0.1:8080'; node tests/trading-ux-browser.cjs`。
 
 game.php 重建測試資料；market／linked-market 使用測試時鐘，最後執行。已驗證雙欄中文名稱註冊、權限、一次性本金、並行買賣、管理員發放、重送與斷線、競爭影響、10 公司歷史遷移及桌面／手機實際操作。
 

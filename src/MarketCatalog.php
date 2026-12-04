@@ -21,6 +21,7 @@ final class MarketCatalog {
             }
             $insertRelationship=$db->prepare('INSERT INTO company_relationships(company_symbol,rival_symbol,ratio_bps) VALUES(?,?,?) ON DUPLICATE KEY UPDATE ratio_bps=company_relationships.ratio_bps');
             foreach($market['rivals'] as $symbol=>$rival)$insertRelationship->execute([$symbol,$rival['symbol'],$rival['ratio_bps']]);
+            if($db->query("SHOW COLUMNS FROM companies LIKE 'shares_outstanding'")->fetch())CompanyProfiles::sync($db,$market);
             if($ownsTransaction)$db->commit();
         }catch(\Throwable $e){
             if($ownsTransaction&&$db->inTransaction())$db->rollBack();
