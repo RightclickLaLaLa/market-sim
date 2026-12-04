@@ -348,7 +348,7 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 - **潮汐指數 TIDE**：市值加權，全部股票回到初始價時為 1000：`1000 × Σ(股數 × 現價) ÷ Σ(股數 × 初始價)`。指數不另存表，歷史走勢在查詢時由 `price_bars_1m`（整分鐘間隔，`HAVING COUNT(*)=公司數` 只取十檔都有資料的分鐘）或原始 `prices` 彙總算出；正式資料上 1 週約 0.37 秒、全部歷史約 0.2 秒。
 - **成交量與消息標記**：歷史 API 另回傳每根 K 線的成交股數（`trade_fills` 依時間分桶加總）及區間內影響這檔股票的消息（`event_impacts`）。為此在 `trade_fills` 加索引 `(competition_id, symbol, created_at)`，避免依時間掃描全表。
 
-前端走勢圖改用 TradingView 開源的 **Lightweight Charts 5.3**（Apache-2.0，檔案放在 `public/vendor/lightweight-charts`，保留授權檔與圖上的 TradingView 標誌作為署名）。參考它的教學範例加入：圖例（開高低收、漲跌、成交量、該根消息）、成交量窗格、MA5／MA20、消息箭頭（利多▲、利空▼，每根只畫最強的一則）、參考價／漲跌停／持股平均成本價線、浮水印、往左拖到底自動載入更早資料，以及新報價即時更新。網站的 CSP 只允許自家腳本，所以函式庫放在本機而非 CDN；它為標誌插入的那段樣式以 SHA-256 雜湊個別放行。
+前端走勢圖改用 TradingView 開源的 **Lightweight Charts 5.3**（Apache-2.0，檔案放在 `public/vendor/lightweight-charts`，保留授權檔與圖上的 TradingView 標誌作為署名）。參考它的教學範例加入：圖例（開高低收、漲跌、成交量、該根消息）、成交量窗格、MA5／MA20、自己的成交點與未成交限價委託線、參考價／漲跌停／持股平均成本價線、浮水印、往左拖到底自動載入更早資料，以及新報價即時更新。網站的 CSP 只允許自家腳本，所以函式庫放在本機而非 CDN；它為標誌插入的那段樣式以 SHA-256 雜湊個別放行。
 
 ### 9.4 NoSQL 對照
 

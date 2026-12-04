@@ -338,3 +338,10 @@ body:not([data-view=market]) .page-heading,body:not([data-view=market]) footer{m
 .profile-stats{margin-top:10px}
 .index-weights{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.index-weights th,.index-weights td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}.index-weights th{color:var(--muted);font-weight:500;font-size:12px}.weight-bar{width:70px;height:8px;margin-right:6px;vertical-align:middle;accent-color:var(--brand)}
 @media(max-width:600px){.weight-bar{display:none}.index-weights td,.index-weights th{padding:5px 4px}}
+/* Quick order sheet opened from 帳戶／庫存 (2026-12-04). */
+.quick-order{display:grid;gap:12px;min-width:min(420px,80vw)}.quick-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:0}.quick-facts dt{font-size:12px;color:var(--muted)}.quick-facts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.quick-order fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.quick-order legend{font-size:12px;color:var(--muted);margin-bottom:4px;padding:0}
+.quick-presets{display:flex;gap:6px}.quick-presets button{min-width:56px}.quick-presets button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.quick-order input[type=number],.quick-order input[type=text]{width:130px}.quick-type label{display:flex;align-items:center;gap:4px;margin:0}
+.quick-estimate{margin:0;min-height:1.5em}.quick-note{margin:0;font-size:12px;color:var(--muted)}
+.quick-type label{white-space:nowrap}.quick-order input[type=radio]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--brand)}

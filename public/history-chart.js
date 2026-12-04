@@ -19,8 +19,8 @@
  class MarketHistoryChart {
   constructor(container,{symbol,name}={}) {
    this.el=container;this.symbol=symbol;this.name=name||symbol;this.version=0;this.live=true;this.bars=[];this.events=[];this.lines={};this.loadingOlder=false;
-   this.pref={preset:'1d',interval:'auto',type:'candles',ma:true,volume:true};
-   try{const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset])this.pref.preset=p.preset;if(INTERVALS.some(([k])=>k===p.interval))this.pref.interval=p.interval;if(['line','area','candles'].includes(p.type))this.pref.type=p.type;if(typeof p.ma==='boolean')this.pref.ma=p.ma;if(typeof p.volume==='boolean')this.pref.volume=p.volume;}catch{}
+   this.pref={preset:'1d',interval:'auto',type:'candles',ma:true,volume:true,trades:true};this.trades=[];this.orders=[];
+   try{const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset])this.pref.preset=p.preset;if(INTERVALS.some(([k])=>k===p.interval))this.pref.interval=p.interval;if(['line','area','candles'].includes(p.type))this.pref.type=p.type;if(typeof p.ma==='boolean')this.pref.ma=p.ma;for(const k of ['volume','trades'])if(typeof p[k]==='boolean')this.pref[k]=p[k];}catch{}
    this.build();this.fetchHistory();
   }
   build(){
@@ -28,18 +28,18 @@
    this.el.innerHTML=`<div class="mh-toolbar"><div class="mh-presets" role="group" aria-label="歷史範圍">${Object.entries(PRESETS).map(([k,v])=>`<button type="button" data-range="${k}">${v[1]}</button>`).join('')}</div>
     <div class="mh-tools"><label>間隔<select data-interval aria-label="資料間隔">${INTERVALS.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
     <label>圖形<select data-type aria-label="圖形"><option value="candles">K 線</option><option value="line">折線</option><option value="area">面積</option></select></label>
-    <label class="mh-check"><input type="checkbox" data-ma> 均線 MA5／MA20</label><label class="mh-check"><input type="checkbox" data-volume> 成交量</label>
+    <label class="mh-check"><input type="checkbox" data-ma> 均線 MA5／MA20</label><label class="mh-check"><input type="checkbox" data-volume> 成交量</label><label class="mh-check"><input type="checkbox" data-trades> 我的買賣</label>
     <button type="button" class="mh-live" data-action="live" hidden>回到即時</button></div></div>
     <div class="mh-stage"><div class="mh-canvas" role="img" aria-label="歷史報價圖：拖曳平移，Ctrl 加滾輪或雙指縮放"></div><div class="mh-legend" aria-live="off"></div></div>
-    <div class="mh-status" role="status" aria-live="polite"></div><p class="mh-meta"></p>
-    <p class="mh-help">台北時間 · 拖曳平移，Ctrl＋滾輪、雙指或拖曳時間軸縮放，拖到最左邊會自動載入更早的資料 · ▲▼ 為影響這檔股票的市場消息 · 虛線為參考價與漲跌停，持有時金色實線為你的平均成本</p>`;
+    <div class="mh-orders" aria-label="這檔股票的未成交限價委託" hidden></div><div class="mh-status" role="status" aria-live="polite"></div><p class="mh-meta"></p>
+    <p class="mh-help">台北時間 · 拖曳平移，Ctrl＋滾輪、雙指或拖曳時間軸縮放，拖到最左邊會自動載入更早的資料 · 「買／賣／空／回」圓點是你的成交，滑過 K 線可在圖例看到當時的消息 · 虛線為參考價與漲跌停，粗虛線是你的未成交限價委託，金色實線為持股平均成本</p>`;
    this.canvas=this.el.querySelector('.mh-canvas');this.legend=this.el.querySelector('.mh-legend');this.status=this.el.querySelector('.mh-status');
-   const q=s=>this.el.querySelector(s);q('[data-interval]').value=this.pref.interval;q('[data-type]').value=this.pref.type;q('[data-ma]').checked=this.pref.ma;q('[data-volume]').checked=this.pref.volume;
+   const q=s=>this.el.querySelector(s);q('[data-interval]').value=this.pref.interval;q('[data-type]').value=this.pref.type;q('[data-ma]').checked=this.pref.ma;q('[data-volume]').checked=this.pref.volume;q('[data-trades]').checked=this.pref.trades;
    this.el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.range){this.pref.preset=b.dataset.range;this.live=true;this.save();this.fetchHistory();}if(b.dataset.action==='live'){this.live=true;this.fetchHistory();}if(b.dataset.action==='retry')this.fetchHistory();if(b.dataset.action==='auto'){this.pref.interval='auto';this.el.querySelector('[data-interval]').value='auto';this.save();this.fetchHistory();}});
    q('[data-interval]').addEventListener('change',e=>{this.pref.interval=e.target.value;this.save();this.fetchHistory();});
    q('[data-type]').addEventListener('change',e=>{this.pref.type=e.target.value;this.save();this.rebuildSeries();});
    q('[data-ma]').addEventListener('change',e=>{this.pref.ma=e.target.checked;this.save();this.render(false);});
-   q('[data-volume]').addEventListener('change',e=>{this.pref.volume=e.target.checked;this.save();this.render(false);});
+   for(const k of ['volume','trades'])q(`[data-${k}]`).addEventListener('change',e=>{this.pref[k]=e.target.checked;this.save();this.render(false);});
    if(!LWC){this.status.textContent='圖表元件未能載入，請重新整理頁面。';return;}
    this.chart=LWC.createChart(this.canvas,{autoSize:true,localization:{locale:'zh-TW',priceFormatter:p=>p.toFixed(2),timeFormatter:t=>fmt(t,true)},
     timeScale:{timeVisible:true,secondsVisible:false,rightOffset:4,borderVisible:false},rightPriceScale:{borderVisible:false,scaleMargins:{top:.12,bottom:.08}},crosshair:{mode:LWC.CrosshairMode.Normal},grid:{vertLines:{visible:false}},
@@ -83,6 +83,12 @@
    this.quote=company;this.cost=costCents;this.drawPriceLines();
    if(!batchTime||batchTime===this.lastBatch)return;this.lastBatch=batchTime;if(this.live&&!this.controller)this.fetchHistory(true);
   }
+  /** The player's executions in this stock (the snapshot's latest 100), drawn as 買/賣/空/回 markers. */
+  setTrades(list){const next=(list||[]).filter(t=>t.symbol===this.symbol);if(JSON.stringify(next)===JSON.stringify(this.trades))return;this.trades=next;this.render(false);}
+  /** The player's pending limit orders in this stock: a dashed price line each, and a cancel chip under the chart. */
+  setOrders(list){const next=(list||[]).filter(o=>o.symbol===this.symbol&&o.order_type==='limit'&&o.status==='pending');if(JSON.stringify(next)===JSON.stringify(this.orders))return;this.orders=next;this.drawPriceLines();this.renderOrders();}
+  renderOrders(){const box=this.el.querySelector('.mh-orders'),names={buy:'買進',sell:'賣出',short:'放空',cover:'買回'};box.hidden=!this.orders.length;
+   box.innerHTML=this.orders.map(o=>`<span class="mh-order ${['buy','cover'].includes(o.side)?'up':'down'}">限價${names[o.side]||esc(o.side)} ${Number(o.quantity)-Number(o.filled_quantity||0)} 股 @ ${money(o.limit_price_cents)}<button type="button" data-cancel-order="${Number(o.id)}" aria-label="撤銷委託 #${Number(o.id)}">撤單</button></span>`).join('');}
   bounds(){const end=Date.now(),secs=PRESETS[this.pref.preset][0];return secs?{from:end-secs*1000,to:end}:null;}
   params(range,interval){const p=new URLSearchParams({resource:'history',symbol:this.symbol,interval});if(!range)p.set('range','all');else{p.set('from',new Date(range.from).toISOString());p.set('to',new Date(range.to).toISOString());}return p;}
   async request(params,signal){const r=await fetch(`game-api.php?${params}`,{signal,credentials:'omit'});const d=await r.json();if(!r.ok){const e=new Error(d.message||(typeof d.error==='string'?d.error:d.error?.message)||'歷史報價載入失敗');e.fine=(d.code||d.error?.code)==='interval_too_fine';throw e;}return d;}
@@ -114,37 +120,40 @@
    this.ma5.setData(this.pref.ma?sma(bars,5):[]);this.ma20.setData(this.pref.ma?sma(bars,20):[]);
    const showVol=this.pref.volume&&bars.some(b=>b.volume>0);this.vol.setData(showVol?bars.map(b=>({time:b.time,value:b.volume,color:(b.close>=b.open?c.up:c.down)+'88'})):[]);
    const panes=this.chart.panes();if(panes[1])panes[1].setHeight(showVol?Math.round(this.canvas.clientHeight*.22):0);
-   this.markers?.setMarkers(this.eventMarkers(c));this.drawPriceLines();
+   this.markers?.setMarkers(this.pref.trades?this.tradeMarkers(c).sort((a,b)=>a.time-b.time):[]);this.drawPriceLines();
    this.settleUntil=performance.now()+400; // range changes caused by setData/fit are not the user scrolling
    if(fit)this.chart.timeScale().fitContent();
    const d=this.data;this.el.querySelector('.mh-meta').textContent=d?`${bars.length} 根 · 每根 ${this.label(this.interval)}${d.available?.from?` · 資料起點 ${fmt(toChart(d.available.from),true)}`:''}${this.events.length?` · ${this.events.length} 則相關消息`:''}`:'';
    this.showLegend(null);
   }
   label(s){return s>=86400?`${s/86400} 日`:s>=3600?`${s/3600} 小時`:s>=60?`${s/60} 分`:`${s} 秒`;}
-  /** News that moved this stock, snapped to the bar it happened in. Only the strongest news is drawn (one per bar,
-      at most about one marker per 12 bars) so the candles stay readable; the legend lists every headline of a bar. */
-  eventMarkers(c){
-   if(!this.bars.length)return [];const times=this.bars.map(b=>b.time),best=new Map();
-   for(const e of this.events){const t=toChart(e.at);if(t<times[0]||t>times.at(-1)+this.interval)continue;let lo=0,hi=times.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(times[m]<=t)lo=m;else hi=m-1;}const k=times[lo];const prev=best.get(k);if(!prev||Math.abs(e.impact_bps)>Math.abs(prev.impact_bps))best.set(k,e);}
-   const wide=this.canvas.clientWidth>=600,keep=Math.max(6,Math.round(this.bars.length/12));
-   return [...best].filter(([,e])=>e.impact_bps&&e.strength!=='low').sort((a,b)=>Math.abs(b[1].impact_bps)-Math.abs(a[1].impact_bps)).slice(0,keep).sort((a,b)=>a[0]-b[0]).map(([time,e])=>e.impact_bps>0?{time,position:'belowBar',shape:'arrowUp',color:c.up,text:wide&&e.strength==='high'?'利多':''}:{time,position:'aboveBar',shape:'arrowDown',color:c.down,text:wide&&e.strength==='high'?'利空':''});
+  bucket(t){const times=this.bars.map(b=>b.time);if(!times.length||t<times[0]||t>times.at(-1)+this.interval)return null;let lo=0,hi=times.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(times[m]<=t)lo=m;else hi=m-1;}return times[lo];}
+  /** Own executions per bar and direction: buys below the bar, sells above, like broker apps. */
+  tradeMarkers(c){
+   const groups=new Map(),label={buy:'買',sell:'賣',short:'空',cover:'回'};
+   for(const t of this.trades){const time=this.bucket(toChart(t.created_at));if(time===null)continue;const k=time+'|'+t.side,g=groups.get(k)||{time,side:t.side,qty:0};g.qty+=Number(t.quantity)||0;groups.set(k,g);}
+   return [...groups.values()].map(g=>({time:g.time,position:['buy','cover'].includes(g.side)?'belowBar':'aboveBar',shape:'circle',color:['buy','cover'].includes(g.side)?c.up:c.down,text:label[g.side]||g.side}));
   }
   /** Reference price and today's limits (dashed), and the player's average cost when they hold the stock. */
   drawPriceLines(){
    if(!this.main)return;for(const l of Object.values(this.lines))this.main.removePriceLine(l);this.lines={};const q=this.quote,c=this.colors();
-   if(!q||q.symbol!==this.symbol)return;const add=(k,cents,color,title,style)=>{if(cents)this.lines[k]=this.main.createPriceLine({price:cents/100,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title});};
+   if(!q||q.symbol!==this.symbol)return;const add=(k,cents,color,title,style,width=1)=>{if(cents)this.lines[k]=this.main.createPriceLine({price:cents/100,color,lineWidth:width,lineStyle:style,axisLabelVisible:true,title});};
    add('ref',q.reference_cents,c.muted,'參考',LWC.LineStyle.Dashed);add('up',q.limit_up_cents,c.up,'漲停',LWC.LineStyle.Dotted);add('down',q.limit_down_cents,c.down,'跌停',LWC.LineStyle.Dotted);
    if(this.cost)add('cost',this.cost,c.accent,'成本',LWC.LineStyle.Solid);
+   const names={buy:'買',sell:'賣',short:'空',cover:'回'};
+   for(const o of this.orders)add('o'+o.id,o.limit_price_cents,['buy','cover'].includes(o.side)?c.up:c.down,`${names[o.side]||''} ${Number(o.quantity)-Number(o.filled_quantity||0)}`,LWC.LineStyle.LargeDashed,2);
   }
   /** Legend (TradingView tutorial pattern): OHLC, change, volume and the news of the hovered bar, else of the last bar. */
   showLegend(param){
    const bars=this.bars;if(!bars.length){this.legend.innerHTML=`<b>${esc(this.symbol)}</b> ${esc(this.name)}`;return;}
    let i=bars.length-1;if(param?.time!==undefined){const k=bars.findIndex(b=>b.time===param.time);if(k>=0)i=k;}
    const b=bars[i],prev=bars[i-1]?.close??b.open,ch=prev?(b.close-prev)/prev*100:0,cls=ch>0?'up':ch<0?'down':'flat';
+   const mine=this.trades.filter(t=>{const x=toChart(t.created_at);return x>=b.time&&x<b.time+this.interval;});
    const news=this.events.filter(e=>{const t=toChart(e.at);return t>=b.time&&t<b.time+this.interval;}).slice(0,2);
    this.legend.innerHTML=`<div><b>${esc(this.symbol)}</b> ${esc(this.name)} <span class="mh-when">${fmt(b.time,true)}</span></div>
     <div class="mh-ohlc">開 <span>${b.open.toFixed(2)}</span> 高 <span>${b.high.toFixed(2)}</span> 低 <span>${b.low.toFixed(2)}</span> 收 <span class="${cls}">${b.close.toFixed(2)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span>${b.volume?` 量 <span>${b.volume.toLocaleString('zh-TW')}</span>`:''}</div>
-    ${news.map(e=>`<div class="mh-news ${e.impact_bps>0?'up':e.impact_bps<0?'down':'flat'}">${e.impact_bps>0?'▲':e.impact_bps<0?'▼':'•'} ${esc(e.title)}</div>`).join('')}`;
+    ${mine.length?`<div class="mh-mine">你的成交：${mine.slice(0,3).map(t=>`${({buy:'買',sell:'賣',short:'空',cover:'回'})[t.side]||''} ${Number(t.quantity)} 股 @ ${money(t.price_cents)}`).join('、')}${mine.length>3?` 等 ${mine.length} 筆`:''}</div>`:''}
+    ${news.map(e=>`<div class="mh-news">消息：${esc(e.title)}</div>`).join('')}`;
   }
  }
  window.MarketHistoryChart=MarketHistoryChart;
