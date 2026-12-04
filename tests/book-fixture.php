@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Test helper: replaces the house market maker's quotes on one symbol with an exact bid/ask, so tests can
 // trade against known prices without waiting for (random) worker ticks. Requires MarketBots::ensure().
+// Prices must be on the TWSE tick grid (MarketRules::tick); the fill guard refuses anything else.
 function bookAt(PDO $db,string $symbol,?int $bid,?int $ask,DateTimeImmutable $now,int $qty=1000): void {
     $market=require dirname(__DIR__).'/config/market.php';
     $db->beginTransaction();

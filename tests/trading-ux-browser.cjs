@@ -1,5 +1,6 @@
 const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const assert=require('node:assert/strict');
+const tickOf=p=>p<1000?1:p<5000?5:p<10000?10:p<50000?50:p<100000?100:500;
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],gets=[],posts=[];
  page.on('pageerror',error=>errors.push(error.message));
@@ -34,8 +35,11 @@ const assert=require('node:assert/strict');
  assert(await page.locator('#trade-dialog').evaluate(d=>d.open),'holdings sell opens the quick sheet in place');assert.equal(await page.locator('#quick-quantity').inputValue(),'3','sell uses unreserved shares');
  await page.locator('[data-quick-fraction="0.5"]').click();assert.equal(await page.locator('#quick-quantity').inputValue(),'1','half rounds down');assert((await page.locator('.quick-estimate').innerText()).includes('預估入帳'));
  await page.locator('[name=quick-type][value=limit]').check();await page.locator('#quick-limit').fill('1.234');let quickPosts=posts.length;await page.locator('#trade-submit').click();assert.equal(posts.length,quickPosts,'invalid limit is not sent');assert((await page.locator('#trade-error').innerText()).includes('限價'));
- await page.locator('#quick-limit').fill(String((first.limit_down_cents+1)/100));await page.locator('#trade-submit').click();await page.waitForFunction(()=>!document.querySelector('#trade-dialog').open);
- assert.deepEqual((({action,symbol,side,quantity,order_type,limit_price_cents})=>({action,symbol,side,quantity,order_type,limit_price_cents}))(posts.at(-1)),{action:'order',symbol:first.symbol,side:'sell',quantity:1,order_type:'limit',limit_price_cents:first.limit_down_cents+1});assert.match(posts.at(-1).idempotency_key,/^[0-9a-f-]{36}$/);
+ // A price between two ticks is refused before sending, with the valid neighbours; one tick above limit-down is sent.
+ const tick=tickOf(first.limit_down_cents),limitPrice=first.limit_down_cents+tick;
+ if(tick>1){await page.locator('#quick-limit').fill(((first.limit_down_cents+1)/100).toFixed(2));quickPosts=posts.length;await page.locator('#trade-submit').click();assert.equal(posts.length,quickPosts,'off-tick limit is not sent');assert((await page.locator('#trade-error').innerText()).includes('升降單位'),'tick size explained');}
+ await page.locator('#quick-limit').fill((limitPrice/100).toFixed(2));await page.locator('#trade-submit').click();await page.waitForFunction(()=>!document.querySelector('#trade-dialog').open);
+ assert.deepEqual((({action,symbol,side,quantity,order_type,limit_price_cents})=>({action,symbol,side,quantity,order_type,limit_price_cents}))(posts.at(-1)),{action:'order',symbol:first.symbol,side:'sell',quantity:1,order_type:'limit',limit_price_cents:limitPrice});assert.match(posts.at(-1).idempotency_key,/^[0-9a-f-]{36}$/);
  await page.locator('[data-tab=holdings]').click();await page.locator('#holdings-content [data-position-side=cover]').click();
  assert.equal(await page.locator('#quick-quantity').inputValue(),'2','cover uses unreserved shorts');assert.equal(await page.locator('#trade-submit').innerText(),'確認買回');await page.locator('#trade-back').click();await page.waitForFunction(()=>document.querySelector('#trade-back').textContent==='返回修改');
  assert.equal(await page.locator('#chart .mh-orders [data-cancel-order="91"]').count(),1,'pending limit order chip under the chart');await page.locator('[data-tab=instructions]').click();assert.equal(await page.locator('#instructions-content [data-cancel-order]').count(),1);

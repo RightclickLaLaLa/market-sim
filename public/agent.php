@@ -82,7 +82,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 }</code></pre>
 <div class="agent-table"><table><thead><tr><th scope="col">欄位</th><th scope="col">說明</th></tr></thead><tbody>
  <tr><td><code>side</code></td><td><code>buy</code> 買進、<code>sell</code> 賣出持股、<code>short</code> 放空、<code>cover</code> 買回空單</td></tr>
- <tr><td><code>order_type</code></td><td><code>market</code> 市價（預設），或 <code>limit</code> 限價，須加 <code>limit_price_cents</code>，且在當日漲跌停 ±10% 內</td></tr>
+ <tr><td><code>order_type</code></td><td><code>market</code> 市價（預設），或 <code>limit</code> 限價，須加 <code>limit_price_cents</code>，且在當日漲跌停 ±10% 內，並符合台股升降單位（10 元以下 0.01、50 元以下 0.05、100 元以下 0.1、500 元以下 0.5、1000 元以下 1、以上 5 元），否則回 <code>invalid_tick_size</code></td></tr>
  <tr><td><code>time_in_force</code></td><td>比照台股：<code>ROD</code> 當日有效（限價預設），<code>IOC</code> 立即成交、剩餘取消（市價預設），<code>FOK</code> 全部成交否則整筆拒絕。市價 ROD 的剩餘股數會掛在委託簿，並以漲停價圈存</td></tr>
  <tr><td><code>idempotency_key</code></td><td>每一筆新委託產生一個（8–64 個英數、<code>_</code>、<code>-</code>，例如 UUID）。重試時沿用同一個，伺服器就不會重複下單</td></tr>
 </tbody></table></div>

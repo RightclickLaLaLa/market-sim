@@ -26,13 +26,13 @@ def run(code, payload=None):
 
 
 def fresh_user():
-    """New player; the house maker quotes exactly bid=ask=reference on one symbol, deep enough for every test."""
+    """New player; the house maker quotes bid=ask=reference (moved down onto the tick grid) on one symbol, deep enough for every test."""
     return run("""$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR,
     ends_at=NULL,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 5 SECOND WHERE id=1");
     MarketSim\\MarketBots::ensure($db);
     $name='orders_race_'.bin2hex(random_bytes(6));$u=$g->register($name,$name,'race-password-123');
-    $c=$g->snapshot($u['id'],utcNow())['companies'][0];$p=$c['reference_cents'];bookAt($db,$c['symbol'],$p,$p,utcNow(),100000);
-    echo json_encode(['uid'=>$u['id'],'ref'=>$p,'quote'=>$c['price_cents'],'low'=>$c['limit_down_cents'],'symbol'=>$c['symbol']]);""")
+    $c=$g->snapshot($u['id'],utcNow())['companies'][0];$p=MarketSim\\MarketRules::floorTick($c['reference_cents']);bookAt($db,$c['symbol'],$p,$p,utcNow(),100000);
+    echo json_encode(['uid'=>$u['id'],'ref'=>$p,'quote'=>$c['price_cents'],'low'=>$c['limit_down_cents'],'symbol'=>$c['symbol'],'tick'=>MarketSim\\MarketRules::tick($p)]);""")
 
 
 def request(user, order):
@@ -95,9 +95,11 @@ assert state(user)['portfolio']['short_positions'][0]['quantity'] == 1
 
 # A crossing requote and the owner's cancel compete for the same market lock on separate connections.
 user = fresh_user()
-limit = user['ref'] - 10
+# Prices sit on the TWSE tick grid; the reference is on it, so whole ticks below it are too.
+tick = user['tick']
+limit = user['ref'] - tick
 run("""$d=json_decode(stream_get_contents(STDIN),true);bookAt($db,$d['symbol'],$d['bid'],null,utcNow());echo 1;""",
-    {'symbol': user['symbol'], 'bid': limit - 10})
+    {'symbol': user['symbol'], 'bid': limit - 2 * tick})
 pending = request(user, {'order': dict(symbol=user['symbol'], side='buy', quantity=1, order_type='limit',
                                        limit_price_cents=limit, idempotency_key='match-cancel-race')})
 assert pending['ok'] and pending['result']['status'] == 'pending', pending
@@ -106,7 +108,7 @@ instruction = pending['result']['instruction_id']
 
 def cross():
     return run("""$d=json_decode(stream_get_contents(STDIN),true);bookAt($db,$d['symbol'],$d['bid'],$d['ask'],utcNow());echo json_encode(['ok'=>true]);""",
-               {'symbol': user['symbol'], 'bid': limit - 10, 'ask': limit - 5})
+               {'symbol': user['symbol'], 'bid': limit - 2 * tick, 'ask': limit - tick})
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:

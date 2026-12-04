@@ -31,12 +31,17 @@ final class OrderBookMigration {
         // Multi-hour trend (2026-12-04); sub-bps precision because it decays by a fraction of a bps per tick.
         if(!self::column($db,'prices','trend_bps'))$db->exec("ALTER TABLE prices ADD COLUMN trend_bps DECIMAL(10,4) NULL COMMENT 'multi-hour sentiment wave in bps (price model v4.1)'");
         if(!self::column($db,'companies','long_run_cents')){$db->exec("ALTER TABLE companies ADD COLUMN long_run_cents INT NULL COMMENT 'value the fundamental slowly returns to'");}
+        // News moves the long-run value by fractions of a cent (2026-12-04), so it keeps sub-cent precision like the anchor.
+        if(str_starts_with(strtolower($db->query("SHOW COLUMNS FROM companies LIKE 'long_run_cents'")->fetch(PDO::FETCH_ASSOC)['Type']),'int'))$db->exec("ALTER TABLE companies MODIFY long_run_cents DECIMAL(16,4) NULL COMMENT 'value the fundamental slowly returns to; moves with permanent news and a yearly drift'");
         $db->exec('UPDATE companies c SET long_run_cents=COALESCE((SELECT p.price_cents FROM prices p WHERE p.symbol=c.symbol ORDER BY p.batch_id DESC LIMIT 1),c.initial_price_cents) WHERE long_run_cents IS NULL');
         CompanyProfiles::ensureColumns($db);
         // Time in force (2026-12-04). NULL on older rows means the behaviour they were placed with: limit=ROD, market=IOC.
         if(!self::column($db,'trade_instructions','time_in_force'))$db->exec("ALTER TABLE trade_instructions ADD COLUMN time_in_force ENUM('ROD','IOC','FOK') NULL COMMENT 'NULL: limit=ROD, market=IOC', ADD COLUMN protect_price_cents INT NULL COMMENT 'market ROD: price its cash reservation is based on (limit-up of the day)'");
         // Chart volume per bucket reads fills by symbol and time.
         if(!$db->query("SHOW INDEX FROM trade_fills WHERE Key_name='fills_symbol_time'")->fetch())$db->exec('ALTER TABLE trade_fills ADD INDEX fills_symbol_time(competition_id,symbol,created_at)');
+        // TWSE tick sizes (2026-12-04): resting limit orders priced between two ticks can no longer trade; release them.
+        $db->exec("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=UTC_TIMESTAMP(),reason='tick_size_rules'
+            WHERE status='pending' AND order_type='limit' AND limit_price_cents MOD (CASE WHEN limit_price_cents<1000 THEN 1 WHEN limit_price_cents<5000 THEN 5 WHEN limit_price_cents<10000 THEN 10 WHEN limit_price_cents<50000 THEN 50 WHEN limit_price_cents<100000 THEN 100 ELSE 500 END)<>0");
         self::statements($db,'orderbook-guards.sql');
     }
     private static function column(PDO $db,string $table,string $column): bool {

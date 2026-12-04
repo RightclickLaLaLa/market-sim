@@ -76,13 +76,25 @@ END;
 --;;
 DROP TRIGGER IF EXISTS trade_fills_guard_bi;
 --;;
--- Daily limit (+-10% of the Taipei-date reference, same rounding as MarketRules::band) and price-improving fills only.
+-- Daily limit (+-10% of the Taipei-date reference on the TWSE tick grid, same rounding as MarketRules::band), fills on
+-- a valid tick and price-improving fills only. The tick table is spelled out three times because a stored function
+-- would need extra privileges on a server with binary logging.
 CREATE TRIGGER trade_fills_guard_bi BEFORE INSERT ON trade_fills FOR EACH ROW
 BEGIN
- DECLARE v_ref INT;
+ DECLARE v_ref INT; DECLARE v_lo INT; DECLARE v_hi INT; DECLARE v_t INT;
  SELECT ref_cents INTO v_ref FROM daily_reference WHERE competition_id=NEW.competition_id AND symbol=NEW.symbol AND trade_date=NEW.trade_date;
- IF NEW.price_cents<GREATEST(100,(v_ref*9000+9999) DIV 10000) OR NEW.price_cents>(v_ref*11000) DIV 10000 THEN
+ SET v_lo=GREATEST(100,(v_ref*9000+9999) DIV 10000);
+ SET v_t=CASE WHEN v_lo<1000 THEN 1 WHEN v_lo<5000 THEN 5 WHEN v_lo<10000 THEN 10 WHEN v_lo<50000 THEN 50 WHEN v_lo<100000 THEN 100 ELSE 500 END;
+ SET v_lo=((v_lo+v_t-1) DIV v_t)*v_t;
+ SET v_hi=(v_ref*11000) DIV 10000;
+ SET v_t=CASE WHEN v_hi<1000 THEN 1 WHEN v_hi<5000 THEN 5 WHEN v_hi<10000 THEN 10 WHEN v_hi<50000 THEN 50 WHEN v_hi<100000 THEN 100 ELSE 500 END;
+ SET v_hi=(v_hi DIV v_t)*v_t;
+ IF NEW.price_cents<v_lo OR NEW.price_cents>v_hi THEN
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='price_limit: fill outside the daily limit band';
+ END IF;
+ SET v_t=CASE WHEN NEW.price_cents<1000 THEN 1 WHEN NEW.price_cents<5000 THEN 5 WHEN NEW.price_cents<10000 THEN 10 WHEN NEW.price_cents<50000 THEN 50 WHEN NEW.price_cents<100000 THEN 100 ELSE 500 END;
+ IF NEW.price_cents MOD v_t<>0 THEN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='tick_size: fill price is not on the tick grid';
  END IF;
  IF NEW.price_cents>(SELECT COALESCE(limit_price_cents,NEW.price_cents) FROM trade_instructions WHERE id=NEW.buy_instruction_id)
     OR NEW.price_cents<(SELECT COALESCE(limit_price_cents,NEW.price_cents) FROM trade_instructions WHERE id=NEW.sell_instruction_id) THEN

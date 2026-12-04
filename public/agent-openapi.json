@@ -1123,7 +1123,7 @@
           "limit_price_cents": {
             "type": "integer",
             "minimum": 100,
-            "description": "Required for limit instructions; integer cents. Buy/cover fills at quote <= limit, sell/short at quote >= limit."
+            "description": "Required for limit instructions; integer cents on the TWSE tick grid (1 below 1000, 5 below 5000, 10 below 10000, 50 below 50000, 100 below 100000, else 500 cents); other prices are rejected with invalid_tick_size. Buy/cover fills at quote <= limit, sell/short at quote >= limit."
           }
         },
         "allOf": [
@@ -2152,7 +2152,7 @@
           "limit_price_cents": {
             "type": "integer",
             "minimum": 100,
-            "description": "Required for limit instructions; integer cents. Buy/cover fills at quote <= limit, sell/short at quote >= limit."
+            "description": "Required for limit instructions; integer cents on the TWSE tick grid (1 below 1000, 5 below 5000, 10 below 10000, 50 below 50000, 100 below 100000, else 500 cents); other prices are rejected with invalid_tick_size. Buy/cover fills at quote <= limit, sell/short at quote >= limit."
           }
         },
         "allOf": [

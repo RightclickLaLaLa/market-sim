@@ -35,10 +35,30 @@ final class MarketRules {
     public static function fee(int $amountCents): int {
         return $amountCents<=0?0:intdiv($amountCents*self::FEE_PPM+999999,1000000);
     }
-    /** [lowest, highest] tradable price for a reference price; mirrors the trade_fills trigger. */
+    /**
+     * [lowest, highest] tradable price for a reference price; mirrors the trade_fills trigger. Like TWSE the limits sit
+     * on the tick grid: limit-up rounds down and limit-down rounds up to a valid price, so both stay within 10%.
+     */
     public static function band(int $refCents): array {
-        return [max(100,intdiv($refCents*(10000-self::DAILY_LIMIT_BPS)+9999,10000)),intdiv($refCents*(10000+self::DAILY_LIMIT_BPS),10000)];
+        return [self::ceilTick(max(100,intdiv($refCents*(10000-self::DAILY_LIMIT_BPS)+9999,10000))),self::floorTick(intdiv($refCents*(10000+self::DAILY_LIMIT_BPS),10000))];
     }
+    /**
+     * TWSE tick size (升降單位) in cents for a price: 0.01 below NT$10, 0.05 below 50, 0.1 below 100, 0.5 below 500,
+     * 1 below 1000, 5 from 1000. Every range boundary is a multiple of the next tick, so rounding never leaves the grid.
+     */
+    public static function tick(int $priceCents): int {
+        return match(true){$priceCents<1000=>1,$priceCents<5000=>5,$priceCents<10000=>10,$priceCents<50000=>50,$priceCents<100000=>100,default=>500};
+    }
+    public static function onTick(int $priceCents): bool {return $priceCents%self::tick($priceCents)===0;}
+    /** Highest valid price at or below $priceCents. */
+    public static function floorTick(int $priceCents): int {return $priceCents-$priceCents%self::tick($priceCents);}
+    /** Lowest valid price at or above $priceCents. */
+    public static function ceilTick(int $priceCents): int {$t=self::tick($priceCents);$r=$priceCents%$t;return $r===0?$priceCents:$priceCents+$t-$r;}
+    /** Nearest valid price (ties round up). */
+    public static function roundTick(int $priceCents): int {$lo=self::floorTick($priceCents);$hi=self::ceilTick($priceCents);return $priceCents-$lo<$hi-$priceCents?$lo:$hi;}
+    /** Next valid price above / below a valid price. */
+    public static function tickUp(int $priceCents): int {return self::ceilTick($priceCents+1);}
+    public static function tickDown(int $priceCents): int {return self::floorTick($priceCents-1);}
     /** Trading day used for the reference price: the calendar date in Taipei (UTC+8). */
     public static function tradeDate(DateTimeImmutable $now): string {
         return $now->setTimezone(new DateTimeZone('Asia/Taipei'))->format('Y-m-d');

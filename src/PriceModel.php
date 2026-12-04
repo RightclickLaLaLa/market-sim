@@ -8,7 +8,10 @@ use Random\Randomizer;
  *   fair = anchor x (1 + (trend + transient) / 10000)
  *
  * - anchor: the company's fundamental value. Only news moves it (a permanent share of each event's impact),
- *   plus a very slow pull toward the company's long-run value so prices cannot random-walk to nothing.
+ *   plus a slow pull toward the company's long-run value.
+ * - long run: moves with the same permanent share of news (so good or bad news is never undone by the pull) and
+ *   grows LONG_RUN_DRIFT_BPS_PER_YEAR, applied once per trading day (see dailyDrift). Before 2026-12-04 it was a
+ *   fixed number, which slowly erased every piece of news.
  * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 3 minutes), takes the rest of
  *   each news impact (an overreaction that fades) and a small Gaussian shock every tick, part of it shared by the
  *   whole market. This gives visible intraday movement without the drift of the old random walk.
@@ -18,20 +21,24 @@ use Random\Randomizer;
  */
 final class PriceModel {
     /** Share of an event's per-tick impact that reaches the price at all (event_bps itself is unchanged). */
-    public const NEWS_SCALE_PCT=60;
+    public const NEWS_SCALE_PCT=30;
     /** Share of a news impact that changes the fundamental value; the rest is transient overreaction. */
-    public const NEWS_PERMANENT_PCT=25;
+    public const NEWS_PERMANENT_PCT=20;
     /** Transient sentiment half-life and its long-run standard deviation. */
     public const TRANSIENT_HALF_LIFE_TICKS=36;
-    public const TRANSIENT_SD_BPS=100;
+    public const TRANSIENT_SD_BPS=20;
     /** Share of the transient shock variance that is common to all stocks (market factor). */
     public const MARKET_VARIANCE_PCT=30;
     /** Multi-hour trend: half-life, long-run standard deviation and market-factor share of its variance. */
     public const TREND_HALF_LIFE_TICKS=720;
-    public const TREND_SD_BPS=200;
+    public const TREND_SD_BPS=50;
     public const TREND_MARKET_VARIANCE_PCT=40;
     /** Half-life of the pull from the fundamental value back to the long-run value. */
     public const LONG_RUN_HALF_LIFE_DAYS=5;
+    /** Expected yearly growth of every company's long-run value (equity-like drift). */
+    public const LONG_RUN_DRIFT_BPS_PER_YEAR=800;
+    /** Factor applied to the long-run value once per Taipei trading day. */
+    public static function dailyDrift(): float {return (1+self::LONG_RUN_DRIFT_BPS_PER_YEAR/10000)**(1/365);}
 
     public static function persistence(): float {return 2**(-1/self::TRANSIENT_HALF_LIFE_TICKS);}
     /** Per-tick shock size that gives TRANSIENT_SD_BPS in the stationary state. */
@@ -59,11 +66,12 @@ final class PriceModel {
      * @param float $shockBps transient shock this tick
      * @param array{low:int,high:int} $band today's limit band
      * @param float $trendShockBps trend shock this tick
-     * @return array{anchor:float,transient:float,fair:int,trend:float}
+     * @return array{anchor:float,transient:float,fair:int,trend:float,long_run:float} long_run: after this tick's news
      */
-    public static function step(array $state,int $impactBps,float $shockBps,int $longRun,array $band,float $trendShockBps=0.0): array {
+    public static function step(array $state,int $impactBps,float $shockBps,float $longRun,array $band,float $trendShockBps=0.0): array {
         $anchor=max(100.0,(float)$state['anchor']);$news=$impactBps*self::NEWS_SCALE_PCT/100;
-        $pull=log(max(100,$longRun)/$anchor)*(1-2**(-1/(self::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS)))*10000;
+        $longRun=max(100.0,$longRun*(1+$news*self::NEWS_PERMANENT_PCT/100/10000));
+        $pull=log($longRun/$anchor)*(1-2**(-1/(self::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS)))*10000;
         // The anchor keeps sub-cent precision: the long-run pull is far below a cent per tick.
         $anchor=max(100.0,$anchor*(1+($news*self::NEWS_PERMANENT_PCT/100+$pull)/10000));
         $transient=self::persistence()*(float)$state['transient']+$news*(100-self::NEWS_PERMANENT_PCT)/100+$shockBps;
@@ -74,6 +82,6 @@ final class PriceModel {
         $fair=max($band['low'],min($band['high'],$fair));
         // Keep the stored transient consistent with what was published when a cap bound the move.
         if($fair!==$target)$transient=($fair/$anchor-1)*10000-$trend;
-        return ['anchor'=>$anchor,'transient'=>$transient,'fair'=>$fair,'trend'=>$trend];
+        return ['anchor'=>$anchor,'transient'=>$transient,'fair'=>$fair,'trend'=>$trend,'long_run'=>$longRun];
     }
 }

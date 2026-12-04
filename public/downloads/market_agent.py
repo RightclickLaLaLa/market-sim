@@ -26,6 +26,13 @@ DEFAULT_BASE_URL = 'https://rightclickhohoho.dpdns.org'
 MAX_BODY = 2 * 1024 * 1024
 
 
+def tick_size_cents(price_cents):
+    """TWSE tick size (升降單位) in cents for a price in cents."""
+    for below, tick in ((1000, 1), (5000, 5), (10000, 10), (50000, 50), (100000, 100)):
+        if price_cents < below:
+            return tick
+    return 500
+
 class AgentError(Exception):
     """Safe error information; raw HTTP bodies and credentials are never included."""
     def __init__(self, code, recovery, status=None, retry_after=None):
@@ -339,6 +346,9 @@ class MarketClient:
             _positive(price, 'limit_price_cents')
             if price < 100:
                 raise AgentError('invalid_limit_price', 'Limit price must be at least 100 integer cents.')
+            tick = tick_size_cents(price)
+            if price % tick:
+                raise AgentError('invalid_tick_size', f'Limit price must be a multiple of {tick} cents at this price (TWSE tick size).')
         elif price is not None:
             raise AgentError('invalid_limit_price', 'Omit limit_price_cents for a market order.')
         if payload.get('time_in_force', 'ROD' if kind == 'limit' else 'IOC') not in ('ROD', 'IOC', 'FOK'):

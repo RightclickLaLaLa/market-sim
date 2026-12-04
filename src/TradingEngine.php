@@ -49,6 +49,7 @@ final class TradingEngine {
         if(!is_int($qty)||$qty<1||$qty>1000000)throw new GameError('股數必須是 1–1,000,000 的整數。','invalid_quantity');
         if(!in_array($type,['market','limit'],true))throw new GameError('委託種類不正確。','invalid_order_type');
         if($type==='limit'&&(!is_int($limit)||$limit<100||$limit>2147483647))throw new GameError('限價必須是至少 100 分的整數。','invalid_limit_price');
+        if($type==='limit'&&!MarketRules::onTick($limit))throw new GameError(sprintf('限價 %s 元不符合升降單位：這個價位每檔 %s 元，可改為 %s 或 %s 元。',number_format($limit/100,2),number_format(MarketRules::tick($limit)/100,2),number_format(MarketRules::floorTick($limit)/100,2),number_format(MarketRules::ceilTick($limit)/100,2)),'invalid_tick_size');
         if($type==='market')$limit=null;
         if($tifIn!==null&&!in_array($tifIn,['ROD','IOC','FOK'],true))throw new GameError('有效期別須為 ROD、IOC 或 FOK。','invalid_time_in_force');
         $tif=$tifIn??self::defaultTif($type);
@@ -145,7 +146,8 @@ final class TradingEngine {
         $best=$this->one('SELECT '.($bid?'MIN':'MAX').'(limit_price_cents) p FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'limit\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND limit_price_cents BETWEEN ? AND ?',[$symbol,$lo,$hi])['p'];
         $p=$best!==null?(int)$best:($limit??$this->lastPrice($symbol));
         if($limit!==null)$p=$bid?min($p,$limit):max($p,$limit);
-        return max($lo,min($hi,$p));
+        // The last price may predate the tick rules; round toward the incoming order's side so its limit still holds.
+        return max($lo,min($hi,$bid?MarketRules::floorTick($p):MarketRules::ceilTick($p)));
     }
     /** ROD orders are valid for one Taipei trading day: at the first tick of a new day earlier pending orders lapse. */
     public function expireDay(DateTimeImmutable $now): int {

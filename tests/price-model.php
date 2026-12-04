@@ -71,4 +71,20 @@ pm($repeats<$n*0.02,'headline repeats within 12 events are rare');
 $gaps=[];$g=new Randomizer(new Mt19937(5));for($i=0;$i<5000;$i++)$gaps[]=MarketRules::nextEventGap($g);
 pm(min($gaps)>=MarketRules::EVENT_MIN_SECONDS&&max($gaps)<=MarketRules::EVENT_MAX_SECONDS,'event gaps clamped');
 pm(abs(array_sum($gaps)/count($gaps)-MarketRules::EVENT_SECONDS)<MarketRules::EVENT_SECONDS*0.15,'event gaps average near the mean');
+// 6. Long-run value (2026-12-04): news moves it by the permanent share, so the pull never undoes news; drift is daily.
+$s=['anchor'=>10000,'transient'=>0.0,'trend'=>0.0,'fair'=>10000];$lr=10000.0;
+for($i=0;$i<5;$i++){$s=PriceModel::step($s,100,0.0,$lr,$wide);$lr=$s['long_run'];}
+pm(abs($lr-$s['anchor'])<0.5&&$lr>10000+$permanent/2,'good news raises the long-run value with the anchor');
+for($i=0;$i<PriceModel::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS;$i++){$s=PriceModel::step($s,0,0.0,$lr,$wide);$lr=$s['long_run'];}
+pm($s['anchor']>10000+$permanent/2,'the pull keeps the news days later');
+pm(PriceModel::step($s,0,0.0,$lr,$wide)['long_run']===$lr,'no news leaves the long-run value unchanged');
+pm(abs(PriceModel::dailyDrift()**365-(1+PriceModel::LONG_RUN_DRIFT_BPS_PER_YEAR/10000))<1e-9,'daily drift compounds to the yearly rate');
+
+// 7. TWSE tick sizes (升降單位) and a limit band on the tick grid.
+foreach([[999,1],[1000,5],[4995,5],[5000,10],[9990,10],[10000,50],[49950,50],[50000,100],[99900,100],[100000,500]] as [$p,$t])pm(MarketRules::tick($p)===$t,"tick at $p is $t");
+pm(MarketRules::floorTick(12524)===12500&&MarketRules::ceilTick(12501)===12550&&MarketRules::roundTick(12524)===12500&&MarketRules::roundTick(12525)===12550,'floor, ceil and round to the grid');
+pm(MarketRules::ceilTick(4998)===5000&&MarketRules::tickUp(4995)===5000&&MarketRules::tickDown(5000)===4995&&MarketRules::tickDown(10000)===9990,'rounding across a tick boundary stays on the grid');
+for($ref=100;$ref<=200000;$ref+=137){[$lo,$hi]=MarketRules::band($ref);
+    if(!MarketRules::onTick($lo)||!MarketRules::onTick($hi)||$hi>$ref*1.1||($lo>100&&$lo<$ref*0.9)||MarketRules::tickUp($hi)<=$ref*1.1||($lo>100&&MarketRules::tickDown($lo)>=$ref*0.9)){pm(false,"band of $ref on the grid and as wide as allowed");}}
+pm(true,'limit band on the tick grid for references 1.00 to 2000.00');
 echo "PASS: $checks price model and event rule assertions\n";

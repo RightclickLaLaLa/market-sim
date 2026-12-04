@@ -2,7 +2,8 @@
 declare(strict_types=1);
 // Offline comparison of the fair-value process: the model deployed on 2026-12-02 (v3 events every 30 s, uniform
 // noise, 1%/tick pull to the day's reference) versus price model v4 (random news cadence, fundamental anchor plus
-// fading sentiment). No database. Usage: php bin/price-model-sim.php [days=10] [seed=7]
+// fading sentiment; since 2026-12-04 news also moves the long-run value, which drifts up once a day).
+// No database. Usage: php bin/price-model-sim.php [days=10] [seed=7] [models=deployed,v4]
 require dirname(__DIR__).'/src/bootstrap.php';
 use MarketSim\MarketRules;
 use MarketSim\PriceModel;
@@ -33,8 +34,9 @@ function effects(string $scope,int $bps,Randomizer $r,array $market): array {
 function run(string $model,int $days,int $seed,array $symbols,array $start,array $market,int $ticksPerDay): array {
     $r=new Randomizer(new Mt19937($seed));$provider=new TemplateEventProvider($market,new Randomizer(new Mt19937($seed+1)));
     $fair=$start;$state=[];foreach($symbols as $s)$state[$s]=['anchor'=>$start[$s],'transient'=>0.0,'fair'=>$start[$s]];
-    $active=[];$hr=[];$nextEvent=0;$stats=[];$events=0;$titles=[];$recent=[];
+    $longRun=array_map('floatval',$start);$active=[];$hr=[];$nextEvent=0;$stats=[];$events=0;$titles=[];$recent=[];
     for($d=0;$d<$days;$d++){
+        if($d>0)foreach($longRun as $s=>$v)$longRun[$s]=$v*PriceModel::dailyDrift();
         $ref=$fair;$hi=$fair;$lo=$fair;$touch=array_fill_keys($symbols,false);
         for($t=0;$t<$ticksPerDay;$t++){
             $tick=$d*$ticksPerDay+$t;
@@ -52,7 +54,7 @@ function run(string $model,int $days,int $seed,array $symbols,array $start,array
                 if($model==='deployed'){
                     $rev=intdiv(($ref[$s]-$fair[$s])*10000,$ref[$s]*100);
                     $fair[$s]=max($bl,min($bh,MarketRules::priceAfter($fair[$s],$imp+$m+$r->getInt(-60,60)+$rev)));
-                }else{$state[$s]=PriceModel::step($state[$s],$imp,$shocks[$s],$start[$s],['low'=>$bl,'high'=>$bh],$trendShocks[$s]);$fair[$s]=$state[$s]['fair'];}
+                }else{$state[$s]=PriceModel::step($state[$s],$imp,$shocks[$s],$longRun[$s],['low'=>$bl,'high'=>$bh],$trendShocks[$s]);$fair[$s]=$state[$s]['fair'];$longRun[$s]=$state[$s]['long_run'];}
                 $hk=$s.intdiv($tick,720);$hr[$hk]=[min($hr[$hk][0]??PHP_INT_MAX,$fair[$s]),max($hr[$hk][1]??0,$fair[$s])];$hi[$s]=max($hi[$s],$fair[$s]);$lo[$s]=min($lo[$s],$fair[$s]);if($fair[$s]<=$bl||$fair[$s]>=$bh)$touch[$s]=true;
             }
         }
@@ -65,4 +67,4 @@ function run(string $model,int $days,int $seed,array $symbols,array $start,array
         'days_touching_limit_pct'=>round(100*count(array_filter($stats,fn($x)=>$x['touch']))/count($stats)),
         "price_vs_start_after_{$days}d"=>'min '.round($final[0],2).'x / median '.round($final[4],2).'x / max '.round($final[9],2).'x'];
 }
-foreach(['deployed','v4'] as $model)echo json_encode(run($model,$days,$seed,$symbols,$start,$market,$ticksPerDay),JSON_UNESCAPED_UNICODE),"\n";
+foreach(explode(',',$argv[3]??'deployed,v4') as $model)echo json_encode(run($model,$days,$seed,$symbols,$start,$market,$ticksPerDay),JSON_UNESCAPED_UNICODE),"\n";

@@ -46,7 +46,7 @@ final class GameService {
                 $at=$slot->modify('-'.($i*30).' seconds');
                 $this->execute('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$this->sql($at)]); $latestBatch=(int)$this->db->lastInsertId();
                 foreach($prices as $symbol=>$price) {
-                    $noise=$rng->getInt(-22,22); $next=max(100,intdiv($price*(10000+$noise)+5000,10000));
+                    $noise=$rng->getInt(-22,22); $next=MarketRules::roundTick(max(100,intdiv($price*(10000+$noise)+5000,10000)));
                     $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps) VALUES(?,?,?,?,?)',[$latestBatch,$symbol,$next,(int)round(($next-$price)*10000/$price),$noise]);
                     $prices[$symbol]=$next;
                 }
@@ -83,7 +83,7 @@ final class GameService {
             }
             if($now < $this->date($comp['next_tick_at'])) return;
             $slot=$this->slot($now);
-            $latest=$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1');
+            $latest=$this->one('SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1');
             if($this->one('SELECT id FROM market_batches WHERE competition_id=1 AND slot_at=?',[$this->sql($slot)])) return;
             $previous=$this->all('SELECT * FROM prices WHERE batch_id=?',[$latest['id']]);
             $this->execute('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$this->sql($slot)]); $batch=(int)$this->db->lastInsertId();
@@ -93,7 +93,10 @@ final class GameService {
             //    book around the fair value. 4. The published quote is the last traded price.
             $fair=[];$parts=[];$state=[];
             $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));$trendShocks=PriceModel::trendShocks($this->random,array_column($previous,'symbol'));
-            $longRun=array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol');
+            $longRun=array_map('floatval',array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol'));$storedLongRun=$longRun;
+            // The long-run value grows once per Taipei trading day (several days at once after downtime).
+            $days=(int)(new DateTimeImmutable(MarketRules::tradeDate(new DateTimeImmutable($latest['slot_at'],new \DateTimeZone('UTC')))))->diff(new DateTimeImmutable(MarketRules::tradeDate($slot)))->format('%r%a');
+            if($days>0)foreach($longRun as $s=>$v)$longRun[$s]=$v*PriceModel::dailyDrift()**$days;
             // Per-company character: volatility_pct scales the stock's own sentiment and trend noise.
             $profiles=CompanyProfiles::all($this->db);
             foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k;$trendShocks[$s]*=$k;}
@@ -106,7 +109,8 @@ final class GameService {
                 $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact));
                 $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
                 $prev=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];
-                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],(int)($longRun[$symbol]??$old),$band,$trendShocks[$symbol]);
+                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],$longRun[$symbol]??(float)$old,$band,$trendShocks[$symbol]);
+                if(abs($state[$symbol]['long_run']-($storedLongRun[$symbol]??0))>=0.00005)$this->execute('UPDATE companies SET long_run_cents=? WHERE symbol=?',[round($state[$symbol]['long_run'],4),$symbol]);
                 $fair[$symbol]=$state[$symbol]['fair'];$parts[$symbol]=[(int)round($shocks[$symbol]),$impact];
             }
             $engine->expireDay($slot);

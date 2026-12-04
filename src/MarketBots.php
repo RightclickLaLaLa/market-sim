@@ -23,8 +23,14 @@ final class MarketBots {
         'value'=>['name'=>'價值派','cash'=>100000000,'stock_value'=>10000000,'description'=>'價格偏離合理價 2% 以上就反向交易'],
         'panic'=>['name'=>'恐慌賣壓','cash'=>100000000,'stock_value'=>20000000,'description'=>'重大利空後連續拋售持股 20 秒'],
     ];
-    /** Ladder offsets from the centre in parts per million (0.15% ... 10%). */
-    public const LADDER_PPM=[1500,4000,8000,15000,25000,40000,60000,100000];
+    /**
+     * Ladder offsets from the centre in parts per million (0.05% ... 10%), rounded outward to the TWSE tick grid.
+     * The first level (2026-12-04) sits about one tick from the centre, so the spread is one or two ticks like a
+     * liquid TWSE stock instead of 0.3%; the size at each old offset is unchanged.
+     */
+    public const LADDER_PPM=[500,1500,4000,8000,15000,25000,40000,60000,100000];
+    /** Offset whose quote size is the bots' order unit (the old first level), so bot trading keeps its scale. */
+    private const UNIT_PPM=1500;
     /**
      * Market maker's resting notional per 1% of price on each side, for a stock of average market cap (2026-12-04:
      * 4x deeper, NT$200,000 per 1%). A large cap absorbs a whole NT$100,000 starting balance within about 0.4%,
@@ -110,7 +116,7 @@ final class MarketBots {
         $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
         foreach(self::LADDER_PPM as $ppm){
             $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
-            $bid=min($prevBid-1,intdiv($centre*(1000000-$ppm),1000000));$ask=max($prevAsk+1,intdiv($centre*(1000000+$ppm)+999999,1000000));
+            $bid=min(MarketRules::tickDown($prevBid),MarketRules::floorTick(intdiv($centre*(1000000-$ppm),1000000)));$ask=max(MarketRules::tickUp($prevAsk),MarketRules::ceilTick(intdiv($centre*(1000000+$ppm)+999999,1000000)));
             if($bid>=$band['low']){$prevBid=$bid;$cost=$bid*$qty;$cost+=MarketRules::fee($cost);$take=$cost<=$cash?$qty:intdiv($cash,max(1,$bid+1));if($take>0){$bids[]=[$bid,$take];$cash-=$bid*$take+MarketRules::fee($bid*$take);}}
             if($ask<=$band['high']){$prevAsk=$ask;$take=min($qty,$shares);if($take>0){$asks[]=[$ask,$take];$shares-=$take;}}
         }
@@ -128,8 +134,8 @@ final class MarketBots {
         $target=self::BOTS['market_maker']['stock_value'];$held=$this->stakeValue($mid,$symbol,$centre);
         return (int)round(max(-1.0,min(1.0,($held-$target)/$target))*self::INVENTORY_SKEW_BPS);
     }
-    /** Size of the first ladder level: the typical bot order size for a stock at this price. */
-    private function unit(int $centre): int {return max(1,intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS*$this->depth*self::LADDER_PPM[0],100*10000*$centre));}
+    /** Typical bot order size for a stock at this price (the size of the 0.15% ladder step). */
+    private function unit(int $centre): int {return max(1,intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS*$this->depth*self::UNIT_PPM,100*10000*$centre));}
     /** +1 when at least 4 of the last 5 steps rose and the 6 quotes gained 0.6%, -1 for the mirror image, else 0. */
     private function trend(string $symbol,int $last): int {
         $q=$this->db->prepare('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 5');$q->execute([$symbol]);
