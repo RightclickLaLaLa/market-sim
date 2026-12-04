@@ -25,8 +25,8 @@ final class MarketBots {
     ];
     /**
      * Ladder offsets from the centre in parts per million (0.05% ... 10%), rounded outward to the TWSE tick grid.
-     * The first level (2026-12-04) sits about one tick from the centre, so the spread is one or two ticks like a
-     * liquid TWSE stock instead of 0.3%; the size at each old offset is unchanged.
+     * The first level (2026-12-04) is the touch: bid and ask one tick apart around the centre, like a liquid TWSE
+     * stock, instead of a 0.3% spread; the size at each old offset is unchanged.
      */
     public const LADDER_PPM=[500,1500,4000,8000,15000,25000,40000,60000,100000];
     /** Offset whose quote size is the bots' order unit (the old first level), so bot trading keeps its scale. */
@@ -116,7 +116,10 @@ final class MarketBots {
         $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
         foreach(self::LADDER_PPM as $ppm){
             $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
-            $bid=min(MarketRules::tickDown($prevBid),MarketRules::floorTick(intdiv($centre*(1000000-$ppm),1000000)));$ask=max(MarketRules::tickUp($prevAsk),MarketRules::ceilTick(intdiv($centre*(1000000+$ppm)+999999,1000000)));
+            // The touch is exactly one tick wide around the centre (bid at or just below it), like a liquid TWSE stock;
+            // deeper levels sit at the ppm offsets, always at least one tick beyond the previous level.
+            if($ppm===self::LADDER_PPM[0]){$bid=MarketRules::floorTick($centre);$ask=MarketRules::tickUp($bid);}
+            else{$bid=min(MarketRules::tickDown($prevBid),MarketRules::floorTick(intdiv($centre*(1000000-$ppm),1000000)));$ask=max(MarketRules::tickUp($prevAsk),MarketRules::ceilTick(intdiv($centre*(1000000+$ppm)+999999,1000000)));}
             if($bid>=$band['low']){$prevBid=$bid;$cost=$bid*$qty;$cost+=MarketRules::fee($cost);$take=$cost<=$cash?$qty:intdiv($cash,max(1,$bid+1));if($take>0){$bids[]=[$bid,$take];$cash-=$bid*$take+MarketRules::fee($bid*$take);}}
             if($ask<=$band['high']){$prevAsk=$ask;$take=min($qty,$shares);if($take>0){$asks[]=[$ask,$take];$shares-=$take;}}
         }
