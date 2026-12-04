@@ -43,7 +43,7 @@ final class HistoryService {
         if(!$from||!$to||!$first||$from>$last||$to<$first)return $response;
         // Whole-minute intervals read the trigger-maintained 1-minute table; 5 s / 30 s scan raw quotes.
         [$bars,$gaps]=$isIndex?$this->indexBars($from,$to,$seconds):($this->useBars&&$seconds%60===0?$this->fromMinuteBars($symbol,$from,$to,$seconds):$this->fromRawQuotes($symbol,$from,$to,$seconds));
-        $volume=$isIndex?[]:$this->volume($symbol,$from,$to,$seconds);
+        $volume=$isIndex?[]:($this->useBars&&$seconds%60===0?$this->volumeFromMinutes($symbol,$from,$to,$seconds):$this->volume($symbol,$from,$to,$seconds));
         foreach($bars as $bar){
             $bucket=(int)$bar['bucket'];$firstAt=$this->date($bar['first_at']);$lastAt=$this->date($bar['last_at']);
             $incomplete=$from->getTimestamp()>$bucket||$to->getTimestamp()<$bucket+$seconds-5||$now->getTimestamp()<$bucket+$seconds||$firstAt->getTimestamp()>$bucket||$lastAt->getTimestamp()<$bucket+$seconds-5||(int)$bar['n']<intdiv($seconds,5);
@@ -60,6 +60,22 @@ final class HistoryService {
     private function volume(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
         $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',created_at)+28800)/$seconds)*$seconds-28800 AS bucket,SUM(quantity) AS q FROM trade_fills
             WHERE competition_id=1 AND symbol=? AND created_at>=? AND created_at<=? GROUP BY bucket",[$symbol,$this->sql($from),$this->sql($to)]);
+        return array_map('intval',array_column($rows,'q','bucket'));
+    }
+    /**
+     * Same totals as volume(): whole minutes inside [from,to] come from fill_volume_1m, the at most two partial edge
+     * minutes from the tape. Fill times have millisecond precision, so a minute counts as whole only when its last
+     * millisecond is inside the range.
+     */
+    private function volumeFromMinutes(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
+        $us=fn(DateTimeImmutable $d)=>$d->getTimestamp()*1000000+(int)$d->format('u');
+        $innerFrom=intdiv($us($from)+59999999,60000000)*60;$innerEnd=intdiv($us($to)+1000,60000000)*60;
+        if($innerFrom>=$innerEnd)return $this->volume($symbol,$from,$to,$seconds);
+        $at=fn(int $ts)=>gmdate('Y-m-d H:i:s',$ts);
+        $tape="SELECT created_at t,quantity q FROM trade_fills WHERE competition_id=1 AND symbol=? AND created_at>=? AND created_at";
+        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',t)+28800)/$seconds)*$seconds-28800 AS bucket,SUM(q) AS q FROM (
+            $tape<? UNION ALL SELECT bucket_at,volume FROM fill_volume_1m WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<? UNION ALL $tape<=?) v GROUP BY bucket",
+            [$symbol,$this->sql($from),$at($innerFrom),$symbol,$at($innerFrom),$at($innerEnd),$symbol,$at($innerEnd),$this->sql($to)]);
         return array_map('intval',array_column($rows,'q','bucket'));
     }
     /** News that moved this stock (or, for the index, market-wide news) inside the range, newest first, at most 200. */
@@ -116,26 +132,38 @@ final class HistoryService {
         $innerFrom=intdiv($fromSec+59,60)*60;$innerEnd=intdiv($toSec+1,60)*60;
         $at=fn(int $ts)=>gmdate('Y-m-d H:i:s',$ts);
         $edge="SELECT bucket_at,MAX(CASE WHEN rn_first=1 THEN price_cents END) open_cents,MAX(price_cents) high_cents,MIN(price_cents) low_cents,MAX(CASE WHEN rn_last=1 THEN price_cents END) close_cents,COUNT(*) n,MIN(slot_at) first_at,MAX(slot_at) last_at,COALESCE(MAX(TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5),0) gap_inside FROM (SELECT b.slot_at,p.price_cents,CAST(DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i:00') AS DATETIME) bucket_at,LAG(b.slot_at) OVER w prev_at,ROW_NUMBER() OVER w rn_first,ROW_NUMBER() OVER (PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at DESC) rn_last FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at>=? AND b.slot_at<=? WINDOW w AS (PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at)) e GROUP BY bucket_at";
-        if($innerFrom<$innerEnd){
-            $minutes="$edge UNION ALL SELECT bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside FROM price_bars_1m WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<? UNION ALL $edge";
+        // Units of one span each: raw edge minutes, stored minutes and, for hour-multiple intervals, stored whole hours
+        // (2026-12-05; Taipei is UTC+8, so UTC hours are Taipei hours). Every unit falls inside one output bucket.
+        $stored=fn(string $table,int $span)=>"SELECT bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,$span span FROM $table WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<?";
+        $edge="SELECT e.*,60 span FROM ($edge) e";
+        $hourFrom=intdiv($innerFrom+3599,3600)*3600;$hourEnd=intdiv($innerEnd,3600)*3600;
+        if($innerFrom<$innerEnd&&$seconds%3600===0&&$hourFrom<$hourEnd){
+            $minutes="$edge UNION ALL ".$stored('price_bars_1m',60)." UNION ALL ".$stored('price_bars_1h',3600)." UNION ALL ".$stored('price_bars_1m',60)." UNION ALL $edge";
+            $args=[$symbol,$at($fromSec),$at($innerFrom-1),$symbol,$at($innerFrom),$at($hourFrom),$symbol,$at($hourFrom),$at($hourEnd),$symbol,$at($hourEnd),$at($innerEnd),$symbol,$at($innerEnd),$at($toSec)];
+        }elseif($innerFrom<$innerEnd){
+            $minutes="$edge UNION ALL ".$stored('price_bars_1m',60)." UNION ALL $edge";
             $args=[$symbol,$at($fromSec),$at($innerFrom-1),$symbol,$at($innerFrom),$at($innerEnd),$symbol,$at($innerEnd),$at($toSec)];
         }else{$minutes=$edge;$args=[$symbol,$at($fromSec),$at($toSec)];}
         $bucket="FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',bucket_at)+28800)/$seconds)*$seconds-28800";
         $bars=$this->rows("WITH m AS ($minutes), ml AS (SELECT m.*,$bucket bucket,LAG(last_at) OVER(ORDER BY bucket_at) prev_last FROM m), mb AS (SELECT ml.*,FIRST_VALUE(open_cents) OVER(PARTITION BY bucket ORDER BY bucket_at) o,FIRST_VALUE(close_cents) OVER(PARTITION BY bucket ORDER BY bucket_at DESC) c FROM ml) SELECT bucket,MIN(first_at) first_at,MAX(last_at) last_at,MIN(low_cents) low_cents,MAX(high_cents) high_cents,SUM(n) n,MAX(gap_inside OR COALESCE(TIMESTAMPDIFF(SECOND,prev_last,first_at)>5,0)) gap_before,MIN(o) open_cents,MIN(c) close_cents FROM mb GROUP BY bucket ORDER BY bucket LIMIT 1201",$args);
         // Gaps between minutes come from LAG over minute rows; minutes flagged gap_inside are listed so their exact
         // timestamps can be read from raw quotes with one multi-range index scan (MySQL cannot range-scan a LATERAL probe).
-        $edges=$this->rows("WITH m AS ($minutes), ml AS (SELECT bucket_at,first_at,gap_inside,LAG(last_at) OVER(ORDER BY bucket_at) prev_last FROM m) SELECT prev_last prev_at,first_at slot_at,TIMESTAMPDIFF(SECOND,prev_last,first_at)>5 is_gap,UNIX_TIMESTAMP(bucket_at) minute_ts,gap_inside FROM ml WHERE gap_inside OR TIMESTAMPDIFF(SECOND,prev_last,first_at)>5",$args);
-        $gaps=[];$ranges=[];
+        $edges=$this->rows("WITH m AS ($minutes), ml AS (SELECT bucket_at,first_at,gap_inside,span,LAG(last_at) OVER(ORDER BY bucket_at) prev_last FROM m) SELECT prev_last prev_at,first_at slot_at,TIMESTAMPDIFF(SECOND,prev_last,first_at)>5 is_gap,UNIX_TIMESTAMP(bucket_at) minute_ts,gap_inside,span FROM ml WHERE gap_inside OR TIMESTAMPDIFF(SECOND,prev_last,first_at)>5",$args);
+        $gaps=[];$ranges=[60=>[],3600=>[]];
         foreach($edges as $e){
             if($e['is_gap'])$gaps[]=['prev_at'=>$e['prev_at'],'slot_at'=>$e['slot_at']];
             if(!$e['gap_inside'])continue;
-            $lo=max($fromSec,(int)$e['minute_ts']);$hi=min($toSec,(int)$e['minute_ts']+59);
-            if($ranges&&$ranges[count($ranges)-1][1]+1>=$lo)$ranges[count($ranges)-1][1]=$hi;else $ranges[]=[$lo,$hi];
+            $span=(int)$e['span'];$r=&$ranges[$span];
+            $lo=max($fromSec,(int)$e['minute_ts']);$hi=min($toSec,(int)$e['minute_ts']+$span-1);
+            if($r&&$r[count($r)-1][1]+1>=$lo)$r[count($r)-1][1]=$hi;else $r[]=[$lo,$hi];
+            unset($r);
         }
-        if($ranges){
-            $where=implode(' OR ',array_fill(0,count($ranges),'b.slot_at BETWEEN ? AND ?'));$rangeArgs=[];
-            foreach($ranges as [$lo,$hi])array_push($rangeArgs,$at($lo),$at($hi));
-            $inside=$this->rows("SELECT prev_at,slot_at FROM (SELECT b.slot_at,LAG(b.slot_at) OVER(PARTITION BY DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i') ORDER BY b.slot_at) prev_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND ($where)) x WHERE TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5",[$symbol,...$rangeArgs]);
+        // Gaps inside a unit: LAG over the raw quotes of that unit only (by minute, or by hour for hour bars).
+        foreach([60=>'%Y-%m-%d %H:%i',3600=>'%Y-%m-%d %H'] as $span=>$unit){
+            if(!$ranges[$span])continue;
+            $where=implode(' OR ',array_fill(0,count($ranges[$span]),'b.slot_at BETWEEN ? AND ?'));$rangeArgs=[];
+            foreach($ranges[$span] as [$lo,$hi])array_push($rangeArgs,$at($lo),$at($hi));
+            $inside=$this->rows("SELECT prev_at,slot_at FROM (SELECT b.slot_at,LAG(b.slot_at) OVER(PARTITION BY DATE_FORMAT(b.slot_at,'$unit') ORDER BY b.slot_at) prev_at FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND ($where)) x WHERE TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5",[$symbol,...$rangeArgs]);
             $gaps=[...$gaps,...$inside];
         }
         usort($gaps,fn($a,$b)=>strcmp($a['slot_at'],$b['slot_at']));

@@ -1,11 +1,14 @@
 <?php
 declare(strict_types=1);
-// Read-only: proves HistoryService returns identical JSON from price_bars_1m and from raw quotes,
-// and that the stored bars equal a fresh recomputation. Usage: php tests/history-bars.php [cases=300] [seed]
+// Read-only: proves HistoryService returns identical JSON (bars, gaps and volume) from the summary tables
+// (price_bars_1m, price_bars_1h, fill_volume_1m) and from raw quotes and fills, and that every stored summary
+// equals a fresh recomputation. Usage: php tests/history-bars.php [cases=300] [seed]
 require dirname(__DIR__).'/src/game-bootstrap.php';
 $db=gameDb();$cases=(int)($argv[1]??300);mt_srand((int)($argv[2]??20261202));
 $audit=MarketSim\HistoryBars::audit($db);
 if($audit!==0){fwrite(STDERR,"price_bars_1m differs from prices in $audit rows\n");exit(1);}
+foreach(['price_bars_1h'=>MarketSim\HistoryBars::auditHours($db),'fill_volume_1m'=>MarketSim\HistoryBars::auditVolume($db)] as $table=>$n)
+    if($n!==0){fwrite(STDERR,"$table differs from a fresh recomputation in $n rows\n");exit(1);}
 $symbols=$db->query('SELECT symbol FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_COLUMN);
 $fast=new MarketSim\HistoryService($db);$slow=new MarketSim\HistoryService($db,false);
 $now=utcNow();$compared=0;$skipped=0;$tFast=0.0;$tSlow=0.0;

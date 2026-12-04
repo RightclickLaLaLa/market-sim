@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim`：26 張表、52 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim`：29 張表、57 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
@@ -22,9 +22,12 @@ erDiagram
     companies ||--o{ daily_reference : "symbol"
     game_events ||--o{ event_impacts : "event_id"
     companies ||--o{ event_impacts : "symbol"
+    competitions ||--o{ fill_volume_1m : "competition_id"
+    companies ||--o{ fill_volume_1m : "symbol"
     memberships ||--o| final_results : "membership_id"
     market_batches ||--o{ final_results : "batch_id"
     competitions ||--o{ game_events : "competition_id"
+    competitions ||--o{ history_backfills : "competition_id"
     competitions ||--o{ market_batches : "competition_id"
     users ||--o| market_bots : "user_id"
     competitions ||--o{ market_interventions : "competition_id"
@@ -41,6 +44,8 @@ erDiagram
     trade_instructions |o--o{ orders : "instruction_id"
     memberships ||--o{ positions : "membership_id"
     companies ||--o{ positions : "symbol"
+    competitions ||--o{ price_bars_1h : "competition_id"
+    companies ||--o{ price_bars_1h : "symbol"
     competitions ||--o{ price_bars_1m : "competition_id"
     companies ||--o{ price_bars_1m : "symbol"
     market_batches ||--o{ prices : "batch_id"
@@ -122,6 +127,9 @@ erDiagram
         varchar sector_code
         varchar sector
         int initial_price_cents
+        decimal long_run_cents
+        bigint shares_outstanding
+        smallint volatility_pct
     }
     company_relationships {
         varchar company_symbol PK,FK
@@ -151,6 +159,13 @@ erDiagram
         varchar symbol PK,FK
         int impact_bps
     }
+    fill_volume_1m {
+        int competition_id PK,FK
+        varchar symbol PK,FK
+        datetime bucket_at PK
+        bigint volume
+        int fills
+    }
     final_results {
         bigint membership_id PK,FK
         bigint batch_id FK
@@ -167,6 +182,15 @@ erDiagram
         datetime expires_at
         datetime generation_slot
         varchar generation_kind
+    }
+    history_backfills {
+        int id PK
+        int competition_id FK
+        datetime gap_from
+        datetime gap_to
+        int slots
+        bigint seed
+        datetime created_at
     }
     market_batches {
         bigint id PK
@@ -222,6 +246,19 @@ erDiagram
         bigint quantity
         bigint cost_basis_cents
     }
+    price_bars_1h {
+        int competition_id PK,FK
+        varchar symbol PK,FK
+        datetime bucket_at PK
+        int open_cents
+        int high_cents
+        int low_cents
+        int close_cents
+        smallint n
+        datetime first_at
+        datetime last_at
+        tinyint gap_inside
+    }
     price_bars_1m {
         int competition_id PK,FK
         varchar symbol PK,FK
@@ -243,6 +280,9 @@ erDiagram
         int noise_bps
         int event_bps
         int fair_cents
+        decimal anchor_cents
+        int transient_bps
+        decimal trend_bps
     }
     short_positions {
         bigint membership_id PK,FK
@@ -286,6 +326,8 @@ erDiagram
         datetime completed_at
         varchar reason
         bigint order_id FK,UK
+        enum time_in_force
+        int protect_price_cents
     }
     users {
         bigint id PK

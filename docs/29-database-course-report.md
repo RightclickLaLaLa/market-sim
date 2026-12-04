@@ -8,7 +8,7 @@
 
 | 規模（正式資料庫） | 數值 |
 |---|---|
-| 資料表／外鍵 | 26 張／52 個（含委託簿成交表、每日參考價、1 分鐘 K 線彙總表） |
+| 資料表／外鍵 | 29 張／57 個（含委託簿成交表、每日參考價、1 分鐘／1 小時 K 線與每分鐘成交量彙總表） |
 | 資料庫層防護 | 8 個觸發器（5 個防護＋3 個 K 線維護）、14 項一致性稽核查詢 |
 | 報價列數（prices） | 約 53 萬，每天增加約 17 萬 |
 | 同時在線能力 | 150 位每秒輪詢的訪客：中位數 48 ms、零錯誤 |
@@ -116,11 +116,13 @@ market_bots(user_id PK/FK, kind UK, description)
 | 玩家的 orders 與 cash_ledger 列 | trade_fills（每筆成交已有雙方價量與手續費） | 玩家要看自己的成交與流水帳 | 成交時同一筆交易寫入；稽核 `one_statement_row_per_player_fill`、`player_cash_equals_ledger`。**機器人刻意不寫**這兩種列（見第 9.2 節），其現金改由 `bot_cash_equals_tape` 從成交表推算核對 |
 | prices.price_cents（每 5 秒報價） | 該時間點之前最後一筆 trade_fills 的價格 | 走勢圖、排行榜估值、K 線彙總都以 5 秒為單位 | worker 每 5 秒在同一筆交易中寫入 |
 | price_bars_1m（1 分鐘 K 線） | prices 依分鐘彙總 | 走勢圖不必每次掃描數十萬筆 5 秒報價（第 9 節） | prices 上的觸發器在**同一筆交易**中重算受影響的分鐘；`HistoryBars::audit` 用 `EXCEPT` 比對全表，正式資料差異為 0 |
+| price_bars_1h（1 小時 K 線） | price_bars_1m 依小時彙總 | 長期走勢（1 小時以上間隔）只需讀 1/60 的列 | 1m 程序重算該分鐘後，接著重算所屬的那一小時（同一筆交易）；`HistoryBars::auditHours` 全表比對 |
+| fill_volume_1m（每分鐘成交量） | trade_fills 依分鐘加總 | 走勢圖的成交量不必掃描全部成交 | trade_fills 的 AFTER INSERT／DELETE 觸發器同步增減；`HistoryBars::auditVolume` 全表比對 |
 | game_events.payload（JSON） | — | 事件是「文件」，欄位隨規則版本演進 | 需要查詢的部分（影響哪支股票、幾 bps）另外正規化到 event_impacts |
 
 ### 3.4 完整性限制
 
-- **主鍵／外鍵**：52 個外鍵，全部由 InnoDB 強制，包含 trade_fills → daily_reference 的三欄複合外鍵。
+- **主鍵／外鍵**：57 個外鍵，全部由 InnoDB 強制，包含 trade_fills → daily_reference 的三欄複合外鍵。
 - **唯一鍵當業務規則**：`UNIQUE(membership_id, idempotency_key)` 讓同一筆請求重送只成交一次；`cash_ledger.order_id UNIQUE` 讓一筆成交只入帳一次。
 - **CHECK**：`cash_cents >= 0`（不能透支）、`price_cents >= 100`、`quantity > 0`、發放金額 100～10,000,000 分；K 線表要求 `low ≤ open, close ≤ high`。
 - **CHECK（委託簿）**：`filled_quantity` 介於 0 與 `quantity`；限價單必有限價、市價單必無限價；成交的買方≠賣方、手續費 ≥ 0、價格 ≥ 1 元。
@@ -203,6 +205,24 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 
 相對地，索引用得好的例子：取得某檔股票最早／最新一筆報價時，利用 `market_batches(competition_id, slot_at)` 索引加上 `LIMIT 1`，只要 0.4～2 ms，不必掃描全部歷史。
 
+### 7.1 第二輪查詢最佳化（2026-12-05）
+
+先在正式庫用 `SET profiling=1`（market_app 帳號即可）逐一量測每個頁面實際送出的查詢，找出四個問題；修改後把 12/04 的正式備份還原到**測試資料庫**（308 萬筆報價、14 萬筆成交、1.15 萬則事件），新舊程式碼在同一份資料上比較（5 次取最佳）：
+
+| 問題 | 原因（EXPLAIN／profiling） | 做法 | 舊 | 新 |
+|---|---|---|---|---|
+| 最新事件 `ORDER BY active_at DESC, id DESC LIMIT 100` | 既有索引是 `(competition_id, active_at, expires_at)`，排序鍵對不上，`Using filesort` 排序全部事件 | 新增索引 `events_recent(competition_id, active_at, id)`，改為 `Backward index scan`，讀 100 列就停 | 20.1 ms | **0.62 ms** |
+| 首頁快照的 N+1 查詢 | 每家公司各查一次可用股數（4 個查詢）與 60 筆走勢（1 個查詢），另外現金又查兩次 | `TradingEngine::allResources` 一次取回全部股票；走勢改成「最近 60 批」一次 JOIN | 97 個查詢、29.7 ms | **33 個查詢、10.8 ms** |
+| 走勢圖成交量 | 每次 `GROUP BY` 掃描範圍內全部成交 | 每分鐘成交量表 `fill_volume_1m`（觸發器維護），頭尾不完整的分鐘仍讀原始成交 | 1 日 31.8 ms | **18.6 ms** |
+| 全部歷史（1 小時間隔） | 讀 25.9 萬根 1 分鐘 K 線再彙總 | 1 小時 K 線表 `price_bars_1h`，整小時讀它，頭尾不完整的小時讀分鐘 K 線 | 235 ms | **24.8 ms** |
+| 潮汐指數（1 日） | 依時間讀所有公司的分鐘 K 線，主鍵 `(competition, symbol, time)` 無法依時間範圍掃描 | 新增索引 `bars_time(competition_id, bucket_at)` | 47.7 ms | **34.7 ms** |
+
+正確性：`tests/history-bars.php` 在同一個一致性快照中比對「彙總表路徑」與「原始資料路徑」的完整 JSON（K 線、缺口、成交量）。在還原的正式資料上 300 組隨機查詢逐位元相同（合計 18.1 s 對 71.5 s）；另在測試庫以真實的 tick 產生 4 天、含數小時停機、30 秒與 60 秒間隔、不規則間隔的資料，三組亂數種子共 1,081 組查詢也全部相同。三張彙總表各有 `EXCEPT` 全表稽核，結果皆為 0。
+
+量測時也發現一個隱藏問題：升級時原本只檢查「彙總表是否為空」來決定要不要回填，若彙總表殘留舊資料就不會重建。改為比對總數（報價筆數＝分鐘 K 線 `SUM(n)`＝小時 K 線 `SUM(n)`；成交筆數與股數＝每分鐘成交量的加總），只花 0.7 秒，不一致就在市場鎖內重建。
+
+**沒有做的**：潮汐指數的 1 小時間隔仍讀分鐘 K 線（203 ms）。指數的高低點取自「十檔都有報價的每分鐘」收盤，小時 K 線沒有這個資訊，改用它會讓結果改變，所以保留。
+
 ## 8. 系統效能與可用性
 
 ### 8.1 多人同時在線
@@ -247,6 +267,8 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 | 同上，經 Apache 的 API 回應 | 約 350 ms | **約 50 ms** |
 | 271 組隨機查詢合計（輸出逐位元相同） | 9.6 s | **2.1 s** |
 | 需處理的列數 | 57.8 萬筆報價 | 4.99 萬根 K 線（約 1/12），表大小 5.0 MB |
+
+**延伸（2026-12-05）**：再加一層 `price_bars_1h`（由分鐘 K 線彙總，同一筆交易中維護）與每分鐘成交量 `fill_volume_1m`（trade_fills 的觸發器維護）。間隔為整小時倍數時，查詢由「頭尾原始報價＋頭尾分鐘 K 線＋中間整小時 K 線」組成；小時內的缺口只在標記 `gap_inside` 的小時才回原始報價查。量測見第 7.1 節。
 
 **實作中遇到的兩個問題**（適合在報告中說明「量測→發現→修正」）：
 

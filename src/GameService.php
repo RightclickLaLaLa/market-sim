@@ -145,22 +145,24 @@ final class GameService {
             $refs=array_column($this->all('SELECT symbol,ref_cents FROM daily_reference WHERE competition_id=1 AND trade_date=?',[MarketRules::tradeDate($now)]),'ref_cents','symbol');
             foreach($companies as $company)$refs[$company['symbol']]??=$engine->lastPrice($company['symbol']);
             $profiles=CompanyProfiles::all($this->db);$last=array_column($companies,'price_cents','symbol');$weights=CompanyProfiles::weightsBps($profiles,$last);
+            // One query each for the member's resources and the sparklines, not one per company (2026-12-05).
+            $resources=$member?$engine->allResources((int)$member['id']):null;
+            $sparks=[];
+            if(!$lite)foreach($this->all('SELECT b.slot_at,p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 60) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at') as $h)
+                $sparks[$h['symbol']][]=['at'=>$this->iso($h['slot_at']),'price_cents'=>(int)$h['price_cents']];
             foreach($companies as &$company) {
                 $company['price_cents']=(int)$company['price_cents']; $company['change_bps']=(int)$company['change_bps']; $company['owned_quantity']=$owned[$company['symbol']]??0;
                 $ref=(int)($refs[$company['symbol']]??$company['price_cents']);[$low,$high]=MarketRules::band($ref);$book=$books[$company['symbol']]??['bids'=>[],'asks'=>[]];
                 $company['reference_cents']=$ref;$company['limit_down_cents']=$low;$company['limit_up_cents']=$high;$company['day_change_bps']=(int)round(($company['price_cents']-$ref)*10000/$ref);
                 $company['best_bid_cents']=$book['bids'][0]['price_cents']??null;$company['best_ask_cents']=$book['asks'][0]['price_cents']??null;$company['book']=$book;
-                $resources=$member?$engine->resources((int)$member['id'],$company['symbol']):['available_quantity'=>0,'cover_quantity'=>0];
-                $company['available_quantity']=$resources['available_quantity'];$company['cover_quantity']=$resources['cover_quantity'];
+                $own=$resources['symbols'][$company['symbol']]??['available_quantity'=>0,'cover_quantity'=>0];
+                $company['available_quantity']=$own['available_quantity'];$company['cover_quantity']=$own['cover_quantity'];
                 $company['rival_symbol']=$this->market['rivals'][$company['symbol']]['symbol']??null;
                 $p=$profiles[$company['symbol']]??['shares'=>0,'volatility_pct'=>100];
                 $company['shares_outstanding']=$p['shares'];$company['market_cap_cents']=$p['shares']*$company['price_cents'];
                 $company['volatility_pct']=$p['volatility_pct'];$company['volatility_label']=CompanyProfiles::volatilityLabel($p['volatility_pct']);
                 $company['index_weight_bps']=$weights[$company['symbol']]??0;
-                if(!$lite){
-                    $history=$this->all('SELECT b.slot_at,p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 60',[$company['symbol']]);
-                    $company['history']=array_map(fn($h)=>['at'=>$this->iso($h['slot_at']),'price_cents'=>(int)$h['price_cents']],array_reverse($history));
-                }
+                if(!$lite)$company['history']=$sparks[$company['symbol']]??[];
             } unset($company);
             $ranking=$this->rankings($bid); $leaderboard=[]; $myRank=null;
             foreach($ranking as $row) {
@@ -172,7 +174,7 @@ final class GameService {
             if($member) {
                 $cash=(int)$member['cash_cents']; $holding=array_sum(array_column($positions,'market_value_cents')); $collateral=array_sum(array_column($shorts,'locked_cents'));$liability=array_sum(array_column($shorts,'liability_cents'));$equity=$cash+$holding+$collateral-$liability;
                 $grants=(int)$this->one('SELECT COALESCE(SUM(amount_cents),0) AS total FROM admin_grants WHERE membership_id=?',[$member['id']])['total'];$initial=(int)$member['initial_cash_cents'];$basis=$initial+$grants;
-                $portfolio=['cash_cents'=>$cash,'holdings_value_cents'=>$holding,'equity_cents'=>$equity,'initial_cash_cents'=>$initial,'grants_cents'=>$grants,'invested_cents'=>$basis,'profit_cents'=>$equity-$basis,'return_pct'=>round(($equity-$basis)*100/max(1,$basis),4),'rank'=>$myRank,'positions'=>$positions,'short_positions'=>$shorts,'short_collateral_cents'=>$collateral,'short_liability_cents'=>$liability,'available_cash_cents'=>$engine->resources((int)$member['id'],'')['available_cash_cents'],'reserved_cash_cents'=>$engine->resources((int)$member['id'],'')['reserved_cash_cents']];
+                $portfolio=['cash_cents'=>$cash,'holdings_value_cents'=>$holding,'equity_cents'=>$equity,'initial_cash_cents'=>$initial,'grants_cents'=>$grants,'invested_cents'=>$basis,'profit_cents'=>$equity-$basis,'return_pct'=>round(($equity-$basis)*100/max(1,$basis),4),'rank'=>$myRank,'positions'=>$positions,'short_positions'=>$shorts,'short_collateral_cents'=>$collateral,'short_liability_cents'=>$liability,'available_cash_cents'=>$resources['available_cash_cents'],'reserved_cash_cents'=>$resources['reserved_cash_cents']];
                 $member=['id'=>(int)$member['id'],'cash_cents'=>$cash];
             }
             $eventLimit=$lite?20:100;

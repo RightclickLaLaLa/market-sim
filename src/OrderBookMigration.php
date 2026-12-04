@@ -39,6 +39,8 @@ final class OrderBookMigration {
         if(!self::column($db,'trade_instructions','time_in_force'))$db->exec("ALTER TABLE trade_instructions ADD COLUMN time_in_force ENUM('ROD','IOC','FOK') NULL COMMENT 'NULL: limit=ROD, market=IOC', ADD COLUMN protect_price_cents INT NULL COMMENT 'market ROD: price its cash reservation is based on (limit-up of the day)'");
         // Chart volume per bucket reads fills by symbol and time.
         if(!$db->query("SHOW INDEX FROM trade_fills WHERE Key_name='fills_symbol_time'")->fetch())$db->exec('ALTER TABLE trade_fills ADD INDEX fills_symbol_time(competition_id,symbol,created_at)');
+        // Latest news (2026-12-05): ORDER BY active_at DESC,id DESC LIMIT n reads this index backwards instead of sorting every event.
+        if(!$db->query("SHOW INDEX FROM game_events WHERE Key_name='events_recent'")->fetch())$db->exec('ALTER TABLE game_events ADD INDEX events_recent(competition_id,active_at,id)');
         // TWSE tick sizes (2026-12-04): resting limit orders priced between two ticks can no longer trade; release them.
         $db->exec("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=UTC_TIMESTAMP(),reason='tick_size_rules'
             WHERE status='pending' AND order_type='limit' AND limit_price_cents MOD (CASE WHEN limit_price_cents<1000 THEN 1 WHEN limit_price_cents<5000 THEN 5 WHEN limit_price_cents<10000 THEN 10 WHEN limit_price_cents<50000 THEN 50 WHEN limit_price_cents<100000 THEN 100 ELSE 500 END)<>0");

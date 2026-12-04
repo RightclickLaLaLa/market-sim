@@ -269,6 +269,17 @@ final class TradingEngine {
         $pending=$this->all("SELECT side,SUM(quantity-filled_quantity) n FROM trade_instructions WHERE membership_id=? AND symbol=? AND status='pending' GROUP BY side",[$mid,$symbol]);$q=array_column($pending,'n','side');
         return ['reserved_cash_cents'=>$reserved,'available_cash_cents'=>(int)$m['cash_cents']-$reserved,'available_quantity'=>(int)($p['quantity']??0)-(int)($q['sell']??0),'cover_quantity'=>(int)($s['quantity']??0)-(int)($q['cover']??0)];
     }
+    /** resources() for every symbol at once (the snapshot lists all companies): four queries instead of four per symbol. */
+    public function allResources(int $mid): array {
+        $m=$this->one('SELECT cash_cents FROM memberships WHERE id=?',[$mid]);
+        $reserved=(int)$this->one("SELECT COALESCE(SUM(reserved_cash_cents),0) n FROM trade_instructions WHERE membership_id=? AND status='pending'",[$mid])['n'];
+        $long=array_column($this->all('SELECT symbol,quantity FROM positions WHERE membership_id=?',[$mid]),'quantity','symbol');
+        $short=array_column($this->all('SELECT symbol,quantity FROM short_positions WHERE membership_id=?',[$mid]),'quantity','symbol');
+        $pending=[];foreach($this->all("SELECT symbol,side,SUM(quantity-filled_quantity) n FROM trade_instructions WHERE membership_id=? AND status='pending' AND side IN ('sell','cover') GROUP BY symbol,side",[$mid]) as $r)$pending[$r['symbol']][$r['side']]=(int)$r['n'];
+        $symbols=[];foreach(array_unique([...array_keys($long),...array_keys($short),...array_keys($pending)]) as $s)
+            $symbols[$s]=['available_quantity'=>(int)($long[$s]??0)-($pending[$s]['sell']??0),'cover_quantity'=>(int)($short[$s]??0)-($pending[$s]['cover']??0)];
+        return ['reserved_cash_cents'=>$reserved,'available_cash_cents'=>(int)$m['cash_cents']-$reserved,'symbols'=>$symbols];
+    }
     public function instructions(int $mid): array {
         // Pending (ROD) instructions remain actionable regardless of the size of completed history.
         $rows=array_merge(
