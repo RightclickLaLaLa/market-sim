@@ -19,9 +19,10 @@ final class IntegrityAudit {
             WHERE u.role<>'bot' AND p.quantity<>(SELECT COALESCE(SUM(CASE o.side WHEN 'buy' THEN o.quantity WHEN 'sell' THEN -o.quantity ELSE 0 END),0) FROM orders o WHERE o.membership_id=p.membership_id AND o.symbol=p.symbol)",
         'player_shorts_equal_executions'=>"SELECT COUNT(*) FROM short_positions s
             WHERE s.quantity<>(SELECT COALESCE(SUM(CASE o.side WHEN 'short' THEN o.quantity WHEN 'cover' THEN -o.quantity ELSE 0 END),0) FROM orders o WHERE o.membership_id=s.membership_id AND o.symbol=s.symbol)",
-        'filled_quantity_equals_fills'=>"SELECT COUNT(*) FROM trade_instructions i
-            WHERE EXISTS (SELECT 1 FROM trade_fills f WHERE f.buy_instruction_id=i.id OR f.sell_instruction_id=i.id)
-              AND i.filled_quantity<>(SELECT COALESCE(SUM(f.quantity),0) FROM trade_fills f WHERE f.buy_instruction_id=i.id OR f.sell_instruction_id=i.id)",
+        // One pass over the tape per side (an OR join cannot use the instruction-id indexes and took minutes on 150k instructions).
+        'filled_quantity_equals_fills'=>"SELECT COUNT(*) FROM trade_instructions i JOIN (SELECT instruction_id,SUM(quantity) filled FROM (
+              SELECT buy_instruction_id instruction_id,quantity FROM trade_fills UNION ALL SELECT sell_instruction_id,quantity FROM trade_fills) t
+              GROUP BY instruction_id) f ON f.instruction_id=i.id WHERE i.filled_quantity<>f.filled",
         'one_statement_row_per_player_fill'=>"SELECT COUNT(*) FROM trade_fills f JOIN memberships m ON m.id IN (f.buyer_membership_id,f.seller_membership_id) JOIN users u ON u.id=m.user_id
             WHERE u.role<>'bot' AND (SELECT COUNT(*) FROM orders o WHERE o.fill_id=f.id AND o.membership_id=m.id)<>1",
         'reservation_formula'=>"SELECT COUNT(*) FROM trade_instructions WHERE reserved_cash_cents<>CASE
