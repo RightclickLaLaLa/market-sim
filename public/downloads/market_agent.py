@@ -322,7 +322,7 @@ class MarketClient:
         return self._get('instruction', idempotency_key=idempotency_key)
 
     def _order(self, payload, action):
-        allowed = {'symbol', 'side', 'quantity', 'order_type', 'limit_price_cents', 'idempotency_key'}
+        allowed = {'symbol', 'side', 'quantity', 'order_type', 'limit_price_cents', 'time_in_force', 'idempotency_key'}
         if not isinstance(payload, dict) or set(payload) - allowed:
             raise AgentError('invalid_order', 'Provide only documented order fields.')
         if not isinstance(payload.get('symbol'), str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', payload['symbol']):
@@ -341,6 +341,8 @@ class MarketClient:
                 raise AgentError('invalid_limit_price', 'Limit price must be at least 100 integer cents.')
         elif price is not None:
             raise AgentError('invalid_limit_price', 'Omit limit_price_cents for a market order.')
+        if payload.get('time_in_force', 'ROD' if kind == 'limit' else 'IOC') not in ('ROD', 'IOC', 'FOK'):
+            raise AgentError('invalid_time_in_force', 'Choose ROD, IOC or FOK.')
         return self._request(self.api_path, payload=dict(payload, action=action))
 
     def preview(self, payload):

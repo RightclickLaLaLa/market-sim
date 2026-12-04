@@ -8,6 +8,8 @@
 
 2026-11-25 交易工作台更新：桌面行情／走勢／下單三欄、手機行情／交易／帳戶分頁；買進、賣出、放空、買回均支援市價及可撤銷的限價委託。放空需 100% 自有保證金，賣出款鎖定，維持率低於 130% 由市場 worker 強制買回。這是課程專題的簡化規則，沒有借券費、部分成交或玩家間委託簿。完整規則見 [docs/14-trading-workspace-design.md](docs/14-trading-workspace-design.md)。
 
+**有效期別與流動性（2026-12-04）**：委託可選台股的 ROD（當日有效）／IOC（立即成交否則取消）／FOK（全部成交否則取消），市價 ROD 的剩餘股數以市價單留在委託簿並以漲停價圈存；造市深度加 4 倍，下單「最大」改依委託簿與圈存方式計算。見報告 9.3.3 節。
+
 **課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、1 分鐘 K 線彙總表、負載測試）、[ER 圖](docs/er-diagram.md)。
 
 **委託簿市場（2026-12-02，整合組員 Tim 版本的優點）**：價格改由委託簿撮合決定（價格→時間優先、可部分成交、不與自己成交），每筆成交買賣雙方各收 0.0399% 手續費，漲跌停為台北日期參考價 ±10%。5 個市場機器人（造市商、散戶、動能派、價值派、恐慌賣壓）提供流動性，和玩家走同一套撮合與手續費、不列入排名；原本的事件與雜訊改為推動機器人參考的隱藏合理價。行情頁有五檔委託簿（點價格帶入限價）與公開成交明細，成交頁可下載 CSV。資料庫層另有 5 個防護觸發器（`database/orderbook-guards.sql`）與 14 項一致性稽核（`src/IntegrityAudit.php`）。Agent API 升為 3.0.0。設計與量測見報告 9.2 節。
@@ -164,6 +166,7 @@ python tests/trading-concurrency.py $php
 & $php tests/market-interventions-http.php
 & $php tests/market-interventions-effects.php
 & $php tests/company-profiles.php
+& $php tests/time-in-force.php
 & $php tests/market.php
 & $php tests/linked-market.php
 Remove-Item Env:MARKET_DB_CONFIG

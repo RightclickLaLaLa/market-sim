@@ -109,6 +109,7 @@ final class GameService {
                 $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],(int)($longRun[$symbol]??$old),$band,$trendShocks[$symbol]);
                 $fair[$symbol]=$state[$symbol]['fair'];$parts[$symbol]=[(int)round($shocks[$symbol]),$impact];
             }
+            $engine->expireDay($slot);
             $engine->marginCalls($batch,$slot);
             (new MarketBots($this->db,$engine,$this->random))->run($batch,$fair,$slot);
             foreach($previous as $row) {

@@ -25,8 +25,14 @@ final class MarketBots {
     ];
     /** Ladder offsets from the centre in parts per million (0.15% ... 10%). */
     public const LADDER_PPM=[1500,4000,8000,15000,25000,40000,60000,100000];
-    /** Resting notional per 1% of price on each side: about half a starting balance moves a stock 1%. */
-    public const NOTIONAL_PER_PCT_CENTS=5000000;
+    /**
+     * Market maker's resting notional per 1% of price on each side, for a stock of average market cap (2026-12-04:
+     * 4x deeper, NT$200,000 per 1%). A large cap absorbs a whole NT$100,000 starting balance within about 0.4%,
+     * a small cap moves 1-2%. Before, a full balance could empty the near levels of any stock.
+     */
+    public const NOTIONAL_PER_PCT_CENTS=20000000;
+    /** The other bots' order size keeps the old scale, so their trading (and the price dynamics) is unchanged. */
+    public const BOT_NOTIONAL_PER_PCT_CENTS=5000000;
     /** Share of the gap between last trade and fair value the maker's centre closes each tick. */
     public const CENTRE_PULL_PCT=30;
     public const NOISE_CHANCE_PCT=60;
@@ -97,8 +103,10 @@ final class MarketBots {
     /** Bid and ask levels around the centre, strictly ordered, inside the limit band, sized by cash and inventory. */
     private function ladder(int $mid,string $symbol,int $centre,array $band): array {
         $q=$this->db->prepare("SELECT m.cash_cents-COALESCE((SELECT SUM(reserved_cash_cents) FROM trade_instructions WHERE membership_id=m.id AND status='pending' AND NOT (symbol=? AND side='buy')),0) cash,
-            COALESCE((SELECT quantity FROM positions WHERE membership_id=m.id AND symbol=?),0) shares FROM memberships m WHERE m.id=?");
-        $q->execute([$symbol,$symbol,$mid]);['cash'=>$cash,'shares'=>$shares]=$q->fetch(PDO::FETCH_ASSOC);$cash=(int)$cash;$shares=(int)$shares;
+            COALESCE((SELECT quantity FROM positions WHERE membership_id=m.id AND symbol=?),0) shares,m.cash_cents total,(SELECT COUNT(*) FROM companies) n FROM memberships m WHERE m.id=?");
+        $q->execute([$symbol,$symbol,$mid]);['cash'=>$cash,'shares'=>$shares,'total'=>$total,'n'=>$n]=$q->fetch(PDO::FETCH_ASSOC);$shares=(int)$shares;
+        // Each stock's bids may use at most an equal share of the maker's cash, so stocks quoted later still get bids.
+        $cash=min((int)$cash,intdiv((int)$total,max(1,(int)$n)));
         $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
         foreach(self::LADDER_PPM as $ppm){
             $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
@@ -121,7 +129,7 @@ final class MarketBots {
         return (int)round(max(-1.0,min(1.0,($held-$target)/$target))*self::INVENTORY_SKEW_BPS);
     }
     /** Size of the first ladder level: the typical bot order size for a stock at this price. */
-    private function unit(int $centre): int {return max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*self::LADDER_PPM[0],100*10000*$centre));}
+    private function unit(int $centre): int {return max(1,intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS*$this->depth*self::LADDER_PPM[0],100*10000*$centre));}
     /** +1 when at least 4 of the last 5 steps rose and the 6 quotes gained 0.6%, -1 for the mirror image, else 0. */
     private function trend(string $symbol,int $last): int {
         $q=$this->db->prepare('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 5');$q->execute([$symbol]);

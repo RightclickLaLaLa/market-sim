@@ -8,6 +8,10 @@ use DateTimeZone;
  * Continuous limit order book. Every write runs inside a transaction that first locks the competition row,
  * so the worker, players, agents and bots are serialized; within it rows are locked membership -> instruction.
  * Incoming orders trade against resting limit orders by price, then time (id); the fill price is the resting price.
+ * Time in force follows TWSE continuous trading (2026-12-04): ROD rests until filled or the end of the Taipei trading
+ * day, IOC fills what it can and cancels the rest, FOK fills completely or not at all. A market ROD remainder rests
+ * as a market order: it has priority over every limit order, trades at the best limit price on its own side of the
+ * book (else the incoming limit price or the last price), and reserves cash at today's limit-up price.
  * Buy and cover are bids; sell and short are asks. Nobody trades with their own orders.
  */
 final class TradingEngine {
@@ -16,7 +20,7 @@ final class TradingEngine {
     public function order(int $userId,array $input,DateTimeImmutable $now): array {
         $clockStarted=hrtime(true);
         extract($this->normalize($userId,$input));
-        return $this->tx(function()use($userId,$symbol,$side,$qty,$type,$limit,$key,$hash,$now,$clockStarted){
+        return $this->tx(function()use($userId,$symbol,$side,$qty,$type,$limit,$tif,$key,$hash,$now,$clockStarted){
             $comp=$this->one('SELECT * FROM competitions WHERE id=1 FOR UPDATE');
             $m=$this->one('SELECT * FROM memberships WHERE competition_id=1 AND user_id=? FOR UPDATE',[$userId]);
             if(!$m)throw new GameError('請先加入競賽。','not_joined',409);$mid=(int)$m['id'];
@@ -30,8 +34,8 @@ final class TradingEngine {
             // Preserve the caller's clock while accounting for time spent waiting for locks.
             $now=$this->elapsedNow($now,$clockStarted);
             $this->checkCompetition($comp,$now);
-            $f=$this->feasibility($mid,compact('symbol','side','qty','type','limit'),$now);
-            $id=$this->insertInstruction($mid,$symbol,$side,$type,$qty,$limit,$f['reserve'],$key,$hash,$now);
+            $f=$this->feasibility($mid,compact('symbol','side','qty','type','limit','tif'),$now);
+            $id=$this->insertInstruction($mid,$symbol,$side,$type,$qty,$limit,$f['reserve'],$key,$hash,$now,null,$tif,$f['protect']);
             $this->match($id,$f['batch'],$now);
             return $this->view($this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]));
         });
@@ -39,17 +43,24 @@ final class TradingEngine {
     private function normalize(int $userId,array $input): array {
         $user=(new Users($this->db))->get($userId);
         if(!$user||$user['is_demo']||$user['username']===null)throw new GameError('請使用已註冊的個人帳號。','registration_required',403);
-        $symbol=$input['symbol']??null;$side=$input['side']??null;$qty=$input['quantity']??null;$type=$input['order_type']??'market';$limit=$input['limit_price_cents']??null;$key=$input['idempotency_key']??null;
+        $symbol=$input['symbol']??null;$side=$input['side']??null;$qty=$input['quantity']??null;$type=$input['order_type']??'market';$limit=$input['limit_price_cents']??null;$key=$input['idempotency_key']??null;$tifIn=$input['time_in_force']??null;
         if(!is_string($symbol)||!isset($this->market['companies'][$symbol]))throw new GameError('請選擇有效的股票。','invalid_symbol');
         if(!in_array($side,['buy','sell','short','cover'],true))throw new GameError('請選擇有效的交易方向。','invalid_side');
         if(!is_int($qty)||$qty<1||$qty>1000000)throw new GameError('股數必須是 1–1,000,000 的整數。','invalid_quantity');
         if(!in_array($type,['market','limit'],true))throw new GameError('委託種類不正確。','invalid_order_type');
         if($type==='limit'&&(!is_int($limit)||$limit<100||$limit>2147483647))throw new GameError('限價必須是至少 100 分的整數。','invalid_limit_price');
         if($type==='market')$limit=null;
+        if($tifIn!==null&&!in_array($tifIn,['ROD','IOC','FOK'],true))throw new GameError('有效期別須為 ROD、IOC 或 FOK。','invalid_time_in_force');
+        $tif=$tifIn??self::defaultTif($type);
         if(!is_string($key)||!preg_match('/^[A-Za-z0-9_-]{8,64}$/D',$key))throw new GameError('訂單識別碼不正確。','invalid_key');
-        $hash=hash('sha256',json_encode($type==='market'?[$symbol,$side,$qty]:[$symbol,$side,$qty,$type,$limit],JSON_THROW_ON_ERROR));
-        return compact('symbol','side','qty','type','limit','key','hash');
+        // The default time in force keeps the hash of orders sent before time_in_force existed.
+        $terms=$type==='market'?[$symbol,$side,$qty]:[$symbol,$side,$qty,$type,$limit];if($tif!==self::defaultTif($type))$terms[]=$tif;
+        $hash=hash('sha256',json_encode($terms,JSON_THROW_ON_ERROR));
+        return compact('symbol','side','qty','type','limit','tif','key','hash');
     }
+    /** Before time in force existed limit orders rested (ROD) and market orders cancelled their remainder (IOC). */
+    public static function defaultTif(string $type): string {return $type==='limit'?'ROD':'IOC';}
+    private static function tifOf(array $i): string {return $i['time_in_force']??self::defaultTif($i['order_type']);}
     private function checkCompetition(?array $comp,DateTimeImmutable $now): void {
         if(!$comp||$comp['status']!=='active'||MarketWindow::hasEnded($comp,$now))throw new GameError('這場競賽已結束。','competition_closed',409);
         if($now<new DateTimeImmutable($comp['starts_at'],new DateTimeZone('UTC')))throw new GameError('競賽尚未開始。','competition_not_started',409);
@@ -64,12 +75,17 @@ final class TradingEngine {
         $r=$this->resources($mid,$symbol);$bid=in_array($side,['buy','cover'],true);
         if($side==='sell'&&$qty>$r['available_quantity'])throw new GameError('可賣股數不足。','insufficient_shares',409);
         if($side==='cover'&&$qty>$r['cover_quantity'])throw new GameError('可買回股數不足。','insufficient_short_shares',409);
+        $tif??=self::defaultTif($type);
         $walk=$this->walk($symbol,$bid,$qty,$limit,$mid,$lo,$hi);
-        if($type==='market'&&$walk['quantity']===0)throw new GameError('目前沒有可成交的對手掛單。','no_liquidity',409);
+        if($tif==='FOK'&&$walk['quantity']<$qty)throw new GameError('目前無法立即全部成交，FOK 委託整筆取消。','fok_not_filled',409);
+        if($type==='market'&&$tif!=='ROD'&&$walk['quantity']===0)throw new GameError('目前沒有可成交的對手掛單。','no_liquidity',409);
         $reserve=0;
+        // A resting market ROD may fill anywhere up to the limit, so like a broker it reserves at the limit-up price.
+        $protect=$type==='market'&&$tif==='ROD'?$hi:null;
         if($side==='buy'||$side==='short'){
-            if($type==='limit')$reserve=$limit*$qty+MarketRules::fee($limit*$qty);
-            $need=$type==='limit'?$reserve:$walk['amount']+$walk['fee'];
+            $basis=$limit??$protect;
+            if($basis!==null)$reserve=$basis*$qty+MarketRules::fee($basis*$qty);
+            $need=$basis!==null?$reserve:$walk['amount']+$walk['fee'];
             if($need>$r['available_cash_cents'])throw new GameError('可用資金不足（含手續費）。','insufficient_cash',409);
         }
         if($side==='short'||$side==='cover'){
@@ -78,17 +94,20 @@ final class TradingEngine {
             if($side==='cover'&&$walk['quantity']>0){$owned=(int)$short['quantity'];$q=$walk['quantity'];$locked=$q===$owned?(int)$short['proceeds_cents']+(int)$short['collateral_cents']:intdiv(((int)$short['proceeds_cents']+(int)$short['collateral_cents'])*$q,$owned);
                 if($locked<$walk['amount'])throw new GameError('買回金額超出鎖定款項，需管理員處理。','cover_exceeds_locked_funds',409);}
         }
-        return ['batch'=>$batch,'reserve'=>$reserve,'walk'=>$walk,'low'=>$lo,'high'=>$hi,'ref'=>$ref];
+        return ['batch'=>$batch,'reserve'=>$reserve,'protect'=>$protect,'tif'=>$tif,'walk'=>$walk,'low'=>$lo,'high'=>$hi,'ref'=>$ref];
     }
     /** Resting orders an incoming order would meet, in matching order (read-only estimate; matching re-checks). */
     private function walk(string $symbol,bool $bid,int $qty,?int $limit,int $mid,int $lo,int $hi): array {
         $rows=$this->all('SELECT limit_price_cents p,quantity-filled_quantity q FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'limit\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND membership_id<>? AND limit_price_cents BETWEEN ? AND ?'.($limit===null?'':($bid?' AND limit_price_cents<=?':' AND limit_price_cents>=?')).' ORDER BY limit_price_cents '.($bid?'ASC':'DESC').',id LIMIT '.MarketRules::MAX_FILLS_PER_ORDER,array_merge([$symbol,$mid,$lo,$hi],$limit===null?[]:[$limit]));
+        $market=$this->one('SELECT COALESCE(SUM(quantity-filled_quantity),0) q FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'market\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND membership_id<>?',[$symbol,$mid]);
+        if((int)$market['q']>0)array_unshift($rows,['p'=>$this->marketMakerPrice($symbol,$bid,$limit,$lo,$hi),'q'=>(int)$market['q']]);
         $left=$qty;$amount=0;$fee=0;$best=null;
         foreach($rows as $row){if($left===0)break;$take=min($left,(int)$row['q']);$best??=(int)$row['p'];$amount+=$take*(int)$row['p'];$fee+=MarketRules::fee($take*(int)$row['p']);$left-=$take;}
         return ['quantity'=>$qty-$left,'amount'=>$amount,'fee'=>$fee,'best_price_cents'=>$best];
     }
-    private function insertInstruction(int $mid,string $symbol,string $side,string $type,int $qty,?int $limit,int $reserve,string $key,string $hash,DateTimeImmutable $now,?string $reason=null): int {
-        $this->run('INSERT INTO trade_instructions(membership_id,symbol,side,order_type,quantity,limit_price_cents,reserved_cash_cents,idempotency_key,request_hash,created_at,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$mid,$symbol,$side,$type,$qty,$limit,$reserve,$key,$hash,$this->stamp($now),$reason]);
+    private function insertInstruction(int $mid,string $symbol,string $side,string $type,int $qty,?int $limit,int $reserve,string $key,string $hash,DateTimeImmutable $now,?string $reason=null,?string $tif=null,?int $protect=null): int {
+        $tif??=self::defaultTif($type);
+        $this->run('INSERT INTO trade_instructions(membership_id,symbol,side,order_type,quantity,limit_price_cents,reserved_cash_cents,idempotency_key,request_hash,created_at,reason,time_in_force,protect_price_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[$mid,$symbol,$side,$type,$qty,$limit,$reserve,$key,$hash,$this->stamp($now),$reason,$tif,$protect]);
         return (int)$this->db->lastInsertId();
     }
     /** Trades an instruction against the opposite side of the book until it is filled, the book runs out, or limits stop it. */
@@ -98,11 +117,15 @@ final class TradingEngine {
         for($n=0;$n<MarketRules::MAX_FILLS_PER_ORDER;$n++){
             if($i['status']!=='pending'||(int)$i['quantity']===(int)$i['filled_quantity'])break;
             $limit=$i['limit_price_cents']===null?null:(int)$i['limit_price_cents'];
+            // Resting market orders (market ROD remainders) have priority over every limit order, oldest first.
+            $maker=$this->one('SELECT * FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'market\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND membership_id<>? AND id<>? ORDER BY id LIMIT 1 FOR UPDATE',[$i['symbol'],$i['membership_id'],$i['id']]);
+            $price=$maker?$this->marketMakerPrice($i['symbol'],$bid,$limit,$lo,$hi):null;
+            if(!$maker){
             $maker=$this->one('SELECT * FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'limit\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND membership_id<>? AND limit_price_cents BETWEEN ? AND ?'.($limit===null?'':($bid?' AND limit_price_cents<=?':' AND limit_price_cents>=?')).' ORDER BY limit_price_cents '.($bid?'ASC':'DESC').',id LIMIT 1 FOR UPDATE',array_merge([$i['symbol'],$i['membership_id'],$lo,$hi],$limit===null?[]:[$limit]));
-            if(!$maker)break;
+            if(!$maker)break;$price=(int)$maker['limit_price_cents'];}
             $qty=min((int)$i['quantity']-(int)$i['filled_quantity'],(int)$maker['quantity']-(int)$maker['filled_quantity']);
             $this->db->exec('SAVEPOINT book_fill');
-            try{$this->settle($bid?$i:$maker,$bid?$maker:$i,$qty,(int)$maker['limit_price_cents'],$bid?'buy':'sell',$batch,$now);$this->db->exec('RELEASE SAVEPOINT book_fill');}
+            try{$this->settle($bid?$i:$maker,$bid?$maker:$i,$qty,$price,$bid?'buy':'sell',$batch,$now);$this->db->exec('RELEASE SAVEPOINT book_fill');}
             catch(FillRejected $e){
                 $this->db->exec('ROLLBACK TO SAVEPOINT book_fill');
                 $this->cancelInstruction($e->instructionId,$e->error->tag,$now);
@@ -110,7 +133,25 @@ final class TradingEngine {
             }
             $i=$this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]);
         }
-        if($i['status']==='pending'&&$i['order_type']==='market')$this->cancelInstruction($id,(int)$i['filled_quantity']>0?'partial_no_liquidity':'no_liquidity',$now);
+        // IOC (and the rare FOK that lost liquidity to a rejected fill) cancel what is left; ROD keeps resting.
+        if($i['status']==='pending'&&self::tifOf($i)!=='ROD')$this->cancelInstruction($id,(int)$i['filled_quantity']>0?'partial_no_liquidity':'no_liquidity',$now);
+    }
+    /**
+     * Fill price against a resting market order, standing in for TWSE's conversion reference price: the best limit
+     * price on the resting order's own side, bounded by the incoming limit; without one, the incoming limit or the
+     * last price. Always inside today's band. $bid is true when the incoming order buys.
+     */
+    private function marketMakerPrice(string $symbol,bool $bid,?int $limit,int $lo,int $hi): int {
+        $best=$this->one('SELECT '.($bid?'MIN':'MAX').'(limit_price_cents) p FROM trade_instructions WHERE symbol=? AND status=\'pending\' AND order_type=\'limit\' AND side IN '.($bid?"('sell','short')":"('buy','cover')").' AND limit_price_cents BETWEEN ? AND ?',[$symbol,$lo,$hi])['p'];
+        $p=$best!==null?(int)$best:($limit??$this->lastPrice($symbol));
+        if($limit!==null)$p=$bid?min($p,$limit):max($p,$limit);
+        return max($lo,min($hi,$p));
+    }
+    /** ROD orders are valid for one Taipei trading day: at the first tick of a new day earlier pending orders lapse. */
+    public function expireDay(DateTimeImmutable $now): int {
+        $start=(new DateTimeImmutable(MarketRules::tradeDate($now).' 00:00:00',new DateTimeZone('Asia/Taipei')))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        $q=$this->db->prepare("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=?,reason='expired_end_of_day' WHERE status='pending' AND created_at<?");
+        $q->execute([$this->stamp($now),$start]);return $q->rowCount();
     }
     private function settle(array $buy,array $sell,int $qty,int $price,string $taker,int $batch,DateTimeImmutable $now): void {
         $amount=$qty*$price;$buyFee=MarketRules::fee($amount);$sellFee=MarketRules::fee($amount);
@@ -128,7 +169,8 @@ final class TradingEngine {
             $cur=$this->one('SELECT * FROM trade_instructions WHERE id=? FOR UPDATE',[$i['id']]);
             if($cur['status']!=='pending'||(int)$cur['quantity']-(int)$cur['filled_quantity']<$qty)throw new GameError('委託已不在簿上。','instruction_not_pending',409);
             $filled=(int)$cur['filled_quantity']+$qty;$left=(int)$cur['quantity']-$filled;
-            $reserved=($side==='buy'||$side==='short')&&$cur['order_type']==='limit'&&$left>0?$left*(int)$cur['limit_price_cents']+MarketRules::fee($left*(int)$cur['limit_price_cents']):0;
+            $basis=$cur['limit_price_cents']??$cur['protect_price_cents'];
+            $reserved=($side==='buy'||$side==='short')&&$basis!==null&&$left>0?$left*(int)$basis+MarketRules::fee($left*(int)$basis):0;
             $otherReserved=(int)$this->one("SELECT COALESCE(SUM(reserved_cash_cents),0) n FROM trade_instructions WHERE membership_id=? AND status='pending' AND id<>?",[$mid,$cur['id']])['n'];
             $cash=(int)$m['cash_cents'];$free=$cash-$otherReserved-$reserved;
             if($side==='buy'||$side==='sell'){
@@ -179,18 +221,18 @@ final class TradingEngine {
             extract($n);$comp=$this->one('SELECT * FROM competitions WHERE id=1');$m=$this->one('SELECT * FROM memberships WHERE competition_id=1 AND user_id=?',[$userId]);
             if(!$m)throw new GameError('Join the competition first.','not_joined',409);
             $existing=$this->one('SELECT * FROM trade_instructions WHERE membership_id=? AND idempotency_key=?',[$m['id'],$key]);$old=$existing?null:$this->one('SELECT * FROM orders WHERE membership_id=? AND idempotency_key=? AND instruction_id IS NULL',[$m['id'],$key]);
-            $result=['preview_only'=>true,'valid'=>true,'normalized_order'=>['symbol'=>$symbol,'side'=>$side,'quantity'=>$qty,'order_type'=>$type,'limit_price_cents'=>$limit,'idempotency_key'=>$key],'quote'=>null,'amount_basis'=>'existing_instruction','required_cash_cents'=>0,'reserved_shares'=>0,'immediate_quantity'=>0,'estimated_amount_cents'=>null,'estimated_fee_cents'=>0,'warnings'=>['Preview does not reserve funds or lock the order book; submission revalidates.']];
+            $result=['preview_only'=>true,'valid'=>true,'normalized_order'=>['symbol'=>$symbol,'side'=>$side,'quantity'=>$qty,'order_type'=>$type,'limit_price_cents'=>$limit,'time_in_force'=>$tif,'idempotency_key'=>$key],'quote'=>null,'amount_basis'=>'existing_instruction','required_cash_cents'=>0,'reserved_shares'=>0,'immediate_quantity'=>0,'estimated_amount_cents'=>null,'estimated_fee_cents'=>0,'warnings'=>['Preview does not reserve funds or lock the order book; submission revalidates.']];
             if($existing||$old){$row=$existing??$old;if($row['request_hash']!==$hash)throw new GameError('Key already used with different content.','key_conflict',409);$i=$existing?$this->view($existing):$this->legacyView($old);return array_replace($result,['expected_status'=>$i['status'],'existing_instruction'=>$i,'estimated_amount_cents'=>$i['amount_cents']??null]);}
             $now=$this->elapsedNow($now,$clockStarted);
             $this->checkCompetition($comp,$now);
-            $f=$this->feasibility((int)$m['id'],compact('symbol','side','qty','type','limit'),$now);$b=$this->one('SELECT slot_at FROM market_batches WHERE id=?',[$f['batch']]);$w=$f['walk'];
+            $f=$this->feasibility((int)$m['id'],compact('symbol','side','qty','type','limit','tif'),$now);$b=$this->one('SELECT slot_at FROM market_batches WHERE id=?',[$f['batch']]);$w=$f['walk'];
             $rest=$qty-$w['quantity'];
-            $status=$rest===0?'filled':($type==='limit'?($w['quantity']>0?'partially_filled_then_resting':'pending'):'partially_filled');
+            $status=$rest===0?'filled':($tif==='ROD'?($w['quantity']>0?'partially_filled_then_resting':'pending'):'partially_filled');
             $book=$this->book($symbol);
             return array_replace($result,[
                 'quote'=>['batch_id'=>$f['batch'],'price_cents'=>$this->lastPrice($symbol),'at'=>(new DateTimeImmutable($b['slot_at'],new DateTimeZone('UTC')))->format(DATE_ATOM),'best_bid_cents'=>$book['bids'][0]['price_cents']??null,'best_ask_cents'=>$book['asks'][0]['price_cents']??null,'limit_down_cents'=>$f['low'],'limit_up_cents'=>$f['high'],'reference_cents'=>$f['ref']],
                 'expected_status'=>$status,'immediate_quantity'=>$w['quantity'],'average_price_cents'=>$w['quantity']?intdiv($w['amount']+intdiv($w['quantity'],2),$w['quantity']):null,
-                'required_cash_cents'=>in_array($side,['buy','short'],true)?($type==='limit'?$f['reserve']:$w['amount']+$w['fee']):0,'reserved_shares'=>in_array($side,['sell','cover'],true)?$qty:0,
+                'required_cash_cents'=>in_array($side,['buy','short'],true)?($type==='limit'||$f['protect']!==null?$f['reserve']:$w['amount']+$w['fee']):0,'reserved_shares'=>in_array($side,['sell','cover'],true)?$qty:0,
                 'estimated_amount_cents'=>$w['amount']+($type==='limit'?$rest*$limit:0),'estimated_fee_cents'=>$w['fee']+($type==='limit'&&$rest>0?MarketRules::fee($rest*$limit):0),
                 'amount_basis'=>$type==='limit'&&$rest>0?($w['quantity']?'order_book_then_limit_price':'limit_price'):'order_book']);
         });
@@ -226,7 +268,7 @@ final class TradingEngine {
         return ['reserved_cash_cents'=>$reserved,'available_cash_cents'=>(int)$m['cash_cents']-$reserved,'available_quantity'=>(int)($p['quantity']??0)-(int)($q['sell']??0),'cover_quantity'=>(int)($s['quantity']??0)-(int)($q['cover']??0)];
     }
     public function instructions(int $mid): array {
-        // GTC instructions remain actionable regardless of the size of completed history.
+        // Pending (ROD) instructions remain actionable regardless of the size of completed history.
         $rows=array_merge(
             $this->all("SELECT * FROM trade_instructions WHERE membership_id=? AND status='pending'",[$mid]),
             $this->all("SELECT * FROM trade_instructions WHERE membership_id=? AND status<>'pending' ORDER BY id DESC LIMIT 100",[$mid])
@@ -287,7 +329,8 @@ final class TradingEngine {
             }
             // Only quotes that now cross someone else's resting order need the matcher.
             $opp=$this->one('SELECT '.($side==='buy'?'MIN':'MAX').'(limit_price_cents) p FROM trade_instructions WHERE symbol=? AND status="pending" AND order_type="limit" AND side IN '.($side==='buy'?"('sell','short')":"('buy','cover')").' AND membership_id<>?',[$symbol,$mid])['p'];
-            if($opp!==null)foreach($touched as $id=>$price)if($side==='buy'?$price>=(int)$opp:$price<=(int)$opp)$this->match((int)$id,$batch,$now);
+            $waiting=(bool)$this->one('SELECT 1 x FROM trade_instructions WHERE symbol=? AND status="pending" AND order_type="market" AND side IN '.($side==='buy'?"('sell','short')":"('buy','cover')").' AND membership_id<>? LIMIT 1',[$symbol,$mid]);
+            foreach($touched as $id=>$price)if($waiting||($opp!==null&&($side==='buy'?$price>=(int)$opp:$price<=(int)$opp)))$this->match((int)$id,$batch,$now);
         }
     }
     /** Cash (bids) or shares (asks) a ladder step adds to what is reserved (negative = releases); orders requote updates. */
@@ -322,7 +365,7 @@ final class TradingEngine {
     private function cancelInstruction(int $id,string $reason,DateTimeImmutable $now): void {$this->run("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=?,reason=? WHERE id=? AND status='pending'",[$this->stamp($now),$reason,$id]);}
     private function view(array $i): array {
         $r=[];foreach(['id','quantity','filled_quantity'] as $k)$r[$k]=(int)$i[$k];$r['instruction_id']=$r['id'];foreach(['symbol','side','order_type','status','reason'] as $k)$r[$k]=$i[$k];$r['company_name']=$this->market['companies'][$i['symbol']]['name']??$i['symbol'];$r['limit_price_cents']=$i['limit_price_cents']===null?null:(int)$i['limit_price_cents'];$r['order_id']=$i['order_id']===null?null:(int)$i['order_id'];foreach(['created_at','completed_at'] as $k)$r[$k]=$i[$k]===null?null:(new DateTimeImmutable($i[$k],new DateTimeZone('UTC')))->format(DATE_ATOM);
-        $r['reserved_cash_cents']=(int)$i['reserved_cash_cents'];
+        $r['reserved_cash_cents']=(int)$i['reserved_cash_cents'];$r['time_in_force']=self::tifOf($i);
         if((int)$i['filled_quantity']>0){
             $o=$this->one('SELECT SUM(quantity) q,SUM(amount_cents) a,SUM(fee_cents) f,MAX(source) s,COUNT(*) n FROM orders WHERE instruction_id=?',[$i['id']]);
             if((int)$o['n']===0&&$i['order_id']){$o=$this->one('SELECT quantity q,amount_cents a,fee_cents f,source s,1 n FROM orders WHERE id=?',[$i['order_id']]);}

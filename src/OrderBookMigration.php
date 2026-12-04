@@ -33,6 +33,8 @@ final class OrderBookMigration {
         if(!self::column($db,'companies','long_run_cents')){$db->exec("ALTER TABLE companies ADD COLUMN long_run_cents INT NULL COMMENT 'value the fundamental slowly returns to'");}
         $db->exec('UPDATE companies c SET long_run_cents=COALESCE((SELECT p.price_cents FROM prices p WHERE p.symbol=c.symbol ORDER BY p.batch_id DESC LIMIT 1),c.initial_price_cents) WHERE long_run_cents IS NULL');
         CompanyProfiles::ensureColumns($db);
+        // Time in force (2026-12-04). NULL on older rows means the behaviour they were placed with: limit=ROD, market=IOC.
+        if(!self::column($db,'trade_instructions','time_in_force'))$db->exec("ALTER TABLE trade_instructions ADD COLUMN time_in_force ENUM('ROD','IOC','FOK') NULL COMMENT 'NULL: limit=ROD, market=IOC', ADD COLUMN protect_price_cents INT NULL COMMENT 'market ROD: price its cash reservation is based on (limit-up of the day)'");
         // Chart volume per bucket reads fills by symbol and time.
         if(!$db->query("SHOW INDEX FROM trade_fills WHERE Key_name='fills_symbol_time'")->fetch())$db->exec('ALTER TABLE trade_fills ADD INDEX fills_symbol_time(competition_id,symbol,created_at)');
         self::statements($db,'orderbook-guards.sql');

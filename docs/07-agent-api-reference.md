@@ -25,7 +25,7 @@ Base URL: `https://rightclickhohoho.dpdns.org/agent-api.php`
 
 未加入時 `membership`/`portfolio` 為 null，訂單為空陣列。所有價格及金額為整數分；`quantity` 必須是 1–1,000,000 的 JSON 整數。`side` 為 `buy`／`sell`／`short`／`cover`（買進／賣出／放空／買回），股票代號請取自 market 回應。時間使用 UTC ISO 8601。
 
-`order_type` 預設 `market`；指定 `limit` 時必須提供整數 `limit_price_cents`（至少 100 分）。買進／買回於報價不高於限價時成交；賣出／放空於報價不低於限價時成交。每 5 秒報價後依時間順序全數撮合，以報價成交；不支援部分成交。限價委託會持續保留至成交或撤單。
+`time_in_force`（2026-12-04）比照台股逐筆交易：`ROD` 當日有效（台北日期結束自動取消，`expired_end_of_day`）、`IOC` 立即成交否則取消剩餘、`FOK` 必須立即全部成交否則整筆拒絕（`fok_not_filled`）。預設限價 `ROD`、市價 `IOC`。市價 `ROD` 未成交的部分以市價單留在委託簿，優先於所有限價單成交，成交價為同側最佳限價，並以當日漲停價圈存資金。`order_type` 預設 `market`；指定 `limit` 時必須提供整數 `limit_price_cents`（至少 100 分）。買進／買回於報價不高於限價時成交；賣出／放空於報價不低於限價時成交。每 5 秒報價後依時間順序全數撮合，以報價成交；不支援部分成交。限價委託會持續保留至成交或撤單。
 
 下單回應中的 `order.status` 為 `pending`／`filled`／`cancelled`，不能將 HTTP 200 當成已成交。`instruction_id` 永遠是委託 ID，撤單使用此值；已成交回應的 `id` 保留為實際成交 ID，以相容舊介面。尚未成交時沒有成交價與金額，稽核也不會誤填成交外鍵。
 

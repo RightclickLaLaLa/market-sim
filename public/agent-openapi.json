@@ -1112,6 +1112,14 @@
             ],
             "default": "market"
           },
+          "time_in_force": {
+            "enum": [
+              "ROD",
+              "IOC",
+              "FOK"
+            ],
+            "description": "TWSE time in force. Default: ROD for limit, IOC for market. ROD rests until filled or the end of the Taipei trading day; a market ROD remainder rests as a market order (priority over limits, cash reserved at limit-up). IOC cancels what does not fill at once. FOK fills completely or is rejected (fok_not_filled)."
+          },
           "limit_price_cents": {
             "type": "integer",
             "minimum": 100,
@@ -1381,6 +1389,13 @@
             "enum": [
               "market",
               "limit"
+            ]
+          },
+          "time_in_force": {
+            "enum": [
+              "ROD",
+              "IOC",
+              "FOK"
             ]
           },
           "quantity": {
@@ -2004,6 +2019,13 @@
               "limit"
             ]
           },
+          "time_in_force": {
+            "enum": [
+              "ROD",
+              "IOC",
+              "FOK"
+            ]
+          },
           "quantity": {
             "type": "integer",
             "minimum": 1,
@@ -2118,6 +2140,14 @@
               "limit"
             ],
             "default": "market"
+          },
+          "time_in_force": {
+            "enum": [
+              "ROD",
+              "IOC",
+              "FOK"
+            ],
+            "description": "TWSE time in force. Default: ROD for limit, IOC for market. ROD rests until filled or the end of the Taipei trading day; a market ROD remainder rests as a market order (priority over limits, cash reserved at limit-up). IOC cancels what does not fill at once. FOK fills completely or is rejected (fok_not_filled)."
           },
           "limit_price_cents": {
             "type": "integer",
