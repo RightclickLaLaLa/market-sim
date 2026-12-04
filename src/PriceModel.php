@@ -5,13 +5,15 @@ use Random\Randomizer;
 /**
  * Hidden fair value of one stock, updated every tick (price model v4).
  *
- *   fair = anchor x (1 + transient / 10000)
+ *   fair = anchor x (1 + (trend + transient) / 10000)
  *
  * - anchor: the company's fundamental value. Only news moves it (a permanent share of each event's impact),
  *   plus a very slow pull toward the company's long-run value so prices cannot random-walk to nothing.
  * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 3 minutes), takes the rest of
  *   each news impact (an overreaction that fades) and a small Gaussian shock every tick, part of it shared by the
  *   whole market. This gives visible intraday movement without the drift of the old random walk.
+ * - trend: a slower sentiment wave in basis points (half-life TREND_HALF_LIFE_TICKS), so a day has a few
+ *   multi-hour rises and falls instead of only minute-scale noise. It also mean-reverts, so it cannot drift away.
  * The result stays inside the day's limit band and moves at most RETURN_LIMIT_BPS per tick.
  */
 final class PriceModel {
@@ -24,6 +26,10 @@ final class PriceModel {
     public const TRANSIENT_SD_BPS=100;
     /** Share of the transient shock variance that is common to all stocks (market factor). */
     public const MARKET_VARIANCE_PCT=30;
+    /** Multi-hour trend: half-life, long-run standard deviation and market-factor share of its variance. */
+    public const TREND_HALF_LIFE_TICKS=720;
+    public const TREND_SD_BPS=200;
+    public const TREND_MARKET_VARIANCE_PCT=40;
     /** Half-life of the pull from the fundamental value back to the long-run value. */
     public const LONG_RUN_HALF_LIFE_DAYS=5;
 
@@ -34,30 +40,40 @@ final class PriceModel {
         $u=$random->getFloat(PHP_FLOAT_EPSILON,1.0);$v=$random->getFloat(0.0,1.0);
         return sqrt(-2*log($u))*cos(2*M_PI*$v);
     }
+    public static function trendPersistence(): float {return 2**(-1/self::TREND_HALF_LIFE_TICKS);}
     /** Shocks for one tick: a market draw shared by every symbol and one idiosyncratic draw per symbol (in bps). */
     public static function shocks(Randomizer $random,array $symbols): array {
-        $sd=self::shockSd();$market=self::gaussian($random)*$sd*sqrt(self::MARKET_VARIANCE_PCT/100);$idio=$sd*sqrt(1-self::MARKET_VARIANCE_PCT/100);
+        return self::factorShocks($random,$symbols,self::shockSd(),self::MARKET_VARIANCE_PCT);
+    }
+    /** Trend shocks for one tick, sized so the trend's stationary spread is TREND_SD_BPS. */
+    public static function trendShocks(Randomizer $random,array $symbols): array {
+        $p=self::trendPersistence();return self::factorShocks($random,$symbols,self::TREND_SD_BPS*sqrt(1-$p*$p),self::TREND_MARKET_VARIANCE_PCT);
+    }
+    private static function factorShocks(Randomizer $random,array $symbols,float $sd,int $marketPct): array {
+        $market=self::gaussian($random)*$sd*sqrt($marketPct/100);$idio=$sd*sqrt(1-$marketPct/100);
         $out=[];foreach($symbols as $s)$out[$s]=$market+self::gaussian($random)*$idio;return $out;
     }
     /**
-     * @param array{anchor:float,transient:float,fair:int} $state previous tick
+     * @param array{anchor:float,transient:float,fair:int,trend?:float} $state previous tick
      * @param int $impactBps active news impact this tick (already capped)
      * @param float $shockBps transient shock this tick
      * @param array{low:int,high:int} $band today's limit band
-     * @return array{anchor:float,transient:float,fair:int}
+     * @param float $trendShockBps trend shock this tick
+     * @return array{anchor:float,transient:float,fair:int,trend:float}
      */
-    public static function step(array $state,int $impactBps,float $shockBps,int $longRun,array $band): array {
+    public static function step(array $state,int $impactBps,float $shockBps,int $longRun,array $band,float $trendShockBps=0.0): array {
         $anchor=max(100.0,(float)$state['anchor']);$news=$impactBps*self::NEWS_SCALE_PCT/100;
         $pull=log(max(100,$longRun)/$anchor)*(1-2**(-1/(self::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS)))*10000;
         // The anchor keeps sub-cent precision: the long-run pull is far below a cent per tick.
         $anchor=max(100.0,$anchor*(1+($news*self::NEWS_PERMANENT_PCT/100+$pull)/10000));
         $transient=self::persistence()*(float)$state['transient']+$news*(100-self::NEWS_PERMANENT_PCT)/100+$shockBps;
-        $target=(int)round($anchor*(1+$transient/10000));
+        $trend=self::trendPersistence()*(float)($state['trend']??0)+$trendShockBps;
+        $target=(int)round($anchor*(1+($trend+$transient)/10000));
         $previous=(int)$state['fair'];
         $fair=max(MarketRules::priceAfter($previous,-MarketRules::RETURN_LIMIT_BPS),min(MarketRules::priceAfter($previous,MarketRules::RETURN_LIMIT_BPS),$target));
         $fair=max($band['low'],min($band['high'],$fair));
         // Keep the stored transient consistent with what was published when a cap bound the move.
-        if($fair!==$target)$transient=($fair/$anchor-1)*10000;
-        return ['anchor'=>$anchor,'transient'=>$transient,'fair'=>$fair];
+        if($fair!==$target)$transient=($fair/$anchor-1)*10000-$trend;
+        return ['anchor'=>$anchor,'transient'=>$transient,'fair'=>$fair,'trend'=>$trend];
     }
 }

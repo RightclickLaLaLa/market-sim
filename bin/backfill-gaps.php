@@ -1,22 +1,24 @@
 <?php
 declare(strict_types=1);
 // Fills the quote history while the server was off (gaps longer than --min-gap seconds between batches; the
-// first hours of the game ticked every 30 s, so those regular 30 s steps are not gaps)
+// first hours of the game ticked every 30 s, so up to the last 30 s step only gaps longer than 30 s count)
 // with simulated prices, so charts have no blank stretches. Each gap gets a path that starts at the last real
 // quote, ends at the first real quote after the gap, and in between moves like price model v4 at medium volatility:
-// fading sentiment (shared market factor plus per-stock noise), news-like bumps on one stock, its sector or the
+// fading sentiment (shared market factor plus per-stock noise), the multi-hour trend wave, news-like bumps on one stock, its sector or the
 // whole market, a slow random fundamental drift, stale last-trade ticks, the 2.5%-per-tick cap and the daily +-10% band.
 // Only prices/market_batches (and, via triggers, price_bars_1m) are written. No trades, orders, cash or events.
 // Every filled gap is recorded in history_backfills so simulated history can be told apart from real ticks.
-// Usage: php bin/backfill-gaps.php [--apply] [--min-gap=30] [--seed=20261204]   (without --apply: dry run)
+// --redo first deletes every earlier fill listed in history_backfills (real quotes are never touched) and draws it again,
+// e.g. after the price model changed.
+// Usage: php bin/backfill-gaps.php [--apply] [--redo] [--min-gap=10] [--seed=20261204]   (without --apply: dry run)
 require dirname(__DIR__).'/src/game-bootstrap.php';
 use MarketSim\MarketRules;
 use MarketSim\PriceModel;
 use Random\Randomizer;
 use Random\Engine\Mt19937;
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
-$opt=getopt('',['apply','min-gap:','seed:']);
-$apply=isset($opt['apply']);$minGap=max(10,(int)($opt['min-gap']??30));$seed=(int)($opt['seed']??20261204);
+$opt=getopt('',['apply','redo','min-gap:','seed:']);
+$apply=isset($opt['apply']);$redo=isset($opt['redo']);$minGap=max(5,(int)($opt['min-gap']??10));$seed=(int)($opt['seed']??20261204);
 $step=MarketRules::TICK_SECONDS;
 ini_set('memory_limit','2G');
 $db=gameDb();
@@ -27,11 +29,35 @@ if($apply)$db->exec("CREATE TABLE IF NOT EXISTS history_backfills (
  UNIQUE(competition_id,gap_from), FOREIGN KEY(competition_id) REFERENCES competitions(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='simulated quote history written for server downtime'");
 
+if($redo){
+    $old=$db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='history_backfills'")->fetchColumn()
+        ?$db->query('SELECT id,gap_from,gap_to FROM history_backfills WHERE competition_id=1 ORDER BY gap_from')->fetchAll(PDO::FETCH_ASSOC):[];
+    $count=0;foreach($old as $b)$count+=(int)$db->query("SELECT COUNT(*) FROM market_batches WHERE competition_id=1 AND slot_at>'{$b['gap_from']}' AND slot_at<'{$b['gap_to']}'")->fetchColumn();
+    printf("redo: %d earlier fills, %d simulated slots %s
+",count($old),$count,$apply?'deleted':'would be deleted');
+    if($apply)foreach($old as $b){
+        // Strictly inside the recorded gap, so the real quotes at both ends stay; 10-minute chunks keep transactions short.
+        for($t=new DateTimeImmutable($b['gap_from'],new DateTimeZone('UTC'));$t<new DateTimeImmutable($b['gap_to'],new DateTimeZone('UTC'));$t=$t->modify('+10 minutes')){
+            $lo=$t->format('Y-m-d H:i:s');$hi=min($t->modify('+10 minutes')->format('Y-m-d H:i:s'),$b['gap_to']);
+            $db->beginTransaction();
+            try{
+                // First chunk starts after the real quote at gap_from; later chunks include their start slot.
+                $range="competition_id=1 AND slot_at".($lo===$b['gap_from']?'>':'>=')."'$lo' AND slot_at<'$hi'";
+                $db->exec("DELETE p FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.$range");
+                $db->exec("DELETE FROM market_batches WHERE $range");
+                $db->commit();
+            }catch(Throwable $e){$db->rollBack();throw $e;}
+        }
+        $db->prepare('DELETE FROM history_backfills WHERE id=?')->execute([$b['id']]);
+    }
+}
 $sectors=[];foreach($db->query('SELECT symbol,sector FROM companies ORDER BY symbol') as $c)$sectors[$c['sector']][]=$c['symbol'];
 $symbols=array_merge(...array_values($sectors));sort($symbols);
 $gaps=$db->query("SELECT prev_id,id,prev_slot,slot_at,TIMESTAMPDIFF(SECOND,prev_slot,slot_at) gap FROM (
   SELECT id,slot_at,LAG(slot_at) OVER w prev_slot,LAG(id) OVER w prev_id FROM market_batches WHERE competition_id=1 WINDOW w AS (ORDER BY slot_at)) x
-  WHERE TIMESTAMPDIFF(SECOND,prev_slot,slot_at)>$minGap ORDER BY slot_at")->fetchAll(PDO::FETCH_ASSOC);
+  WHERE TIMESTAMPDIFF(SECOND,prev_slot,slot_at)>$minGap
+    AND (TIMESTAMPDIFF(SECOND,prev_slot,slot_at)>30 OR slot_at>(SELECT COALESCE(MAX(slot_at),'1970-01-01') FROM (SELECT slot_at,LAG(slot_at) OVER (ORDER BY slot_at) p FROM market_batches WHERE competition_id=1) f WHERE TIMESTAMPDIFF(SECOND,p,slot_at)=30))
+  ORDER BY slot_at")->fetchAll(PDO::FETCH_ASSOC);
 $quote=$db->prepare('SELECT symbol,price_cents FROM prices WHERE batch_id=?');
 $utc=new DateTimeZone('UTC');
 $totalSlots=0;
@@ -73,12 +99,12 @@ printf("%s: %d gaps, %d slots, %d quotes\n",$apply?'filled':'dry run',count($gap
 
 /**
  * One gap, all symbols. log price = straight line from p0 to p1 + Brownian bridge (fundamental drift)
- * + bridged sentiment (OU process of PriceModel v4 with news bumps), clamped to the daily band; 40% of ticks
+ * + bridged sentiment (OU process of PriceModel v4 with news bumps) + bridged multi-hour trend, clamped to the daily band; 40% of ticks
  * repeat the previous price like a stale last trade. Index 0 is the real start, index N the real end.
  * @return array<string,array<int,int>> price per symbol per slot 1..N-1
  */
 function simulate(Randomizer $r,array $symbols,array $sectors,array $p0,array $p1,int $N,DateTimeImmutable $from,int $step): array {
-    $phi=PriceModel::persistence();$dailySd=0.03;$walkSd=$dailySd/sqrt(86400/$step);
+    $phi=PriceModel::persistence();$phiT=PriceModel::trendPersistence();$dailySd=0.03;$y=array_fill_keys($symbols,0.0);$ys=[];$walkSd=$dailySd/sqrt(86400/$step);
     $x=array_fill_keys($symbols,0.0);$w=array_fill_keys($symbols,0.0);$xs=[];$ws=[];
     $news=[];$nextNews=intdiv(MarketRules::nextEventGap($r),$step);
     for($k=1;$k<=$N;$k++){
@@ -90,12 +116,13 @@ function simulate(Randomizer $r,array $symbols,array $sectors,array $p0,array $p
             $nextNews=$k+intdiv(MarketRules::nextEventGap($r),$step);
         }
         $news=array_values(array_filter($news,fn($e)=>$e['until']>=$k));
-        $shock=PriceModel::shocks($r,$symbols);
+        $shock=PriceModel::shocks($r,$symbols);$trendShock=PriceModel::trendShocks($r,$symbols);
         foreach($symbols as $s){
             $impulse=0;foreach($news as $e)if(in_array($s,$e['targets'],true))$impulse+=$e['bps'];
             $x[$s]=$phi*$x[$s]+$impulse*PriceModel::NEWS_SCALE_PCT/100+$shock[$s];
             $w[$s]+=PriceModel::gaussian($r)*$walkSd;
-            $xs[$s][$k]=$x[$s];$ws[$s][$k]=$w[$s];
+            $y[$s]=$phiT*$y[$s]+$trendShock[$s];
+            $xs[$s][$k]=$x[$s]+$y[$s];$ws[$s][$k]=$w[$s];
         }
     }
     $out=[];

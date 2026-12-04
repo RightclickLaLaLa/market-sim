@@ -45,14 +45,14 @@ function run(string $model,int $days,int $seed,array $symbols,array $start,array
                 $events++;$e['until']=$tick+$e['ticks'];$active[]=$e;
             }
             $active=array_values(array_filter($active,fn($e)=>$e['until']>$tick));
-            $shocks=$model==='v4'?PriceModel::shocks($r,$symbols):[];$m=$r->getInt(-20,20);
+            $shocks=$model==='v4'?PriceModel::shocks($r,$symbols):[];$trendShocks=$model==='v4'?PriceModel::trendShocks($r,$symbols):[];$m=$r->getInt(-20,20);
             foreach($symbols as $s){
                 $imp=0;foreach($active as $e)$imp+=$e['fx'][$s]??0;$imp=max(-180,min(180,$imp));
                 [$bl,$bh]=MarketRules::band($ref[$s]);
                 if($model==='deployed'){
                     $rev=intdiv(($ref[$s]-$fair[$s])*10000,$ref[$s]*100);
                     $fair[$s]=max($bl,min($bh,MarketRules::priceAfter($fair[$s],$imp+$m+$r->getInt(-60,60)+$rev)));
-                }else{$state[$s]=PriceModel::step($state[$s],$imp,$shocks[$s],$start[$s],['low'=>$bl,'high'=>$bh]);$fair[$s]=$state[$s]['fair'];}
+                }else{$state[$s]=PriceModel::step($state[$s],$imp,$shocks[$s],$start[$s],['low'=>$bl,'high'=>$bh],$trendShocks[$s]);$fair[$s]=$state[$s]['fair'];}
                 $hk=$s.intdiv($tick,720);$hr[$hk]=[min($hr[$hk][0]??PHP_INT_MAX,$fair[$s]),max($hr[$hk][1]??0,$fair[$s])];$hi[$s]=max($hi[$s],$fair[$s]);$lo[$s]=min($lo[$s],$fair[$s]);if($fair[$s]<=$bl||$fair[$s]>=$bh)$touch[$s]=true;
             }
         }

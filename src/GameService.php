@@ -92,7 +92,7 @@ final class GameService {
             //    transient sentiment; it stays inside the limit band. 2. Short margin calls. 3. Bots trade on the
             //    book around the fair value. 4. The published quote is the last traded price.
             $fair=[];$parts=[];$state=[];
-            $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));
+            $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));$trendShocks=PriceModel::trendShocks($this->random,array_column($previous,'symbol'));
             $longRun=array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol');
             // Active event impact for every symbol in one query. Events last at most a few minutes, so the
             // active_at range is bounded to the last hour (index on competition_id, active_at) instead of all history.
@@ -102,15 +102,15 @@ final class GameService {
                 $impact=(int)($impacts[$symbol]??0);
                 $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact));
                 $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
-                $prev=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'fair'=>$old];
-                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],(int)($longRun[$symbol]??$old),$band);
+                $prev=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];
+                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],(int)($longRun[$symbol]??$old),$band,$trendShocks[$symbol]);
                 $fair[$symbol]=$state[$symbol]['fair'];$parts[$symbol]=[(int)round($shocks[$symbol]),$impact];
             }
             $engine->marginCalls($batch,$slot);
             (new MarketBots($this->db,$engine,$this->random))->run($batch,$fair,$slot);
             foreach($previous as $row) {
                 $symbol=$row['symbol']; $price=(int)$row['price_cents']; $next=$engine->lastPrice($symbol);
-                $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps,fair_cents,anchor_cents,transient_bps) VALUES(?,?,?,?,?,?,?,?,?)',[$batch,$symbol,$next,(int)round(($next-$price)*10000/$price),$parts[$symbol][0],$parts[$symbol][1],$fair[$symbol],round($state[$symbol]['anchor'],4),(int)round($state[$symbol]['transient'])]);
+                $this->execute('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps,fair_cents,anchor_cents,transient_bps,trend_bps) VALUES(?,?,?,?,?,?,?,?,?,?)',[$batch,$symbol,$next,(int)round(($next-$price)*10000/$price),$parts[$symbol][0],$parts[$symbol][1],$fair[$symbol],round($state[$symbol]['anchor'],4),(int)round($state[$symbol]['transient']),round($state[$symbol]['trend'],4)]);
             }
             $this->execute('UPDATE competitions SET last_tick_at=?,next_tick_at=? WHERE id=1',[$this->sql($slot),$this->sql($slot->modify('+'.MarketRules::TICK_SECONDS.' seconds'))]);
         });

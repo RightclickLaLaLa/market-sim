@@ -9,6 +9,7 @@ use Random\Randomizer;
 use Random\Engine\Mt19937;
 $checks=0;
 function pm(bool $ok,string $label): void {global $checks;if(!$ok)throw new RuntimeException('FAIL: '.$label);$checks++;}
+$tick2=fn(array $s,float $trend)=>PriceModel::step($s,0,0.0,10000,['low'=>100,'high'=>PHP_INT_MAX],$trend);
 $wide=['low'=>100,'high'=>PHP_INT_MAX];$tick=fn(array $s,int $i,float $e,int $l,array $b=['low'=>100,'high'=>PHP_INT_MAX])=>PriceModel::step($s,$i,$e,$l,$b);
 
 // 1. Without news the transient settles around zero with the configured spread; the price stays in bounds.
@@ -40,6 +41,15 @@ $s=['anchor'=>10000,'transient'=>0.0,'fair'=>10000];$band=MarketRules::band(1000
 for($i=0;$i<200;$i++)$s=$tick($s,180,50.0,10000,$b);
 pm($s['fair']===$b['high'],'sustained good news stops at limit up');
 pm(abs($s['anchor']*(1+$s['transient']/10000)-$s['fair'])<2,'transient consistent with the capped price');
+
+// 4b. The multi-hour trend: stationary spread near TREND_SD_BPS, bounded, and it fades when shocks stop.
+$r=new Randomizer(new Mt19937(4));$s=['anchor'=>10000,'transient'=>0.0,'trend'=>0.0,'fair'=>10000];$ts=[];
+for($i=0;$i<200000;$i++){$s=$tick2($s,PriceModel::trendShocks($r,['A'])['A']);$ts[]=$s['trend'];}
+$tsd=sqrt(array_sum(array_map(fn($x)=>$x*$x,$ts))/count($ts));
+pm(abs($tsd-PriceModel::TREND_SD_BPS)<PriceModel::TREND_SD_BPS*0.3,"trend spread near target ($tsd bps)");
+pm(abs($s['fair']/$s['anchor']-1-($s['trend']+$s['transient'])/10000)<0.001,'fair value includes the trend');
+$s['trend']=500.0;for($i=0;$i<PriceModel::TREND_HALF_LIFE_TICKS;$i++)$s=$tick2($s,0.0);
+pm(abs($s['trend']-250)<1,'trend halves in one half-life');
 
 // 5. Event rules v4: weights, strength-matched headlines, no immediate repeats, random cadence.
 $market=require dirname(__DIR__).'/config/market.php';$p=new TemplateEventProvider($market,new Randomizer(new Mt19937(9)));
