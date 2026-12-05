@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim`：29 張表、57 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim`：31 張表、60 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
@@ -22,6 +22,9 @@ erDiagram
     companies ||--o{ daily_reference : "symbol"
     game_events ||--o{ event_impacts : "event_id"
     companies ||--o{ event_impacts : "symbol"
+    competitions ||--o{ fact_trading_daily : "competition_id"
+    dim_date ||--o{ fact_trading_daily : "trade_date"
+    companies ||--o{ fact_trading_daily : "symbol"
     competitions ||--o{ fill_volume_1m : "competition_id"
     companies ||--o{ fill_volume_1m : "symbol"
     memberships ||--o| final_results : "membership_id"
@@ -154,10 +157,30 @@ erDiagram
         date trade_date PK
         int ref_cents
     }
+    dim_date {
+        date date_key PK
+        smallint year
+        tinyint quarter
+        char month_key
+        date week_start
+        tinyint day_of_week
+        tinyint is_weekend
+    }
     event_impacts {
         char event_id PK,FK
         varchar symbol PK,FK
         int impact_bps
+    }
+    fact_trading_daily {
+        int competition_id PK,FK
+        date trade_date PK,FK
+        varchar symbol PK,FK
+        enum side PK
+        enum trader_type PK
+        int fills
+        bigint quantity
+        bigint turnover_cents
+        bigint fee_cents
     }
     fill_volume_1m {
         int competition_id PK,FK
@@ -328,6 +351,7 @@ erDiagram
         bigint order_id FK,UK
         enum time_in_force
         int protect_price_cents
+        enum channel
     }
     users {
         bigint id PK

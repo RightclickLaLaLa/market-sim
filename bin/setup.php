@@ -11,6 +11,7 @@ MarketSim\TradingMigration::migrate($db);
 MarketSim\MarketInterventionMigration::migrate($db);
 MarketSim\HistoryBars::migrate($db);
 MarketSim\OrderBookMigration::migrate($db);
+MarketSim\Warehouse::migrate($db);
 gameService($db)->seed(utcNow());
 $relationshipSchema=dirname(__DIR__).'/database/relationships.sql';
 if(is_file($relationshipSchema)){

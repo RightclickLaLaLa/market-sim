@@ -54,8 +54,8 @@ final class GameService {
         });
     }
 
-    public function order(int $userId,array $input,DateTimeImmutable $now): array {
-        $result=(new TradingEngine($this->db,$this->market))->order($userId,$input,$now);
+    public function order(int $userId,array $input,DateTimeImmutable $now,string $channel='web'): array {
+        $result=(new TradingEngine($this->db,$this->market))->order($userId,$input,$now,$channel);
         if($result['status']==='filled')$result['id']=$result['order_id'];
         return $result;
     }

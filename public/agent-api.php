@@ -53,7 +53,7 @@ try {
             $instruction=$game->cancelOrder($key['user_id'],$data['instruction_id'],$now);
             $orderId=$instruction['order_id']??null;$response=['ok'=>true,'instruction'=>$instruction];
         }
-        else{$order=$game->order($key['user_id'],$data,$now);$orderId=($order['status']??'filled')==='filled'?($order['order_id']??$order['id']??null):null;$response=['ok'=>true,'order'=>$order];}
+        else{$order=$game->order($key['user_id'],$data,$now,'api');$orderId=($order['status']??'filled')==='filled'?($order['order_id']??$order['id']??null):null;$response=['ok'=>true,'order'=>$order];}
         }
         $status=200;
     } else {header('Allow: GET, POST');throw new MarketSim\GameError('僅支援 GET 與 POST。','method_not_allowed',405);}

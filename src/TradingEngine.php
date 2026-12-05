@@ -17,10 +17,11 @@ use DateTimeZone;
 final class TradingEngine {
     public function __construct(private PDO $db,private array $market) {}
 
-    public function order(int $userId,array $input,DateTimeImmutable $now): array {
+    /** @param string $channel 'web' (site) or 'api' (agent key); recorded for the trading fact table. */
+    public function order(int $userId,array $input,DateTimeImmutable $now,string $channel='web'): array {
         $clockStarted=hrtime(true);
         extract($this->normalize($userId,$input));
-        return $this->tx(function()use($userId,$symbol,$side,$qty,$type,$limit,$tif,$key,$hash,$now,$clockStarted){
+        return $this->tx(function()use($userId,$symbol,$side,$qty,$type,$limit,$tif,$key,$hash,$now,$clockStarted,$channel){
             $comp=$this->one('SELECT * FROM competitions WHERE id=1 FOR UPDATE');
             $m=$this->one('SELECT * FROM memberships WHERE competition_id=1 AND user_id=? FOR UPDATE',[$userId]);
             if(!$m)throw new GameError('請先加入競賽。','not_joined',409);$mid=(int)$m['id'];
@@ -35,7 +36,7 @@ final class TradingEngine {
             $now=$this->elapsedNow($now,$clockStarted);
             $this->checkCompetition($comp,$now);
             $f=$this->feasibility($mid,compact('symbol','side','qty','type','limit','tif'),$now);
-            $id=$this->insertInstruction($mid,$symbol,$side,$type,$qty,$limit,$f['reserve'],$key,$hash,$now,null,$tif,$f['protect']);
+            $id=$this->insertInstruction($mid,$symbol,$side,$type,$qty,$limit,$f['reserve'],$key,$hash,$now,null,$tif,$f['protect'],$channel);
             $this->match($id,$f['batch'],$now);
             return $this->view($this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]));
         });
@@ -106,9 +107,9 @@ final class TradingEngine {
         foreach($rows as $row){if($left===0)break;$take=min($left,(int)$row['q']);$best??=(int)$row['p'];$amount+=$take*(int)$row['p'];$fee+=MarketRules::fee($take*(int)$row['p']);$left-=$take;}
         return ['quantity'=>$qty-$left,'amount'=>$amount,'fee'=>$fee,'best_price_cents'=>$best];
     }
-    private function insertInstruction(int $mid,string $symbol,string $side,string $type,int $qty,?int $limit,int $reserve,string $key,string $hash,DateTimeImmutable $now,?string $reason=null,?string $tif=null,?int $protect=null): int {
+    private function insertInstruction(int $mid,string $symbol,string $side,string $type,int $qty,?int $limit,int $reserve,string $key,string $hash,DateTimeImmutable $now,?string $reason=null,?string $tif=null,?int $protect=null,?string $channel=null): int {
         $tif??=self::defaultTif($type);
-        $this->run('INSERT INTO trade_instructions(membership_id,symbol,side,order_type,quantity,limit_price_cents,reserved_cash_cents,idempotency_key,request_hash,created_at,reason,time_in_force,protect_price_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[$mid,$symbol,$side,$type,$qty,$limit,$reserve,$key,$hash,$this->stamp($now),$reason,$tif,$protect]);
+        $this->run('INSERT INTO trade_instructions(membership_id,symbol,side,order_type,quantity,limit_price_cents,reserved_cash_cents,idempotency_key,request_hash,created_at,reason,time_in_force,protect_price_cents,channel) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$mid,$symbol,$side,$type,$qty,$limit,$reserve,$key,$hash,$this->stamp($now),$reason,$tif,$protect,$channel]);
         return (int)$this->db->lastInsertId();
     }
     /** Trades an instruction against the opposite side of the book until it is filled, the book runs out, or limits stop it. */

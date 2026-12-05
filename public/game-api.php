@@ -7,6 +7,13 @@ function gameReply(int $status,array $body): never { http_response_code($status)
 try {
     // Public history bypasses sessions, account lookups and full market snapshots.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService(gameDb()))->query($_GET,utcNow()));
+    // Public market analysis (aggregates only, no account data): OLAP reports over the star schema.
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='analytics')gameReply(200,(new MarketSim\Warehouse(gameDb()))->report($_GET));
+    // Data mining results are cached for a minute: they scan up to a day of orders and the page is public.
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='mining'){
+        $report=$_GET['report']??'';if(!is_string($report)||!in_array($report,MarketSim\MarketMining::REPORTS,true))gameReply(422,['error'=>'分析報表不存在。','code'=>'invalid_report']);
+        gameReply(200,MarketSim\ResultCache::remember('mining-'.$report,60,fn()=>(new MarketSim\MarketMining(gameDb()))->report($report)));
+    }
     session_start(webSessionOptions());
     $userId=isset($_SESSION['user_id'])?(int)$_SESSION['user_id']:null;
     $db=gameDb();

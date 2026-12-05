@@ -12,6 +12,8 @@
 
 **課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、1 分鐘 K 線彙總表、負載測試）、[ER 圖](docs/er-diagram.md)。
 
+**市場分析頁與課程示範**（報告 5.1、6.1、7.2、7.3、9.1.1、9.4、9.5 節）：網頁「市場分析」（`#analytics`，未登入可看）以星狀綱要事實表 `fact_trading_daily`（`database/warehouse.sql`、`src/Warehouse.php`，`trade_fills` 觸發器維護）提供 ROLLUP 上捲／下鑽與 CUBE 交叉表，下半部是資料探勘（迴歸、異常偵測、相關分群、k-means、關聯規則；`src/MarketMining.php`，結果快取 60 秒）。委託表的 `channel` 欄區分網頁與 API（Agent）下單。命令列示範：`bin/transaction-demo.php`（兩階段鎖、死結、隔離等級，僅測試庫）、`bin/pitr-drill.php`（備份＋binlog 時間點還原，僅測試庫）、`bin/nosql-demo.php`（JSON_TABLE 與遞迴 CTE 圖形查詢，唯讀）。
+
 **委託簿市場（2026-12-02，整合組員 Tim 版本的優點）**：價格改由委託簿撮合決定（價格→時間優先、可部分成交、不與自己成交），每筆成交買賣雙方各收 0.0399% 手續費，漲跌停為台北日期參考價 ±10%。5 個市場機器人（造市商、散戶、動能派、價值派、恐慌賣壓）提供流動性，和玩家走同一套撮合與手續費、不列入排名；原本的事件與雜訊改為推動機器人參考的隱藏合理價。行情頁有五檔委託簿（點價格帶入限價）與公開成交明細，成交頁可下載 CSV。資料庫層另有 5 個防護觸發器（`database/orderbook-guards.sql`）與 14 項一致性稽核（`src/IntegrityAudit.php`）。Agent API 升為 3.0.0。設計與量測見報告 9.2 節。
 
 **1 分鐘 K 線彙總表**：`price_bars_1m` 由 `prices` 上的觸發器在同一筆交易中維護（`database/history-bars.sql`、`src/HistoryBars.php`）。走勢圖的間隔是 60 秒以上時改讀這張表，完整歷史查詢約從 330 ms 降到 50 ms；`tests/history-bars.php` 會確認它和原始報價逐筆一致（唯讀，正式庫也可以跑）。整小時倍數的間隔再改讀 `price_bars_1h`（全部歷史約 235 → 25 ms），成交量讀每分鐘成交量表 `fill_volume_1m`（由 `trade_fills` 的觸發器維護），首頁快照的查詢從 97 個合併成 33 個；量測見 `docs/29-database-course-report.md` 第 7.1 節。建立觸發器需要 MySQL 的 `log_bin_trust_function_creators=1`，`scripts/setup-local.ps1` 產生的設定檔已經包含這一項。
@@ -169,6 +171,8 @@ python tests/trading-concurrency.py $php
 & $php tests/time-in-force.php
 & $php tests/market.php
 & $php tests/linked-market.php
+& $php tests/warehouse.php
+& $php tests/mining.php
 Remove-Item Env:MARKET_DB_CONFIG
 ```
 
