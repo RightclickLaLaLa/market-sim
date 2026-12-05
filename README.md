@@ -131,6 +131,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-services.p
 
 **備份與還原：** `scripts/backup.ps1` 隨時可手動執行。設定系統環境變數 `MARKET_BACKUP_COPY_TO`（例如外接硬碟或雲端同步資料夾），每份備份就會另外複製一份到那裡。`scripts/restore.ps1 -BackupFile <檔案>` 預設還原到獨立的 `market_sim_restore` 供檢查；要覆蓋正式資料庫必須先停站，並加 `-Database market_sim -Force`。
 
+**Demo 當天：** 檢查清單、暖機與狀況處理見 [docs/30-demo-runbook.md](docs/30-demo-runbook.md)。寫入負載測試：`php tests/load-write.php run 40 30`（只能對測試庫執行，最多 40 條連線）。
+
 **負載測試：** `python tests/load-test.py http://127.0.0.1:8080 150 25` 模擬 150 位每秒輪詢的訪客（唯讀）。實測：舊 PHP 內建伺服器 50 人時中位數 1.4 秒、p95 12.5 秒；Apache 在 150 人時中位數 48 毫秒、約 125 req/s、零錯誤。
 
 Cloudflare 主網域根路由轉到本機 8080，原 `/rpc`、`/relayer`、`/ai` 路由保留。公開 HTTP 會轉成 HTTPS，session 使用 Secure／HttpOnly／SameSite。Cloudflared 原本就是自動啟動的服務。Apache 日誌在 `work/runtime/apache/logs`，每天換一個檔案。

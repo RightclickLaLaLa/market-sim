@@ -6,10 +6,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 final class AuthLimits {
     public int $retryAfter=600;
+    /** Attempts per account and per source address in a 10-minute window. A whole class registering from one campus
+     *  address (NAT) must fit in the source limit (raised from 50, 2026-12-05); the account limit stops guessing. */
+    public const ACCOUNT_LIMIT=10;
+    public const SOURCE_LIMIT=300;
     public function __construct(private PDO $db){}
     public function attempt(string $username,string $source,DateTimeImmutable $now): void {
         $stamp=$now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-        $limits=[hash('sha256','account:'.strtolower(trim($username)))=>10,hash('sha256','source:'.$source)=>50];ksort($limits);
+        $limits=[hash('sha256','account:'.strtolower(trim($username)))=>self::ACCOUNT_LIMIT,hash('sha256','source:'.$source)=>self::SOURCE_LIMIT];ksort($limits);
         $this->db->beginTransaction();
         try{
             $counts=[];

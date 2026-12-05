@@ -10,5 +10,12 @@ try{
  if(!$blocked)throw new RuntimeException('Changing sessions must not reset account throttle');
  $limiter->clearUsername($username);$limiter->attempt($username,$source,$now);
  $limiter->attempt($username,$source,$now->modify('+601 seconds'));
+ // A classroom behind one address: every student registers once; the source limit stops only the next attempt.
+ $class='class_'.bin2hex(random_bytes(6));$blocked=null;
+ try{for($i=0;$i<MarketSim\AuthLimits::SOURCE_LIMIT;$i++)$limiter->attempt("student_{$class}_$i",$class,$now);}catch(MarketSim\GameError){$blocked=$i;}
+ if($blocked!==null)throw new RuntimeException("Source limit blocked student $blocked of a ".MarketSim\AuthLimits::SOURCE_LIMIT.'-student class');
+ try{$limiter->attempt("student_{$class}_x",$class,$now);throw new RuntimeException('Source limit not enforced');}catch(MarketSim\GameError $e){if($e->status!==429)throw $e;}
+ $db->prepare('DELETE FROM auth_limits WHERE key_hash=?')->execute([hash('sha256','source:'.$class)]);
+ for($i=0;$i<MarketSim\AuthLimits::SOURCE_LIMIT;$i++)$db->prepare('DELETE FROM auth_limits WHERE key_hash=?')->execute([hash('sha256','account:'.strtolower("student_{$class}_$i"))]);
  echo "PASS: persistent per-account/source authentication throttle, success reset and expiry\n";
 }finally{$q=$db->prepare('DELETE FROM auth_limits WHERE key_hash IN (?,?)');$q->execute([hash('sha256','account:'.$username),hash('sha256','source:'.$source)]);}
