@@ -9,7 +9,6 @@ if (!is_file($root . '/src/TemplateEventProvider.php')) {
 require $root . '/src/bootstrap.php';
 
 use MarketSim\TemplateEventProvider;
-use MarketSim\FileEventStore;
 use Random\Randomizer;
 use Random\Engine\Mt19937;
 
@@ -59,37 +58,4 @@ foreach (['market', 'sector', 'company'] as $scope) {
 }
 rejects(fn() => $provider->generate($now, 'invalid'), 'invalid scope');
 rejects(fn() => $provider->generate($now, null, 'invalid'), 'invalid sentiment');
-$testDir = sys_get_temp_dir() . '/market-sim-test-' . bin2hex(random_bytes(6));
-mkdir($testDir);
-try {
-    $store = new FileEventStore($testDir . '/state.json', $make(99), 120);
-    check($store->snapshot($now)['total_generated'] === 0, 'initially empty');
-    check($store->runDue($now), 'first scheduled event');
-    check(!$store->runDue($now), 'same slot deduplicated');
-    check(!$store->runDue($now->modify('+119 seconds')), 'not early');
-    $next = $store->snapshot($now)['next_event_at'];
-    $store->generateNow($now->modify('+10 seconds'), 'company', 'positive');
-    check($store->snapshot($now)['next_event_at'] === $next, 'manual event preserves schedule');
-    check($store->runDue($now->modify('+120 seconds')), 'scheduled at deadline');
-    check($store->runDue($now->modify('+3 hours')), 'restart emits one overdue event');
-    check(!$store->runDue($now->modify('+3 hours')), 'restart no burst catchup');
-    $s = $store->snapshot($now->modify('+3 hours'));
-    check($s['total_generated'] === 4, 'total tracked');
-    check($s['active_count'] === 1, 'expired events excluded');
-    $last = $s['events'][0];
-    check($store->snapshot(new DateTimeImmutable($last['expires_at']))['active_count'] === 0, 'expiry boundary exclusive');
-    for ($i = 0; $i < 105; $i++) { $store->generateNow($now); }
-    $s = $store->snapshot($now);
-    check(count($s['events']) === 100 && $s['total_generated'] === 109, 'bounded history, unbounded total');
-    $reload = new FileEventStore($testDir . '/state.json', $make(5), 120);
-    check($reload->snapshot($now)['total_generated'] === 109, 'state persists');
-    file_put_contents($testDir . '/state.json', '{broken');
-    $corruptRejected = false;
-    try { $reload->snapshot($now); }
-    catch (JsonException | RuntimeException $e) { $corruptRejected = true; }
-    check($corruptRejected, 'corrupt state rejected');
-} finally {
-    foreach (glob($testDir . '/*') as $file) { unlink($file); }
-    rmdir($testDir);
-}
-echo "PASS: $checks checks (seeded generation, targets, effects, schedule, retention, persistence)\n";
+echo "PASS: $checks checks (seeded generation, targets, effects)\n";

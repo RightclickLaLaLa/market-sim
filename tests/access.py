@@ -50,11 +50,12 @@ try:
     assert call()[0]==200 and call()[1]['user'] is None
     assert call({'action':'login','name':username.upper(),'password':'test-password'})[0]==200
     assert call()[1]['user']['username']==username
+    # The file-based event lab was removed (2026-12-05); its old addresses must stay closed.
     for path in ['/api.php','/event-lab.php']:
         anonymous=urllib.request.build_opener()
         try:r=anonymous.open(base+path,timeout=5)
         except urllib.error.HTTPError as e:r=e
-        assert r.status in (401,403),f'{path} must not bypass registration'
+        assert r.status in (401,403,404),f'{path} must not bypass registration'
     legacy_sid='oldguest'+uuid.uuid4().hex
     subprocess.run([php,str(root/'tests/create-old-session.php'),legacy_sid],env=env,check=True,capture_output=True)
     legacy_req=urllib.request.Request(base+'/game-api.php',headers={'Cookie':'PHPSESSID='+legacy_sid})

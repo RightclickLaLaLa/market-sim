@@ -344,19 +344,33 @@ final class TradingEngine {
             // Shrink before grow, so the reservation guard never counts the old and the new ladder at once.
             $plan=[];for($k=0;$k<max(count($want),count($rows));$k++)$plan[]=[$rows[$k]??null,$want[$k]??null];
             usort($plan,fn($a,$b)=>$this->ladderDelta($a,$side)<=>$this->ladderDelta($b,$side));
+            // Consecutive in-place rewrites go out as one UPDATE ... ORDER BY in plan order (2026-12-05): the guard
+            // trigger checks each row in that order and sees the rows before it, exactly as with one UPDATE per row.
+            // A cancel or insert flushes the pending rewrites first, so the shrink-before-grow order is kept.
+            $pending=[];
             foreach($plan as [$row,$level]){
-                if(!$level){$this->cancelInstruction((int)$row['id'],'requote',$now);continue;}
+                if(!$level){$this->rewriteQuotes($pending);$this->cancelInstruction((int)$row['id'],'requote',$now);continue;}
                 [$price,$qty]=$level;$reserve=$side==='buy'?$qty*$price+MarketRules::fee($qty*$price):0;
                 if($row){
                     if((int)$row['limit_price_cents']===$price&&(int)$row['quantity']===$qty)continue;
-                    $this->run('UPDATE trade_instructions SET limit_price_cents=?,quantity=?,reserved_cash_cents=? WHERE id=?',[$price,$qty,$reserve,$row['id']]);$touched[$row['id']]=$price;
-                }else{$key='mm-'.bin2hex(random_bytes(8));$touched[$this->insertInstruction($mid,$symbol,$side,'limit',$qty,$price,$reserve,$key,hash('sha256',$key),$now)]=$price;}
+                    $pending[(int)$row['id']]=[$price,$qty,$reserve];$touched[$row['id']]=$price;
+                }else{$this->rewriteQuotes($pending);$key='mm-'.bin2hex(random_bytes(8));$touched[$this->insertInstruction($mid,$symbol,$side,'limit',$qty,$price,$reserve,$key,hash('sha256',$key),$now)]=$price;}
             }
+            $this->rewriteQuotes($pending);
             // Only quotes that now cross someone else's resting order need the matcher.
             $opp=$this->one('SELECT '.($side==='buy'?'MIN':'MAX').'(limit_price_cents) p FROM trade_instructions WHERE symbol=? AND status="pending" AND order_type="limit" AND side IN '.($side==='buy'?"('sell','short')":"('buy','cover')").' AND membership_id<>?',[$symbol,$mid])['p'];
             $waiting=(bool)$this->one('SELECT 1 x FROM trade_instructions WHERE symbol=? AND status="pending" AND order_type="market" AND side IN '.($side==='buy'?"('sell','short')":"('buy','cover')").' AND membership_id<>? LIMIT 1',[$symbol,$mid]);
             foreach($touched as $id=>$price)if($waiting||($opp!==null&&($side==='buy'?$price>=(int)$opp:$price<=(int)$opp)))$this->match((int)$id,$batch,$now);
         }
+    }
+    /** @param array<int,array{int,int,int}> $rows id => [price, quantity, reserve], in the order to apply; emptied. */
+    private function rewriteQuotes(array &$rows): void {
+        if(!$rows)return;
+        $case=fn(int $k)=>'CASE id '.str_repeat('WHEN ? THEN ? ',count($rows)).'END';$args=[];
+        foreach([0,1,2] as $k)foreach($rows as $id=>$v)array_push($args,$id,$v[$k]);
+        $ids=array_keys($rows);$in=implode(',',array_fill(0,count($ids),'?'));
+        $this->run("UPDATE trade_instructions SET limit_price_cents={$case(0)},quantity={$case(1)},reserved_cash_cents={$case(2)} WHERE id IN ($in) ORDER BY FIELD(id,$in)",[...$args,...$ids,...$ids]);
+        $rows=[];
     }
     /** Cash (bids) or shares (asks) a ladder step adds to what is reserved (negative = releases); orders requote updates. */
     private function ladderDelta(array $step,string $side): int {

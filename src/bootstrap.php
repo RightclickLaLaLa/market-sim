@@ -22,19 +22,6 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-function eventStore(): MarketSim\FileEventStore {
-    $market = require dirname(__DIR__) . '/config/market.php';
-    $interval = getenv('EVENT_INTERVAL_SECONDS') ?: '120';
-    if (!ctype_digit($interval) || (int)$interval < 10 || (int)$interval > 3600) {
-        throw new RuntimeException('EVENT_INTERVAL_SECONDS must be 10..3600.');
-    }
-    return new MarketSim\FileEventStore(
-        getenv('MARKET_STATE_PATH') ?: dirname(__DIR__) . '/storage/events.json',
-        new MarketSim\TemplateEventProvider($market),
-        (int)$interval,
-    );
-}
-
 function utcNow(): DateTimeImmutable {
     return new DateTimeImmutable('now', new DateTimeZone('UTC'));
 }
