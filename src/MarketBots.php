@@ -49,6 +49,8 @@ final class MarketBots {
 
     /** Depth of the symbol being processed, percent of NOTIONAL_PER_PCT_CENTS (see CompanyProfiles::depthPct). */
     private int $depth=100;
+    /** Recent quotes per symbol, newest first (see trend()). */
+    private ?array $recent=null;
     public function __construct(private PDO $db,private TradingEngine $engine,private Randomizer $random=new Randomizer()) {}
 
     /** Creates missing bot accounts and seeds their starting shares for any symbol they do not hold yet. */
@@ -141,8 +143,13 @@ final class MarketBots {
     private function unit(int $centre): int {return max(1,intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS*$this->depth*self::UNIT_PPM,100*10000*$centre));}
     /** +1 when at least 4 of the last 5 steps rose and the 6 quotes gained 0.6%, -1 for the mirror image, else 0. */
     private function trend(string $symbol,int $last): int {
-        $q=$this->db->prepare('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 5');$q->execute([$symbol]);
-        $p=array_reverse(array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)));$p[]=$last;if(count($p)<6)return 0;
+        // The last five published quotes of every symbol, read once per tick through the (competition_id, slot_at)
+        // index instead of sorting each symbol's whole history (2026-12-05). The tick's own batch has no prices yet,
+        // so six batches cover five quotes.
+        if($this->recent===null){$this->recent=[];
+            foreach($this->db->query('SELECT p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 6) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at DESC')->fetchAll(PDO::FETCH_ASSOC) as $r)
+                if(count($this->recent[$r['symbol']]??[])<5)$this->recent[$r['symbol']][]=(int)$r['price_cents'];}
+        $p=array_reverse($this->recent[$symbol]??[]);$p[]=$last;if(count($p)<6)return 0;
         $up=$down=0;for($k=1;$k<6;$k++){$up+=$p[$k]>$p[$k-1]?1:0;$down+=$p[$k]<$p[$k-1]?1:0;}
         if($up>=4&&$p[5]*1000>=$p[0]*1006)return 1;if($down>=4&&$p[5]*1000<=$p[0]*994)return -1;return 0;
     }

@@ -37,7 +37,7 @@ try {
         if($resource==='api_keys')gameReply(200,['keys'=>(new MarketSim\ApiKeys($db))->list($userId)]);
         if($resource==='admin')gameReply(200,(new MarketSim\AdminFunding($db))->summary($userId,utcNow()));
         if(isset($_GET['view'])&&!is_string($_GET['view']))gameReply(422,['error'=>'行情檢視格式不正確。','code'=>'invalid_view']);
-        gameReply(200,gameService($db)->snapshot($userId,utcNow(),($_GET['view']??'')==='lite'));
+        gameReply(200,gameService($db)->snapshot($userId,utcNow(),($_GET['view']??'')==='lite',true));
     }
     if($method!=='POST') {session_write_close();header('Allow: GET, POST');gameReply(405,['error'=>'僅支援 GET 與 POST。']);}
     if(empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))gameReply(403,['error'=>'驗證已失效，請重新整理頁面後再試。']);
@@ -74,6 +74,8 @@ try {
         if(!is_int($data['id']??null)||$data['id']<1)gameReply(422,['error'=>'金鑰編號不正確。']);
         (new MarketSim\ApiKeys($db))->revoke($userId,$data['id']);gameReply(200,['ok'=>true]);
     }
+    // Funding and news change the public leaderboard and headlines: clear the shared snapshot once the request ends.
+    if(in_array($action,['admin_cancel_market_event','admin_grant'],true))register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
     if($action==='join') {$game->join($userId,utcNow());gameReply(200,['ok'=>true]);}
     if($action==='admin_cancel_market_event'){
         if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))gameReply(422,['error'=>'請提供事件編號及終止原因。','code'=>'invalid_event']);

@@ -16,6 +16,13 @@ use DateTimeZone;
  */
 final class TradingEngine {
     public function __construct(private PDO $db,private array $market) {}
+    /**
+     * Per-instance memo of the last price and today's band of each symbol. An engine lives for one request or one
+     * worker tick, inside the market lock, and every fill it makes goes through settle(), which keeps the memo
+     * current; the worker asks for these a few hundred times per tick (2026-12-05).
+     */
+    private array $lastPrices=[];
+    private array $bands=[];
 
     /** @param string $channel 'web' (site) or 'api' (agent key); recorded for the trading fact table. */
     public function order(int $userId,array $input,DateTimeImmutable $now,string $channel='web'): array {
@@ -163,6 +170,7 @@ final class TradingEngine {
         $fill=(int)$this->db->lastInsertId();
         $this->applyParty($buy,$qty,$price,$buyFee,$fill,$batch,$now);
         $this->applyParty($sell,$qty,$price,$sellFee,$fill,$batch,$now);
+        $this->lastPrices[$buy['symbol']]=$price;
     }
     /** Moves cash, shares and short collateral for one side of a fill. The instruction is updated before cash so reservations never exceed cash. */
     private function applyParty(array $i,int $qty,int $price,int $fee,int $fill,int $batch,DateTimeImmutable $now): void {
@@ -288,7 +296,10 @@ final class TradingEngine {
             $this->all("SELECT * FROM trade_instructions WHERE membership_id=? AND status<>'pending' ORDER BY id DESC LIMIT 100",[$mid])
         );
         usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
-        return array_map(fn($i)=>$this->view($i),$rows);
+        // Fill totals of every listed instruction in one query instead of one per instruction (2026-12-05).
+        $filled=array_values(array_map(static fn($i)=>(int)$i['id'],array_filter($rows,static fn($i)=>(int)$i['filled_quantity']>0)));$totals=[];
+        if($filled)foreach($this->all('SELECT instruction_id,SUM(quantity) q,SUM(amount_cents) a,SUM(fee_cents) f,MAX(source) s,COUNT(*) n FROM orders WHERE instruction_id IN ('.implode(',',array_fill(0,count($filled),'?')).') GROUP BY instruction_id',$filled) as $t)$totals[(int)$t['instruction_id']]=$t;
+        return array_map(fn($i)=>$this->view($i,$totals[(int)$i['id']]??null),$rows);
     }
     public function shortPositions(int $mid,int $batch): array {
         $rows=$this->all('SELECT s.*,c.name,s.quantity*p.price_cents AS liability_cents FROM short_positions s JOIN companies c ON c.symbol=s.symbol JOIN prices p ON p.symbol=s.symbol AND p.batch_id=? WHERE s.membership_id=? AND s.quantity>0 ORDER BY s.symbol',[$batch,$mid]);
@@ -355,6 +366,9 @@ final class TradingEngine {
     }
     /** Price of the latest fill, or the latest published quote when the symbol has not traded yet. */
     public function lastPrice(string $symbol): int {
+        return $this->lastPrices[$symbol]??=$this->storedLastPrice($symbol);
+    }
+    private function storedLastPrice(string $symbol): int {
         $f=$this->one('SELECT price_cents FROM trade_fills WHERE competition_id=1 AND symbol=? ORDER BY id DESC LIMIT 1',[$symbol]);
         if($f)return (int)$f['price_cents'];
         return (int)$this->one('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 1',[$symbol])['price_cents'];
@@ -362,6 +376,9 @@ final class TradingEngine {
     /** Today's (Taipei date) reference price and limit band; the first call of a trading day fixes the reference at the last price. */
     public function band(string $symbol,DateTimeImmutable $now): array {
         $date=MarketRules::tradeDate($now);
+        return $this->bands["$symbol|$date"]??=$this->storedBand($symbol,$date);
+    }
+    private function storedBand(string $symbol,string $date): array {
         $ref=$this->one('SELECT ref_cents FROM daily_reference WHERE competition_id=1 AND symbol=? AND trade_date=?',[$symbol,$date]);
         if(!$ref){$this->run('INSERT IGNORE INTO daily_reference(competition_id,symbol,trade_date,ref_cents) VALUES(1,?,?,?)',[$symbol,$date,$this->lastPrice($symbol)]);$ref=$this->one('SELECT ref_cents FROM daily_reference WHERE competition_id=1 AND symbol=? AND trade_date=?',[$symbol,$date]);}
         $r=(int)$ref['ref_cents'];[$lo,$hi]=MarketRules::band($r);
@@ -377,11 +394,12 @@ final class TradingEngine {
     public function book(string $symbol,int $depth=5): array {return $this->books($depth,$symbol)[$symbol]??['bids'=>[],'asks'=>[]];}
     private function latestBatch(): int {return (int)$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];}
     private function cancelInstruction(int $id,string $reason,DateTimeImmutable $now): void {$this->run("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=?,reason=? WHERE id=? AND status='pending'",[$this->stamp($now),$reason,$id]);}
-    private function view(array $i): array {
+    /** @param ?array $totals the instruction's fill totals when the caller fetched them in bulk */
+    private function view(array $i,?array $totals=null): array {
         $r=[];foreach(['id','quantity','filled_quantity'] as $k)$r[$k]=(int)$i[$k];$r['instruction_id']=$r['id'];foreach(['symbol','side','order_type','status','reason'] as $k)$r[$k]=$i[$k];$r['company_name']=$this->market['companies'][$i['symbol']]['name']??$i['symbol'];$r['limit_price_cents']=$i['limit_price_cents']===null?null:(int)$i['limit_price_cents'];$r['order_id']=$i['order_id']===null?null:(int)$i['order_id'];foreach(['created_at','completed_at'] as $k)$r[$k]=$i[$k]===null?null:(new DateTimeImmutable($i[$k],new DateTimeZone('UTC')))->format(DATE_ATOM);
         $r['reserved_cash_cents']=(int)$i['reserved_cash_cents'];$r['time_in_force']=self::tifOf($i);
         if((int)$i['filled_quantity']>0){
-            $o=$this->one('SELECT SUM(quantity) q,SUM(amount_cents) a,SUM(fee_cents) f,MAX(source) s,COUNT(*) n FROM orders WHERE instruction_id=?',[$i['id']]);
+            $o=$totals??$this->one('SELECT SUM(quantity) q,SUM(amount_cents) a,SUM(fee_cents) f,MAX(source) s,COUNT(*) n FROM orders WHERE instruction_id=?',[$i['id']]);
             if((int)$o['n']===0&&$i['order_id']){$o=$this->one('SELECT quantity q,amount_cents a,fee_cents f,source s,1 n FROM orders WHERE id=?',[$i['order_id']]);}
             $q=max(1,(int)$o['q']);$r['amount_cents']=(int)$o['a'];$r['price_cents']=intdiv((int)$o['a']+intdiv($q,2),$q);$r['fee_cents']=(int)$o['f'];$r['fills']=(int)$o['n'];$r['source']=$o['s'];
         }

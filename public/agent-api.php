@@ -25,7 +25,7 @@ try {
         elseif($resource==='bootstrap'){$response=MarketSim\AgentOnboarding::bootstrap($db,$key,$now);$status=200;}
         elseif($resource==='instruction'){$response=['instruction'=>(new MarketSim\TradingEngine($db,require dirname(__DIR__).'/config/market.php'))->lookup($key['user_id'],$_GET)];$status=200;}
         elseif($resource==='history'){$response=(new MarketSim\HistoryService($db))->query($_GET,$now);$status=200;}
-        else{$snapshot=$game->snapshot($key['scope']==='market_events'?null:$key['user_id'],$now);
+        else{$snapshot=$game->snapshot($key['scope']==='market_events'?null:$key['user_id'],$now,false,true);
         if($snapshot['user']!==null)$snapshot['user']=array_intersect_key($snapshot['user'],array_flip(['id','name']));
         $response=array_intersect_key($snapshot,array_flip($fields[$resource]));$status=200;}
     } elseif($method==='POST') {
@@ -41,6 +41,7 @@ try {
         $route=$action;
         if(in_array($action,$eventActions,true)){
             $keys->requireMarketEvents($key);$events=new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php');
+            if($action!=='preview_market_event')register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
             if($action==='preview_market_event')$response=['ok'=>true,'preview'=>$events->preview($key['user_id'],$key['id'],$data,$now)];
             elseif($action==='publish_market_event')$response=['ok'=>true,'intervention'=>$events->publish($key['user_id'],$key['id'],$data,$now)];
             else{if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))throw new MarketSim\GameError('請提供事件編號及終止原因。','invalid_event');$response=['ok'=>true,'intervention'=>$events->cancel($key['user_id'],$key['id'],$data['event_id'],$data['reason'],$now)];}

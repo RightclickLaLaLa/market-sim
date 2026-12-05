@@ -173,6 +173,7 @@ python tests/trading-concurrency.py $php
 & $php tests/linked-market.php
 & $php tests/warehouse.php
 & $php tests/mining.php
+& $php tests/snapshot-cache.php
 Remove-Item Env:MARKET_DB_CONFIG
 ```
 
