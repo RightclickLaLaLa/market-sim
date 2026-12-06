@@ -73,7 +73,7 @@ final class TradingEngine {
     private function checkCompetition(?array $comp,DateTimeImmutable $now): void {
         if(!$comp||$comp['status']!=='active'||MarketWindow::hasEnded($comp,$now))throw new GameError('這場競賽已結束。','competition_closed',409);
         if($now<new DateTimeImmutable($comp['starts_at'],new DateTimeZone('UTC')))throw new GameError('競賽尚未開始。','competition_not_started',409);
-        if($now->getTimestamp()-(new DateTimeImmutable($comp['last_tick_at'],new DateTimeZone('UTC')))->getTimestamp()>MarketRules::STALE_QUOTE_SECONDS)throw new GameError('行情暫時未更新。','stale_market',409);
+        if($now->getTimestamp()-(new DateTimeImmutable($comp['last_tick_at'],new DateTimeZone('UTC')))->getTimestamp()>MarketClock::seconds($comp,MarketRules::STALE_QUOTE_SECONDS))throw new GameError('行情暫時未更新。','stale_market',409);
     }
     /** Validates an order against the book and the member's free resources; returns the cash it must reserve while resting. */
     private function feasibility(int $mid,array $request,DateTimeImmutable $now): array {

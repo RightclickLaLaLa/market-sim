@@ -15,7 +15,7 @@ if(!$plan){fwrite(STDERR,"usage: reverse-split.php SYMBOL=RATIO ... [--apply]\n"
 $db=gameDb();
 foreach($plan as $symbol=>$ratio){
     $t=microtime(true);
-    $s=MarketSim\CorporateActions::reverseSplit($db,$symbol,$ratio,utcNow(),$apply);
+    $s=MarketSim\CorporateActions::reverseSplit($db,$symbol,$ratio,marketNow($db),$apply);
     $s['seconds']=round(microtime(true)-$t,2);
     unset($s["entries"]);echo json_encode($s,JSON_UNESCAPED_UNICODE),"\n";
     if($s['value_check']){fwrite(STDERR,"value check failed for $symbol\n");exit(1);}

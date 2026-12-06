@@ -13,7 +13,7 @@ final class GameService {
     public function register(string $name,string $username,string $password,?DateTimeImmutable $now=null): array {
         return $this->changingPublic(fn()=>$this->transaction(function() use($name,$username,$password,$now): array {
             $user=(new Users($this->db))->register($name,$username,$password);
-            $comp=$this->one('SELECT * FROM competitions WHERE id=1');$now??=\utcNow();
+            $comp=$this->one('SELECT * FROM competitions WHERE id=1');$now??=MarketClock::now($this->db);
             if($comp&&MarketWindow::isActive($comp,$now))$this->joinLocked($user['id'],$now);
             return $user;
         }));
@@ -95,26 +95,42 @@ final class GameService {
             //    transient sentiment; it stays inside the limit band. 2. Short margin calls. 3. Bots trade on the
             //    book around the fair value. 4. The published quote is the last traded price.
             $fair=[];$parts=[];$state=[];
-            $shocks=PriceModel::shocks($this->random,array_column($previous,'symbol'));$trendShocks=PriceModel::trendShocks($this->random,array_column($previous,'symbol'));
+            // Market clock (MarketClock): above 1x one worker call covers several 5-second slots. The price model
+            // then runs one step per slot, with each slot's own shocks and news, so a sped-up day moves like a real
+            // one; bots trade and a quote is published once per batch. At 1x (and after downtime at 1x) it is one
+            // step, as before. A gap is caught up to at most 2 x rate steps.
+            $rate=MarketClock::rate($comp);$gap=intdiv($slot->getTimestamp()-$this->date($latest['slot_at'])->getTimestamp(),MarketRules::TICK_SECONDS);
+            $steps=$rate<=1?1:max(1,min($gap,2*$rate));
+            $symbols=array_column($previous,'symbol');
             $longRun=array_map('floatval',array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol'));$storedLongRun=$longRun;
             // The long-run value grows once per Taipei trading day (several days at once after downtime).
             $days=(int)(new DateTimeImmutable(MarketRules::tradeDate(new DateTimeImmutable($latest['slot_at'],new \DateTimeZone('UTC')))))->diff(new DateTimeImmutable(MarketRules::tradeDate($slot)))->format('%r%a');
             if($days>0)foreach($longRun as $s=>$v)$longRun[$s]=$v*PriceModel::dailyDrift()**$days;
             // Per-company character: volatility_pct scales the stock's own sentiment and trend noise.
             $profiles=CompanyProfiles::all($this->db);
-            foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k;$trendShocks[$s]*=$k;}
-            // Active event impact for every symbol in one query. Events last at most a few minutes, so the
-            // active_at range is bounded to the last hour (index on competition_id, active_at) instead of all history.
-            $impacts=array_column($this->all("SELECT i.symbol,SUM(i.impact_bps) AS bps FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL GROUP BY i.symbol",[$this->sql($slot),$this->sql($slot->modify('-1 hour')),$this->sql($slot)]),'bps','symbol');
-            foreach($previous as $row) {
-                $symbol=$row['symbol'];
-                $impact=(int)($impacts[$symbol]??0);
-                $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,$impact));
-                $band=$engine->band($symbol,$slot); $old=(int)($row['fair_cents']??$row['price_cents']);
-                $prev=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];
-                $state[$symbol]=PriceModel::step($prev,$impact,$shocks[$symbol],$longRun[$symbol]??(float)$old,$band,$trendShocks[$symbol]);
+            // Event impacts of every symbol for the batch's slots in one query. Events last at most a few minutes, so
+            // the active_at range is bounded to an hour before the first slot (index on competition_id, active_at).
+            $first=$slot->modify('-'.(($steps-1)*MarketRules::TICK_SECONDS).' seconds');
+            $eventRows=$this->all("SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$this->sql($slot),$this->sql($first->modify('-1 hour')),$this->sql($first)]);
+            $bands=[];$cur=[];$noise=[];
+            foreach($previous as $row){$symbol=$row['symbol'];$bands[$symbol]=$engine->band($symbol,$slot);$old=(int)($row['fair_cents']??$row['price_cents']);
+                $cur[$symbol]=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];$noise[$symbol]=0.0;}
+            for($j=$steps-1;$j>=0;$j--){
+                $at=$this->sql($slot->modify('-'.($j*MarketRules::TICK_SECONDS).' seconds'));
+                $shocks=PriceModel::shocks($this->random,$symbols);$trendShocks=PriceModel::trendShocks($this->random,$symbols);
+                foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k;$trendShocks[$s]*=$k;}
+                $impacts=[];foreach($eventRows as $e)if($e['active_at']<=$at&&$e['expires_at']>$at)$impacts[$e['symbol']]=($impacts[$e['symbol']]??0)+(int)$e['impact_bps'];
+                foreach($symbols as $symbol){
+                    $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,(int)($impacts[$symbol]??0)));
+                    $state[$symbol]=PriceModel::step($cur[$symbol],$impact,$shocks[$symbol],$longRun[$symbol]??(float)$cur[$symbol]['fair'],$bands[$symbol],$trendShocks[$symbol]);
+                    $longRun[$symbol]=$state[$symbol]['long_run'];$noise[$symbol]+=$shocks[$symbol];
+                    $cur[$symbol]=['anchor'=>$state[$symbol]['anchor'],'transient'=>$state[$symbol]['transient'],'trend'=>$state[$symbol]['trend'],'fair'=>$state[$symbol]['fair']];
+                    $parts[$symbol]=[(int)round($noise[$symbol]),$impact];
+                }
+            }
+            foreach($symbols as $symbol){
                 if(abs($state[$symbol]['long_run']-($storedLongRun[$symbol]??0))>=0.00005)$this->execute('UPDATE companies SET long_run_cents=? WHERE symbol=?',[round($state[$symbol]['long_run'],4),$symbol]);
-                $fair[$symbol]=$state[$symbol]['fair'];$parts[$symbol]=[(int)round($shocks[$symbol]),$impact];
+                $fair[$symbol]=$state[$symbol]['fair'];
             }
             $engine->expireDay($slot);
             $engine->marginCalls($batch,$slot);
@@ -229,7 +245,7 @@ final class GameService {
             foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
             $fundingHistory=$member?$this->all('SELECT g.id,g.amount_cents,g.reason,g.created_at,u.username AS actor_username FROM admin_grants g JOIN users u ON u.id=g.actor_user_id WHERE g.membership_id=? ORDER BY g.id DESC LIMIT 100',[$member['id']]):[];
             foreach($fundingHistory as &$grant){$grant['id']=(int)$grant['id'];$grant['amount_cents']=(int)$grant['amount_cents'];$grant['created_at']=$this->iso($grant['created_at']);}unset($grant);
-            return ['quote_batch_id'=>$bid,'market_index'=>$public['market_index'],'last_quote_at'=>$public['last_quote_at'],'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8,'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$public['trades'],'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
+            return ['quote_batch_id'=>$bid,'market_index'=>$public['market_index'],'last_quote_at'=>$public['last_quote_at'],'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8*MarketClock::rate($comp),'clock'=>['rate'=>MarketClock::rate($comp),'ahead_seconds'=>$now->getTimestamp()-\utcNow()->getTimestamp()],'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$public['trades'],'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
     }
 
     /** Latest fills on the public tape, with display names of both sides. */

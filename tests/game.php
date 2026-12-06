@@ -15,10 +15,10 @@ MarketSim\MarketInterventionMigration::migrate($db);
 MarketSim\HistoryBars::migrate($db);
 MarketSim\OrderBookMigration::migrate($db);
 MarketSim\Warehouse::migrate($db);
-MarketSim\CorporateActions::migrate($db);
+MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);
 $db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
 $db->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['corporate_action_entries','corporate_actions','bot_state','trade_fills','daily_reference','market_bots','price_bars_1m','price_bars_1h','fill_volume_1m','fact_trading_daily','market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
+foreach (['market_clock_changes','corporate_action_entries','corporate_actions','bot_state','trade_fills','daily_reference','market_bots','price_bars_1m','price_bars_1h','fill_volume_1m','fact_trading_daily','market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
 $db->exec('SET FOREIGN_KEY_CHECKS=1');
 $game = gameService($db);
 $now = new DateTimeImmutable('2026-11-17T00:00:00Z');

@@ -368,3 +368,4 @@ a.button{display:inline-flex;align-items:center;justify-content:center;padding:8
 .field-help{margin:4px 0 10px;font-size:12px;color:var(--muted);line-height:1.5}
 #notice{position:fixed;z-index:60;top:68px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 24px));margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);border-color:var(--brand);cursor:pointer;font-weight:600}
 @media (max-width:900px){#notice{top:auto;bottom:84px}.welcome{padding:12px 14px}.welcome .steps{flex-direction:column;gap:6px}}
+.clock-rate{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--brand);color:var(--brand-ink);white-space:nowrap}

@@ -13,3 +13,5 @@ function gameService(?PDO $db = null): MarketSim\GameService {
     $market = require dirname(__DIR__) . '/config/market.php';
     return new MarketSim\GameService($db ?? gameDb(), $market, new MarketSim\TemplateEventProvider($market));
 }
+/** Market time (MarketClock): the wall clock times the admin-set rate, continuous across rate changes. */
+function marketNow(PDO $db): DateTimeImmutable { return MarketSim\MarketClock::now($db); }

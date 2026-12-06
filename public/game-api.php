@@ -6,7 +6,7 @@ header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: 
 function gameReply(int $status,array $body): never { http_response_code($status);echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit; }
 try {
     // Public history bypasses sessions, account lookups and full market snapshots.
-    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService(gameDb()))->query($_GET,utcNow()));
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService($hdb=gameDb()))->query($_GET,marketNow($hdb)));
     // Public market analysis (aggregates only, no account data): OLAP reports over the star schema.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='analytics')gameReply(200,(new MarketSim\Warehouse(gameDb()))->report($_GET));
     // Data mining results are cached for a minute: they scan up to a day of orders and the page is public.
@@ -23,8 +23,8 @@ try {
     if($method==='GET') {
         session_write_close();
         $resource=$_GET['resource']??'';
-        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events','trades_csv'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
-        if($resource==='admin_market_events')gameReply(200,['interventions'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->listAdmin($userId,utcNow())]);
+        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events','trades_csv','market_clock'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
+        if($resource==='admin_market_events')gameReply(200,['interventions'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->listAdmin($userId,marketNow($db))]);
         if($resource==='api_activity')gameReply(200,['activity'=>(new MarketSim\AgentAudit($db))->listOwn($userId)]);
         if($resource==='bots')gameReply(200,['bots'=>gameService($db)->bots()]);
         if($resource==='trades_csv'){
@@ -35,9 +35,11 @@ try {
             fclose($out);exit;
         }
         if($resource==='api_keys')gameReply(200,['keys'=>(new MarketSim\ApiKeys($db))->list($userId)]);
-        if($resource==='admin')gameReply(200,(new MarketSim\AdminFunding($db))->summary($userId,utcNow()));
+        if($resource==='market_clock'){$v=(new MarketSim\Users($db))->get($userId);if(($v['role']??'')!=='admin')gameReply(403,['error'=>'只有管理員可以使用此功能。','code'=>'admin_required']);
+            $comp=$db->query('SELECT * FROM competitions WHERE id=1')->fetch(PDO::FETCH_ASSOC);gameReply(200,['clock'=>MarketSim\MarketClock::view($comp,utcNow()),'rates'=>MarketSim\MarketClock::RATES,'changes'=>MarketSim\MarketClock::history($db)]);}
+        if($resource==='admin')gameReply(200,(new MarketSim\AdminFunding($db))->summary($userId,marketNow($db)));
         if(isset($_GET['view'])&&!is_string($_GET['view']))gameReply(422,['error'=>'行情檢視格式不正確。','code'=>'invalid_view']);
-        gameReply(200,gameService($db)->snapshot($userId,utcNow(),($_GET['view']??'')==='lite',true));
+        gameReply(200,gameService($db)->snapshot($userId,marketNow($db),($_GET['view']??'')==='lite',true));
     }
     if($method!=='POST') {session_write_close();header('Allow: GET, POST');gameReply(405,['error'=>'僅支援 GET 與 POST。']);}
     if(empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??''))gameReply(403,['error'=>'驗證已失效，請重新整理頁面後再試。']);
@@ -76,19 +78,23 @@ try {
     }
     // Funding and news change the public leaderboard and headlines: clear the shared snapshot once the request ends.
     if(in_array($action,['admin_cancel_market_event','admin_grant'],true))register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
-    if($action==='join') {$game->join($userId,utcNow());gameReply(200,['ok'=>true]);}
+    if($action==='join') {$game->join($userId,marketNow($db));gameReply(200,['ok'=>true]);}
     if($action==='admin_cancel_market_event'){
         if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))gameReply(422,['error'=>'請提供事件編號及終止原因。','code'=>'invalid_event']);
-        gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->cancel($userId,null,$data['event_id'],$data['reason'],utcNow(),true)]);
+        gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->cancel($userId,null,$data['event_id'],$data['reason'],marketNow($db),true)]);
     }
     if($action==='admin_grant'){
         if(!is_string($data['username']??null)||!is_int($data['amount_cents']??null)||!is_string($data['reason']??null)||!is_string($data['idempotency_key']??null))gameReply(422,['error'=>'請填寫帳號、整數金額、原因與請求識別碼。']);
-        gameReply(200,['ok'=>true,'grant'=>(new MarketSim\AdminFunding($db))->grant($userId,$data['username'],$data['amount_cents'],$data['reason'],$data['idempotency_key'],utcNow())]);
+        gameReply(200,['ok'=>true,'grant'=>(new MarketSim\AdminFunding($db))->grant($userId,$data['username'],$data['amount_cents'],$data['reason'],$data['idempotency_key'],marketNow($db))]);
     }
-    if($action==='order')gameReply(200,['ok'=>true,'order'=>$game->order($userId,$data,utcNow())]);
+    if($action==='admin_set_clock_rate'){
+        if(!is_int($data['rate']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','rate','reason']))gameReply(422,['error'=>'請提供整數倍率與原因。','code'=>'invalid_clock_rate']);
+        gameReply(200,['ok'=>true,'clock'=>MarketSim\MarketClock::setRate($db,$userId,$data['rate'],$data['reason'],utcNow())]);
+    }
+    if($action==='order')gameReply(200,['ok'=>true,'order'=>$game->order($userId,$data,marketNow($db))]);
     if($action==='cancel_order'){
         if(!is_int($data['instruction_id']??null)||$data['instruction_id']<1)gameReply(422,['error'=>'委託編號不正確。','code'=>'invalid_instruction']);
-        gameReply(200,['ok'=>true,'instruction'=>$game->cancelOrder($userId,$data['instruction_id'],utcNow())]);
+        gameReply(200,['ok'=>true,'instruction'=>$game->cancelOrder($userId,$data['instruction_id'],marketNow($db))]);
     }
     gameReply(422,['error'=>'不支援的操作。']);
 }catch(MarketSim\HistoryIntervalError $e){gameReply(422,['error'=>$e->getMessage(),'code'=>'interval_too_fine','suggested_interval'=>$e->suggestedInterval]);}

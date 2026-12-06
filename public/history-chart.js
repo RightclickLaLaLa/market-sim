@@ -89,7 +89,7 @@
   setOrders(list){const next=(list||[]).filter(o=>o.symbol===this.symbol&&o.order_type==='limit'&&o.status==='pending');if(JSON.stringify(next)===JSON.stringify(this.orders))return;this.orders=next;this.drawPriceLines();this.renderOrders();}
   renderOrders(){const box=this.el.querySelector('.mh-orders'),names={buy:'買進',sell:'賣出',short:'放空',cover:'買回'};box.hidden=!this.orders.length;
    box.innerHTML=this.orders.map(o=>`<span class="mh-order ${['buy','cover'].includes(o.side)?'up':'down'}">限價${names[o.side]||esc(o.side)} ${Number(o.quantity)-Number(o.filled_quantity||0)} 股 @ ${money(o.limit_price_cents)}<button type="button" data-cancel-order="${Number(o.id)}" aria-label="撤銷委託 #${Number(o.id)}">撤單</button></span>`).join('');}
-  bounds(){const end=Date.now(),secs=PRESETS[this.pref.preset][0];return secs?{from:end-secs*1000,to:end}:null;}
+  bounds(){const end=typeof marketMs==='function'&&receivedAt?marketMs():Date.now(),secs=PRESETS[this.pref.preset][0];return secs?{from:end-secs*1000,to:end}:null;}
   params(range,interval){const p=new URLSearchParams({resource:'history',symbol:this.symbol,interval});if(!range)p.set('range','all');else{p.set('from',new Date(range.from).toISOString());p.set('to',new Date(range.to).toISOString());}return p;}
   async request(params,signal){const r=await fetch(`game-api.php?${params}`,{signal,credentials:'omit'});const d=await r.json();if(!r.ok){const e=new Error(d.message||(typeof d.error==='string'?d.error:d.error?.message)||'歷史報價載入失敗');e.fine=(d.code||d.error?.code)==='interval_too_fine';throw e;}return d;}
   async fetchHistory(quiet=false){

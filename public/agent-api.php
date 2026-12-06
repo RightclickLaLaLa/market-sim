@@ -12,12 +12,13 @@ try {
     $authorization=$_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'';
     if(!preg_match('/^Bearer (mkt_[a-f0-9]{64})$/iD',$authorization,$match))throw new MarketSim\GameError('請提供 Bearer API 金鑰。','invalid_token',401);
     $db=gameDb();$keys=new MarketSim\ApiKeys($db);$key=$keys->authenticate($match[1],$now);
-    // Authentication may itself wait on a key lock; business validation uses a fresh anchor.
-    $now=utcNow();
+    // Authentication may itself wait on a key lock; business validation uses a fresh anchor, in market time
+    // (MarketClock). $wall keeps the wall clock for the audit log.
+    $wall=utcNow();$now=marketNow($db);
     $game=gameService($db);
     if($method==='GET') {
         $resource=$_GET['resource']??'status';
-        $fields=['status'=>['server_time','worker_online','competition','user'],'market'=>['competition','companies','server_time','worker_online','quote_batch_id','last_quote_at'],'portfolio'=>['membership','portfolio','server_time'],'orders'=>['orders'],'instructions'=>['instructions'],'bootstrap'=>[],'instruction'=>[],'history'=>[],'events'=>['events'],'leaderboard'=>['leaderboard'],'market_interventions'=>[]];
+        $fields=['status'=>['server_time','clock','worker_online','competition','user'],'market'=>['competition','companies','server_time','clock','worker_online','quote_batch_id','last_quote_at'],'portfolio'=>['membership','portfolio','server_time'],'orders'=>['orders'],'instructions'=>['instructions'],'bootstrap'=>[],'instruction'=>[],'history'=>[],'events'=>['events'],'leaderboard'=>['leaderboard'],'market_interventions'=>[]];
         if(!is_string($resource)||!isset($fields[$resource]))throw new MarketSim\GameError('未知的查詢項目。','invalid_resource');
         $route=$resource;
         if($key['scope']==='market_events'&&!in_array($resource,['status','market','bootstrap','history','events','leaderboard','market_interventions'],true))throw new MarketSim\GameError('市場事件金鑰無法讀取私人交易資料。','insufficient_scope',403);
@@ -69,7 +70,7 @@ try {
     error_log('agent-api internal failure');$status=500;$response=['error'=>'服務暫時無法處理請求。','code'=>'server_error'];
 }
 if($db!==null&&$keys?->recognizedKey!==null){
-    try{(new MarketSim\AgentAudit($db))->record($keys->recognizedKey,$route,in_array($method,['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'],true)?$method:'OTHER',$status,$orderId,$now);}
+    try{(new MarketSim\AgentAudit($db))->record($keys->recognizedKey,$route,in_array($method,['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'],true)?$method:'OTHER',$status,$orderId,$wall??$now);}
     catch(Throwable){error_log('agent-api audit write failed');$status=500;$response=['error'=>'服務暫時無法處理請求；請先查詢原操作，重試時使用相同識別碼。','code'=>'server_error'];}
 }
 if($status>=400){
