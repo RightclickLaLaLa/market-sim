@@ -79,7 +79,7 @@
   anomalies(d){
    if(!d.rows.length)return '<p class="empty">近 24 小時沒有 |z| ≥ 4 的波動。</p>';
    const flow=t=>Object.entries(t).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${traders[k]||k} ${num(v)} 股`).join('、')||'—';
-   return `<div class="table-wrap"><table class="mining-table"><thead><tr><th scope="col">時間</th><th scope="col">股票</th><th scope="col">1 分鐘漲跌</th><th scope="col">z 分數</th><th scope="col">當時的新聞</th><th scope="col">主動成交</th></tr></thead><tbody>${d.rows.map(r=>`<tr><td>${at(r.at)}</td><td>${esc(r.symbol)}</td><td>${signedBps(r.ret_bps)}</td><td>${fix(r.z,1)}</td><td>${r.news?esc(r.news.title)+` <small>(${r.news.impact_bps>0?'+':''}${r.news.impact_bps} bps)</small>`:'<strong>無消息</strong>'}</td><td>${flow(r.takers)}</td></tr>`).join('')}</tbody></table></div><p class="muted">z = (報酬 − 該股平均) ÷ 該股標準差，|z| ≥ 4 視為異常。有對應新聞的是「消息面」；沒有新聞、主動成交又集中在某類交易者的，可能是大單或恐慌賣壓。</p>`;
+   return `<div class="table-wrap"><table class="mining-table"><thead><tr><th scope="col">時間</th><th scope="col">股票</th><th scope="col">1 分鐘漲跌</th><th scope="col">z 分數</th><th scope="col">當時的新聞</th><th scope="col">主動成交</th></tr></thead><tbody>${d.rows.map(r=>`<tr><td>${at(r.at)}</td><td>${esc(r.symbol)}</td><td>${signedBps(r.ret_bps)}</td><td>${fix(r.z,1)}</td><td class="wrap">${r.news?esc(r.news.title)+` <small>(${r.news.impact_bps>0?'+':''}${r.news.impact_bps} bps)</small>`:'<strong>無消息</strong>'}</td><td class="wrap">${flow(r.takers)}</td></tr>`).join('')}</tbody></table></div><p class="muted">z = (報酬 − 該股平均) ÷ 該股標準差，|z| ≥ 4 視為異常。有對應新聞的是「消息面」；沒有新聞、主動成交又集中在某類交易者的，可能是大單或恐慌賣壓。</p>`;
   },
   company_clusters(d){
    const s=d.symbols,n=s.length;if(n<2)return '<p class="empty">資料不足。</p>';

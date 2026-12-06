@@ -45,6 +45,10 @@ final class IntegrityAudit {
         'fills_respect_limits'=>"SELECT COUNT(*) FROM trade_fills f JOIN trade_instructions b ON b.id=f.buy_instruction_id JOIN trade_instructions s ON s.id=f.sell_instruction_id
             WHERE f.price_cents>COALESCE(b.limit_price_cents,f.price_cents) OR f.price_cents<COALESCE(s.limit_price_cents,f.price_cents)
                OR b.side NOT IN ('buy','cover') OR s.side NOT IN ('sell','short') OR b.symbol<>f.symbol OR s.symbol<>f.symbol",
+        // The fill's buyer/seller accounts are stored on the fill (denormalized, for per-account lookups by index);
+        // they must be the accounts of the two instructions it executed.
+        'fill_parties_match_instructions'=>"SELECT COUNT(*) FROM trade_fills f JOIN trade_instructions b ON b.id=f.buy_instruction_id JOIN trade_instructions s ON s.id=f.sell_instruction_id
+            WHERE b.membership_id<>f.buyer_membership_id OR s.membership_id<>f.seller_membership_id",
         'fill_fees'=>"SELECT COUNT(*) FROM trade_fills WHERE buyer_fee_cents<>(price_cents*quantity*399+999999) DIV 1000000 OR seller_fee_cents<>(price_cents*quantity*399+999999) DIV 1000000",
         'no_crossed_book'=>"SELECT COUNT(*) FROM trade_instructions b JOIN trade_instructions a ON a.symbol=b.symbol AND a.membership_id<>b.membership_id
               AND a.status='pending' AND a.order_type='limit' AND a.side IN ('sell','short') AND a.limit_price_cents<=b.limit_price_cents

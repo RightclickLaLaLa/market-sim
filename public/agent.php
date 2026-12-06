@@ -7,7 +7,7 @@ header('Link: '.MarketSim\AgentDiscovery::linkHeader());
 $agentOrigin=MarketSim\AgentPrompts::origin($_SERVER);$h=static fn(string $s):string=>htmlspecialchars($s,ENT_QUOTES,'UTF-8');
 $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 ?>
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Agent 接入｜潮汐市場</title><link rel="service-desc" type="application/json" href="agent-openapi.json"><link rel="service-doc" type="text/markdown" href="agent-guide.md"><link rel="stylesheet" href="game.css?v=<?= $v('game.css') ?>"><link rel="stylesheet" href="agent.css?v=<?= $v('agent.css') ?>"><script src="agent.js?v=<?= $v('agent.js') ?>" defer></script></head>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Agent 接入｜潮汐市場</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="service-desc" type="application/json" href="agent-openapi.json"><link rel="service-doc" type="text/markdown" href="agent-guide.md"><link rel="stylesheet" href="game.css?v=<?= $v('game.css') ?>"><link rel="stylesheet" href="agent.css?v=<?= $v('agent.css') ?>"><script src="agent.js?v=<?= $v('agent.js') ?>" defer></script></head>
 <body class="agent-page"><a class="skip" href="#agent-main">跳至接入說明</a>
 <header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">交易工作台</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
 <main id="agent-main">

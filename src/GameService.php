@@ -234,23 +234,22 @@ final class GameService {
 
     /** Latest fills on the public tape, with display names of both sides. */
     public function trades(int $limit=30,?string $symbol=null): array {
-        $rows=$this->all('SELECT f.id,f.symbol,f.price_cents,f.quantity,f.taker_side,f.created_at,ub.name buyer,ub.role buyer_role,us.name seller,us.role seller_role FROM trade_fills f JOIN memberships mb ON mb.id=f.buyer_membership_id JOIN users ub ON ub.id=mb.user_id JOIN memberships ms ON ms.id=f.seller_membership_id JOIN users us ON us.id=ms.user_id WHERE f.competition_id=1'.($symbol?' AND f.symbol=?':'').' ORDER BY f.id DESC LIMIT '.max(1,min(200,$limit)),$symbol?[$symbol]:[]);
-        return array_map(fn($r)=>['id'=>(int)$r['id'],'symbol'=>$r['symbol'],'price_cents'=>(int)$r['price_cents'],'quantity'=>(int)$r['quantity'],'taker_side'=>$r['taker_side'],'buyer'=>$r['buyer'],'buyer_is_bot'=>$r['buyer_role']==='bot','seller'=>$r['seller'],'seller_is_bot'=>$r['seller_role']==='bot','at'=>$this->iso(substr($r['created_at'],0,19))],$rows);
+        $rows=$this->all('SELECT id,symbol,price_cents,quantity,taker_side,created_at,buyer,buyer_is_bot,seller,seller_is_bot FROM v_public_tape WHERE competition_id=1'.($symbol?' AND symbol=?':'').' ORDER BY id DESC LIMIT '.max(1,min(200,$limit)),$symbol?[$symbol]:[]);
+        return array_map(fn($r)=>['id'=>(int)$r['id'],'symbol'=>$r['symbol'],'price_cents'=>(int)$r['price_cents'],'quantity'=>(int)$r['quantity'],'taker_side'=>$r['taker_side'],'buyer'=>$r['buyer'],'buyer_is_bot'=>(bool)$r['buyer_is_bot'],'seller'=>$r['seller'],'seller_is_bot'=>(bool)$r['seller_is_bot'],'at'=>$this->iso(substr($r['created_at'],0,19))],$rows);
     }
     /** The player's executions as CSV rows (header first), oldest first, times in Taipei. */
     public function tradeStatement(int $userId): array {
         $labels=['buy'=>'買進','sell'=>'賣出','short'=>'放空','cover'=>'回補'];$sources=['user'=>'自行下單','forced_cover'=>'維持率不足強制回補','bot'=>'機器人'];
         $rows=[['成交時間（台北）','股票代號','公司','買賣','股數','成交價（元）','成交金額（元）','手續費（元）','現金變動（元）','委託編號','來源']];
-        $q=$this->all('SELECT o.*,c.name,l.delta_cents FROM orders o JOIN memberships m ON m.id=o.membership_id JOIN companies c ON c.symbol=o.symbol LEFT JOIN cash_ledger l ON l.order_id=o.id WHERE m.competition_id=1 AND m.user_id=? ORDER BY o.id',[$userId]);
+        $q=$this->all('SELECT * FROM v_player_statement WHERE competition_id=1 AND user_id=? ORDER BY id',[$userId]);
         $money=static fn($c)=>number_format($c/100,2,'.','');
-        foreach($q as $o)$rows[]=[$this->date($o['created_at'])->setTimezone(new DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s'),$o['symbol'],$o['name'],$labels[$o['side']]??$o['side'],(int)$o['quantity'],$money((int)$o['price_cents']),$money((int)$o['amount_cents']),$money((int)$o['fee_cents']),$o['delta_cents']===null?'':$money((int)$o['delta_cents']),$o['instruction_id']??'',$sources[$o['source']]??$o['source']];
+        foreach($q as $o)$rows[]=[$this->date($o['created_at'])->setTimezone(new DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s'),$o['symbol'],$o['company_name'],$labels[$o['side']]??$o['side'],(int)$o['quantity'],$money((int)$o['price_cents']),$money((int)$o['amount_cents']),$money((int)$o['fee_cents']),$o['cash_change_cents']===null?'':$money((int)$o['cash_change_cents']),$o['instruction_id']??'',$sources[$o['source']]??$o['source']];
         return $rows;
     }
     /** House bots with their current equity at the latest quote (public). */
     public function bots(): array {
-        $bid=(int)$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];
-        $rows=$this->all('SELECT b.kind,b.description,u.name,m.cash_cents,m.initial_cash_cents,COALESCE(SUM(p.quantity*v.price_cents),0) holdings FROM market_bots b JOIN users u ON u.id=b.user_id JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN prices v ON v.symbol=p.symbol AND v.batch_id=? GROUP BY b.kind,b.description,u.name,m.cash_cents,m.initial_cash_cents ORDER BY b.user_id',[$bid]);
-        return array_map(fn($r)=>['kind'=>$r['kind'],'name'=>$r['name'],'description'=>$r['description'],'cash_cents'=>(int)$r['cash_cents'],'holdings_value_cents'=>(int)$r['holdings'],'equity_cents'=>(int)$r['cash_cents']+(int)$r['holdings']],$rows);
+        $rows=$this->all('SELECT e.bot_kind,b.description,e.name,e.cash_cents,e.holdings_value_cents,e.equity_cents FROM v_account_equity e JOIN market_bots b ON b.user_id=e.user_id WHERE e.competition_id=1 ORDER BY e.user_id');
+        return array_map(fn($r)=>['kind'=>$r['bot_kind'],'name'=>$r['name'],'description'=>$r['description'],'cash_cents'=>(int)$r['cash_cents'],'holdings_value_cents'=>(int)$r['holdings_value_cents'],'equity_cents'=>(int)$r['equity_cents']],$rows);
     }
     /**
      * Equity of every player at one quote batch, ranked. One set-based query (2026-12-05): holdings, open shorts

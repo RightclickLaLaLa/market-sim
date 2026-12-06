@@ -13,6 +13,7 @@ MarketSim\HistoryBars::migrate($db);
 MarketSim\OrderBookMigration::migrate($db);
 MarketSim\Warehouse::migrate($db);
 MarketSim\CorporateActions::migrate($db);
+$db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
 gameService($db)->seed(utcNow());
 $relationshipSchema=dirname(__DIR__).'/database/relationships.sql';
 if(is_file($relationshipSchema)){
