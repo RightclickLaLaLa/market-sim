@@ -66,7 +66,9 @@ function selectTab(tab){document.querySelectorAll('[data-tab]').forEach(b=>{cons
 $('#auth-form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('#auth-submit').disabled=true;try{await api({action:authMode,...Object.fromEntries(new FormData(e.target))});$('#auth-dialog').close();e.target.reset();await refreshAfterWrite()}catch(e){$('#auth-error').textContent=e.message}finally{busy=false;$('#auth-submit').disabled=false}};
 function limitCents(){const v=$('#ticket-limit').value.trim();if(!/^\d+(?:\.\d{1,2})?$/.test(v))return null;const [whole,fraction='']=v.split('.');const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));return Number.isSafeInteger(cents)&&cents>=100?cents:null}
 /** Walks the visible five-level book like the server does: how much of q fills now (up to an optional limit). */
-function bookWalk(c,side,q,limit=null){const buying=['buy','cover'].includes(side),levels=(buying?c?.book?.asks:c?.book?.bids)||[];let left=q,amount=0,filled=0,fees=0;
+/** The visible book less the player's own resting limit orders, which never trade with their own orders (as on the server). */
+function bookLevels(c,side){const buying=['buy','cover'].includes(side),levels=(buying?c?.book?.asks:c?.book?.bids)||[],mine={};for(const i of state?.instructions||[])if(i.symbol===c?.symbol&&i.status==='pending'&&i.order_type==='limit'&&(buying?['sell','short']:['buy','cover']).includes(i.side))mine[i.limit_price_cents]=(mine[i.limit_price_cents]||0)+i.quantity-i.filled_quantity;return levels.map(l=>({...l,quantity:l.quantity-(mine[l.price_cents]||0)})).filter(l=>l.quantity>0)}
+function bookWalk(c,side,q,limit=null){const buying=['buy','cover'].includes(side),levels=bookLevels(c,side);let left=q,amount=0,filled=0,fees=0;
  for(const l of levels){if(left<=0)break;if(limit!==null&&(buying?l.price_cents>limit:l.price_cents<limit))break;const t=Math.min(left,l.quantity);amount+=t*l.price_cents;fees+=fee(t*l.price_cents);filled+=t;left-=t}
  return {filled,amount,fee:fees,avg:filled?Math.round(amount/filled):null,depth:levels.reduce((a,l)=>a+l.quantity,0)}}
 /** Most shares a buy or short can pay for. Limit and market ROD orders reserve at a fixed price (the limit, or today's
@@ -74,7 +76,7 @@ function bookWalk(c,side,q,limit=null){const buying=['buy','cover'].includes(sid
 function maxAffordable(c,side,type,tif,cash){const per=p=>p*1.000399+1;
  if(type==='limit'){const l=limitCents();return l?Math.floor(cash/per(l)):0}
  if(tif==='ROD'&&!c.limit_up_cents)return 0;
- let q=0,left=cash;for(const l of ((side==='buy'?c.book?.asks:c.book?.bids)||[])){const t=Math.min(l.quantity,Math.floor(left/per(l.price_cents)));q+=t;left-=t*per(l.price_cents);if(t<l.quantity)break}
+ let q=0,left=cash;for(const l of bookLevels(c,side)){const t=Math.min(l.quantity,Math.floor(left/per(l.price_cents)));q+=t;left-=t*per(l.price_cents);if(t<l.quantity)break}
  // Market ROD (2026-12-06): what the visible book fills now costs its own prices; only the remainder is reserved at limit-up.
  return tif==='ROD'?q+Math.floor(left/per(c.limit_up_cents)):q}
 /** Cash a market ROD buy or short reserves: the visible book at its prices, the remainder at today's limit-up (as the server does). */
