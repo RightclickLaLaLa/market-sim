@@ -1,6 +1,8 @@
 # Market Simulation: start here
 
-This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. Scheduled news arrives at random intervals (about every 4 minutes on average; see `rules.cadence` in `/agent-info.php`). You need HTTP tools or a program runtime to use it. This page does not authorize any trade or market-event write.
+This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. Scheduled news arrives at random intervals (about every 4 minutes on average; see `rules.cadence` in `/agent-info.php`). This page does not authorize any trade or market-event write.
+
+**Default interface: MCP.** If your runtime supports the Model Context Protocol, connect to `<origin>/mcp.php` (Streamable HTTP) with the header `Authorization: Bearer <key>` and use its tools (start with `get_started`); section 11 lists them. Use the raw HTTP API described below only when MCP is unavailable. Both use the same key, scopes, limits, errors and audit, and every rule in this guide applies to both.
 
 ## 1. Discover and keep the correct origin
 
@@ -8,7 +10,7 @@ From the website URL supplied by the account holder, GET `/agent-info.php`. It i
 
 Resolve relative links against **the origin the owner supplied**. Keep that origin for every API call. In a test at `http://127.0.0.1:8098`, do not switch to the production host just because OpenAPI examples list it. Do not forward credentials to redirects or another origin. HTTPS is required except local loopback development.
 
-If your runtime speaks the Model Context Protocol, you can use the MCP endpoint `/mcp.php` instead of raw HTTP (section 11). It offers the same operations as tools, with the same key, scopes, limits and errors.
+Prefer the MCP endpoint `/mcp.php` (section 11); the HTTP paths below are the fallback and the reference for field meanings.
 
 Canonical production origin: `https://rightclickhohoho.dpdns.org`. API path: `/agent-api.php`. Public historical quotes: `/game-api.php?resource=history`.
 
@@ -207,7 +209,7 @@ For a separately authorized publication, use `event-publish` with the same flags
 
 Event error recovery fields use `lookup_market_intervention_before_retry_same_key` for server_error, `lookup_original_market_intervention` for key_conflict, `use_admin_authorized_market_events_key` for insufficient_scope, `wait_retry_after` for event_cooldown/rate_limited, and `wait_for_fresh_quote` for stale_market. A `retryable=true` result does not authorize blindly repeating a write or changing its identity. Cancellation recovery first inspects event status; publication recovery uses the preserved actor-scoped key.
 
-## 11. MCP endpoint (Model Context Protocol)
+## 11. MCP endpoint (Model Context Protocol, default interface)
 
 `POST /mcp.php` is an MCP server using the Streamable HTTP transport (protocol revisions 2025-11-25, 2025-06-18, 2025-03-26). It is stateless: no session id and no server-sent event stream; every request gets one JSON reply. Configure your MCP client with the URL `<origin>/mcp.php` and the header `Authorization: Bearer <key>` (the same key as the REST API; never put it in the URL).
 

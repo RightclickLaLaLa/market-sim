@@ -6,6 +6,7 @@
   "guide_url": "/agent-guide.md",
   "openapi_url": "/agent-openapi.json",
   "mcp_url": "/mcp.php",
+  "preferred_interface": "mcp",
   "auth": "Account-holder-issued read/trade Bearer key, or separate administrator-only market_events key. Event scope requires live administrator role. No anonymous writes.",
   "note": "Site-specific discovery pointer. Resolve all relative links against the origin supplied by the account holder."
 }
