@@ -56,4 +56,13 @@ $fill=(int)$val('SELECT MAX(id) FROM trade_fills');$other=(int)$val("SELECT id F
 $db->exec("UPDATE trade_fills SET buyer_membership_id=$other WHERE id=$fill");
 ok(IntegrityAudit::run($db)['fill_parties_match_instructions']===1,'fill_parties_match_instructions catches a fill credited to the wrong account');
 $db->rollBack();
-echo "PASS: $checks view and fill-party audit assertions\n";
+// Leaderboard ranks by return on starting cash + grants: a granted player with more equity but a lower return ranks lower.
+$mid=fn(int $u)=>(int)$val("SELECT id FROM memberships WHERE user_id=$u");
+$db->exec('INSERT INTO admin_grants(actor_user_id,membership_id,amount_cents,reason,idempotency_key,request_hash) VALUES('.$alice.','.$mid($bob).',10000000,"test","vw-grant",REPEAT("0",64))');
+$db->exec('UPDATE memberships SET cash_cents=cash_cents+9000000 WHERE id='.$mid($bob));
+$lb=$game->snapshot(null,$now)['leaderboard'];$pos=array_flip(array_column($lb,'name'));
+$row=fn(string $n)=>$lb[$pos[$n]];
+ok($row('vw_bob')['equity_cents']>$row('vw_alice')['equity_cents']&&$row('vw_bob')['return_pct']<$row('vw_alice')['return_pct']&&$row('vw_alice')['rank']<$row('vw_bob')['rank'],'leaderboard ranks by return, not by equity (a grant does not buy a better rank)');
+$rets=array_column($lb,'return_pct');$sorted=$rets;rsort($sorted);ok($rets===$sorted,'leaderboard is in descending order of return');
+ok(array_column($lb,'rank')===array_map(fn($i)=>array_search($rets[$i],$rets,true)+1,array_keys($rets)),'equal returns share a rank');
+echo "PASS: $checks view, fill-party audit and leaderboard assertions\n";

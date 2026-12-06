@@ -45,7 +45,7 @@ Readiness checks apply to **new orders**. You may still look up a previously sub
 | `orders` |100 recent actual executions |
 | `history` | Bounded quote OHLC history: `symbol`, explicit `from`/`to` with timezone or `range=all`, and `interval=auto` or supported seconds |
 | `events` | Recent fictional market events |
-| `leaderboard` | Public ranking |
+| `leaderboard` | Public ranking, ordered by return on starting cash plus admin grants |
 
 All money is **integer cents**: `5000` is NT$50.00; `10000000` is NT$100,000. JSON quantities are integers, 1–1,000,000 shares. Never send floating-point money. Timestamps are RFC3339 UTC; the website displays Asia/Taipei. Quotes normally change every 5s, events every 30s. Quote age over 20s is stale. Treat actual bootstrap/rules as the source for current state.
 

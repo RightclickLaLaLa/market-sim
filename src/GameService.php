@@ -264,8 +264,13 @@ final class GameService {
             LEFT JOIN (SELECT s.membership_id,SUM(s.collateral_cents+s.proceeds_cents) locked,SUM(s.quantity*v.price_cents) liability FROM short_positions s JOIN prices v ON v.symbol=s.symbol AND v.batch_id=? WHERE s.quantity>0 GROUP BY s.membership_id) s ON s.membership_id=m.id
             WHERE m.competition_id=1 AND u.is_demo=0 AND u.username IS NOT NULL',[$bid,$bid]);
         foreach($rows as &$row){foreach(['membership_id','user_id','cash_cents','holdings_value_cents','initial_cash_cents','grants_cents','short_locked_cents','short_liability_cents'] as $field)$row[$field]=(int)$row[$field];$row['equity_cents']=$row['cash_cents']+$row['holdings_value_cents']+$row['short_locked_cents']-$row['short_liability_cents'];} unset($row);
-        usort($rows,static fn($a,$b)=>($b['equity_cents']<=>$a['equity_cents'])?:($a['user_id']<=>$b['user_id']));
-        $prev=null;$rank=0;foreach($rows as $i=>&$row){if($row['equity_cents']!==$prev)$rank=$i+1;$row['rank']=$rank;$prev=$row['equity_cents'];}unset($row);return $rows;
+        // Ranked by return on the money each player was given (starting cash + admin grants), not by equity: a player
+        // who received a grant would otherwise outrank better traders just by holding more money (2026-12-06).
+        // Returns are compared exactly by cross-multiplying, so equal returns share a rank; equity breaks ties in order.
+        foreach($rows as &$row)$row['basis_cents']=max(1,$row['initial_cash_cents']+$row['grants_cents']);unset($row);
+        $byReturn=static fn(array $a,array $b):int=>($b['equity_cents']-$b['basis_cents'])*$a['basis_cents']<=>($a['equity_cents']-$a['basis_cents'])*$b['basis_cents'];
+        usort($rows,static fn($a,$b)=>$byReturn($a,$b)?:($b['equity_cents']<=>$a['equity_cents'])?:($a['user_id']<=>$b['user_id']));
+        $prev=null;foreach($rows as $i=>&$row){$row['rank']=$prev!==null&&$byReturn($prev,$row)===0?$prev['rank']:$i+1;$prev=$row;}unset($row);return $rows;
     }
     private function close(): void {
         $bid=(int)$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];

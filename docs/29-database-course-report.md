@@ -49,7 +49,7 @@
 | F8 | 管理員發放資金，同一請求重送只入帳一次 | admin_grants、admin_role_audit | `funding.php` |
 | F9 | API 金鑰（只存雜湊）與 Agent 操作審計 | api_keys、agent_audit | `agent.php`、`agent-onboarding.php` |
 | F10 | 管理員 Agent 發布／終止市場事件 | market_interventions | `market-interventions*.php`（4 個） |
-| F11 | 排行榜、歷史走勢圖（K 線、成交量、消息標記） | price_bars_1m、price_bars_1h、fill_volume_1m | `history.php`、`history-bars.php`、`snapshot-cache.php` |
+| F11 | 排行榜（依報酬率）、歷史走勢圖（K 線、成交量、消息標記） | price_bars_1m、price_bars_1h、fill_volume_1m | `history.php`、`history-bars.php`、`snapshot-cache.php` |
 | F12 | 市場機器人提供流動性 | market_bots、bot_state | `game.php`（五個機器人建立且冪等）、`corporate-actions.php`（現金下限與減碼） |
 | F13 | 公開成交明細；玩家可下載自己的成交 CSV | trade_fills、orders | `trading.php` |
 | F14 | 市場分析：OLAP 報表與資料探勘 | fact_trading_daily、dim_date | `warehouse.php`、`mining.php` |
@@ -68,6 +68,7 @@
 | 同一請求重送只處理一次 | UNIQUE `(membership_id, idempotency_key)` |
 | 一筆成交只入帳一次；流水帳的「交易後餘額」必須等於帳戶現金 | UNIQUE `cash_ledger.order_id`＋觸發器 `cash_ledger_guard_bi` |
 | 放空要鎖定賣出所得並另付保證金；維持率不足強制回補 | 程式（`TradingEngine`）＋稽核 `no_negative_holdings` |
+| 排行榜依報酬率排序，報酬率＝（資產淨值－本金）÷本金，本金＝初始資金＋管理員發放；拿到補助不會讓排名變好 | 程式（`GameService::rankings` 以交叉相乘做精確比較，同報酬同名次）＋測試 `views.php` |
 
 ### 1.4 非功能需求
 
