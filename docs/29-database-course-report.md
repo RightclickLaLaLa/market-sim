@@ -1,18 +1,25 @@
 # 資料庫管理實務（IM321）期末專題：潮汐市場
 
-> 依課程大綱「需求分析 → 概念設計 → 邏輯設計 → 資料庫建置 → 應用程式開發」整理，並對應課堂主題（索引、查詢最佳化、交易管理、並行控制與復原、資料倉儲）。數字皆為 2026-12-02 在實際系統上量測。2026-12-05 依課程第 02～08 章講義補上對應的實作與實驗：成本估算與關聯代數（7.2）、B+ 樹高度（7.3）、兩階段鎖與死結示範（5.1）、時間點還原演練（6.1）、星狀綱要與 OLAP（9.1.1）、NoSQL 對照（9.4）、資料探勘（9.5）。
+> 依課程大綱「需求分析 → 系統架構 → 概念設計 → 邏輯設計 → 資料庫建置」整理，並對應課堂主題（索引、查詢最佳化、交易管理、並行控制與復原、資料倉儲、NoSQL、資料探勘）。每個量測都標註日期；沒有特別標註的規模數字是 **2026-12-06** 在正式資料庫上的唯讀統計。價格模型與市場規則的演進細節放在附錄 A。
 
 ## 0. 摘要
 
-潮汐市場是一個多人模擬股票投資競賽網站，以 **MySQL 8.4（InnoDB）＋ PHP 8.4 ＋ Apache 2.4** 開發，已透過 Cloudflare Tunnel 公開上線（https://rightclickhohoho.dpdns.org/）。系統有 10 間虛構公司。價格由**委託簿撮合**決定：玩家、外部 Agent 與 5 個市場機器人（造市商、散戶、動能派、價值派、恐慌賣壓）的買賣單依「價格優先、時間優先」成交，可部分成交，每筆收手續費，並有 ±10% 漲跌停。每 30 秒產生一則市場事件，事件透過機器人參考的「合理價」影響股價。管理員可發放資金；外部 AI Agent 可用 API 金鑰讀取行情、下單，或（管理員專用）發布市場事件。
+潮汐市場是一個多人模擬股票投資競賽網站，以 **MySQL 8.4（InnoDB）＋ PHP 8.4 ＋ Apache 2.4** 開發，已透過 Cloudflare Tunnel 公開上線（https://rightclickhohoho.dpdns.org/）。系統有 10 間虛構公司，價格由**委託簿撮合**決定：玩家、外部 AI Agent 與 5 個市場機器人的買賣單依「價格優先、時間優先」成交，可部分成交，並有手續費、±10% 漲跌停與台股升降單位。市場事件（新聞）透過機器人參考的「合理價」影響股價。
 
-| 規模（正式資料庫） | 數值 |
+設計上最重要的三個決定：
+
+1. **資料庫自己守住帳務規則**：程式檢查之外，還有 5 個防護觸發器與 33 個 CHECK，就算有人直接下 SQL 也不能透支、超賣或成交在漲跌停外；另有 15 條一致性稽核查詢定期核對（第 2.4 節）。
+2. **所有寫入在一把市場鎖下排隊**（悲觀並行控制，固定加鎖順序），用冪等鍵保證重送只成交一次（第 6 節）。
+3. **原始紀錄不改寫，衍生資料由觸發器在同一筆交易維護**：K 線、每分鐘成交量、星狀綱要事實表都可以隨時從原始資料重建，並有全表稽核（第 10.1 節）。
+
+| 規模（正式資料庫，2026-12-06） | 數值 |
 |---|---|
-| 資料表／外鍵 | 31 張／60 個（含委託簿成交表、每日參考價、1 分鐘／1 小時 K 線、每分鐘成交量，以及星狀綱要的事實表與日期維度） |
-| 資料庫層防護 | 12 個觸發器（5 個防護＋7 個彙總表維護）、14 項一致性稽核查詢，彙總表另有 `EXCEPT` 全表稽核 |
-| 報價列數（prices） | 約 53 萬，每天增加約 17 萬 |
-| 同時在線能力 | 150 位每秒輪詢的訪客：中位數 48 ms、零錯誤；40 人同時交易時快照 p50 7 ms（見 8.1.1） |
-| 自動化測試 | 38 組（PHP／Python／瀏覽器），含並行控制、冪等、K 線與事實表一致性、資料探勘測試 |
+| 資料表／外鍵／CHECK | 33 張／65 個／33 個 |
+| 觸發器／預存程序與函式 | 12 個（5 個防護＋7 個衍生資料維護）／5 個 |
+| 一致性稽核 | 15 條唯讀查詢，健康時全部為 0；彙總表另有 `EXCEPT` 全表稽核 |
+| 資料量 | 報價 323 萬列、委託 47 萬筆、成交 23 萬筆、事件 1.2 萬則；資料庫共 613 MB；營運期間 2026-11-16 起 |
+| 同時在線能力 | 150 位每秒輪詢的訪客 p50 18 ms、零錯誤；40 人同時交易時快照 p50 7 ms（第 9.1 節，2026-12-05） |
+| 自動化測試 | 57 個測試程式（PHP／Python／瀏覽器），含並行控制、冪等、觸發器、彙總表與公司行動 |
 
 ## 1. 需求分析
 
@@ -20,109 +27,322 @@
 
 | 角色 | 能做什麼 |
 |---|---|
-| 訪客 | 看行情、走勢圖、市場消息、排行榜；不能交易 |
-| 玩家 | 以「名稱＋密碼」註冊，自動取得一次 10 萬元虛擬本金；下單、撤單、看自己的持股與交易紀錄 |
-| 管理員 | 以上全部，另可發放資金（須填原因、全程審計）、終止市場事件 |
-| 外部 Agent | 以使用者建立的 API 金鑰（read／trade／market_events 三種權限）透過 HTTP 操作 |
+| 訪客 | 看行情、五檔委託簿、走勢圖、市場消息、排行榜、市場分析；不能交易 |
+| 玩家 | 以「名稱＋密碼」註冊，自動取得一次 10 萬元虛擬本金；下單、撤單、看自己的持股、委託與成交，下載成交明細 |
+| 管理員 | 以上全部，另可發放資金（須填原因、全程審計）、發布或終止市場事件 |
+| 外部 Agent | 以使用者建立的 API 金鑰（read／trade／market_events 三種權限）透過 HTTP 讀取行情、下單 |
+| 市場機器人 | 系統內建的 5 個帳戶（造市商、散戶、動能派、價值派、恐慌賣壓），提供流動性；與玩家走同一套撮合、手續費與資料庫防護，不列入排名 |
 
-### 1.2 功能需求
+### 1.2 功能需求與追溯
 
-| 編號 | 需求 | 對應資料表 |
+每項需求對應到儲存它的資料表，以及驗證它的自動化測試，讓「需求 → 設計 → 驗證」可以逐項追溯。
+
+| 編號 | 需求 | 對應資料表 | 驗證 |
+|---|---|---|---|
+| F1 | 註冊／登入，密碼以 Argon2id 雜湊保存，登入失敗次數限制 | users、auth_limits | `simple-auth.php`、`throttle.php` |
+| F2 | 每人每場競賽一個投資帳戶，初始本金只發一次 | memberships、cash_ledger | `game.php` |
+| F3 | 每 5 秒發布 10 檔股票的報價，保留完整歷史 | market_batches、prices | `market.php`、`price-model.php` |
+| F4 | 隨機間隔（平均約 4 分鐘）產生市場事件，影響個股與其競爭對手 | game_events、event_impacts、company_relationships | `competition-events.php` |
+| F5 | 市價／限價買賣、放空與回補，可撤單；委託簿撮合（價格→時間優先、部分成交、不與自己成交）；有效期別 ROD／IOC／FOK | trade_instructions、trade_fills、orders、positions、short_positions | `trading.php`、`time-in-force.php`、`trading-concurrency.py` |
+| F6 | 手續費 0.0399%（買賣雙方每筆收）；漲跌停為每日參考價 ±10%；價格符合台股升降單位 | trade_fills、daily_reference | `trading.php`、`price-model.php` |
+| F7 | 所有玩家的現金異動都有流水帳，可對帳 | cash_ledger | `game.php`＋稽核 `player_cash_equals_ledger` |
+| F8 | 管理員發放資金，同一請求重送只入帳一次 | admin_grants、admin_role_audit | `funding.php` |
+| F9 | API 金鑰（只存雜湊）與 Agent 操作審計 | api_keys、agent_audit | `agent.php`、`agent-onboarding.php` |
+| F10 | 管理員 Agent 發布／終止市場事件 | market_interventions | `market-interventions*.php`（4 個） |
+| F11 | 排行榜、歷史走勢圖（K 線、成交量、消息標記） | price_bars_1m、price_bars_1h、fill_volume_1m | `history.php`、`history-bars.php`、`snapshot-cache.php` |
+| F12 | 市場機器人提供流動性 | market_bots、bot_state | `game.php`（五個機器人建立且冪等）、`corporate-actions.php`（現金下限與減碼） |
+| F13 | 公開成交明細；玩家可下載自己的成交 CSV | trade_fills、orders | `trading.php` |
+| F14 | 市場分析：OLAP 報表與資料探勘 | fact_trading_daily、dim_date | `warehouse.php`、`mining.php` |
+| F15 | 公司行動：反分割（併股）且不改寫歷史紀錄 | corporate_actions、corporate_action_entries | `corporate-actions.php` |
+
+### 1.3 業務規則
+
+以下規則直接影響資料庫設計，每一條都說明由哪一層負責保證（第 2.4 節的三層防護）：
+
+| 規則 | 由誰保證 |
+|---|---|
+| 現金不能為負；掛單圈存的錢不能超過現金 | CHECK `cash_cents >= 0`＋觸發器 `instructions_guard_bi`、`memberships_guard_bu` |
+| 不能賣出超過未被掛單占用的持股，不能回補超過空單 | 觸發器 `instructions_guard_bi`／`_bu` |
+| 已成交的委託不能被改價、改方向或改回未成交 | 觸發器 `instructions_guard_bu` |
+| 成交價必須在當日漲跌停內、在升降單位格點上，且不比任一方的限價差 | 三欄複合外鍵 `trade_fills → daily_reference`＋觸發器 `trade_fills_guard_bi` |
+| 同一請求重送只處理一次 | UNIQUE `(membership_id, idempotency_key)` |
+| 一筆成交只入帳一次；流水帳的「交易後餘額」必須等於帳戶現金 | UNIQUE `cash_ledger.order_id`＋觸發器 `cash_ledger_guard_bi` |
+| 放空要鎖定賣出所得並另付保證金；維持率不足強制回補 | 程式（`TradingEngine`）＋稽核 `no_negative_holdings` |
+
+### 1.4 非功能需求
+
+| 需求 | 目標 | 實際（量測日） | 見 |
+|---|---|---|---|
+| 一致性 | 任何並行操作都不能超賣、超支或重複入帳 | 並行測試與 15 條稽核在正式資料上皆為 0（12/06） | 第 6 節 |
+| 效能 | 150 人同時輪詢時一般請求 p95 < 200 ms | p50 18 ms、p95 50 ms、零錯誤（12/05） | 第 9.1 節 |
+| 可用性 | 元件掛掉不需人工介入 | MySQL、Apache 自動重啟，worker 最慢 1 分鐘內恢復（12/02） | 第 9.2 節 |
+| 可復原性 | 每日備份；能還原到最後一筆已提交的交易 | 每日備份＋binlog 時間點還原演練 31/31 張表相同（12/05） | 第 7 節 |
+| 安全 | 密碼與金鑰不以明文保存；最小權限 | Argon2id、金鑰只存 SHA-256、應用程式帳號不用 root | 第 2.5 節 |
+| 可稽核性 | 每一筆資金與成交都可追溯 | 流水帳、成交紀錄、Agent 審計、公司行動逐帳戶紀錄 | 第 4 節 |
+
+### 1.5 限制與假設
+
+- 單一伺服器（Windows Server，個人主機），MySQL 與網站在同一台；對外經由 Cloudflare Tunnel，不開放任何入站連接埠。
+- 只有一場進行中的競賽（`competitions.id = 1`），但綱要以 `competition_id` 外鍵保留多場競賽的擴充性。
+- 虛擬資金，金額一律以整數「分」保存；時間一律存 UTC，畫面轉台北時間；「交易日」以台北日期為準。
+- 主機會被定期暫停（夜間），期間沒有報價；恢復後由 worker 自動接續，空白可用補資料工具重建（附錄 A.2）。
+
+## 2. 系統架構
+
+### 2.1 元件與部署
+
+```mermaid
+flowchart LR
+    subgraph Clients["使用者端"]
+        B["瀏覽器<br/>（訪客／玩家／管理員）"]
+        AG["外部 AI Agent<br/>（API 金鑰）"]
+    end
+    CF["Cloudflare Tunnel<br/>（HTTPS，無入站連接埠）"]
+    subgraph Host["Windows Server（單機）"]
+        subgraph Web["Apache 2.4 服務＋mod_fcgid（32 個 php-cgi）＋opcache"]
+            IDX["index.php<br/>頁面"]
+            GAPI["game-api.php<br/>Session＋CSRF"]
+            AAPI["agent-api.php<br/>Bearer 金鑰"]
+        end
+        SVC["領域服務（src/）<br/>GameService・TradingEngine<br/>HistoryService・Warehouse・MarketMining"]
+        CACHE[("快照快取<br/>storage/cache")]
+        W["market-worker.php<br/>排程工作，每 5 秒一個 tick"]
+        subgraph DB["MySQL 8.4 服務（InnoDB）"]
+            P[("market_sim<br/>正式")]
+            T[("market_sim_test<br/>測試")]
+        end
+        OPS["排程：每日備份 04:00<br/>watchdog・worker 監看"]
+    end
+    B --> CF
+    AG --> CF
+    CF --> IDX & GAPI & AAPI
+    GAPI --> SVC
+    AAPI --> SVC
+    SVC <--> CACHE
+    SVC --> P
+    W --> SVC
+    OPS -.-> P
+```
+
+| 層 | 元件 | 職責 |
 |---|---|---|
-| F1 | 註冊／登入，密碼以 Argon2id 雜湊保存，登入失敗次數限制 | users、auth_limits |
-| F2 | 每人每場競賽一個投資帳戶，初始本金只發一次 | memberships、cash_ledger |
-| F3 | 每 5 秒產生 10 檔股票的新報價，保留完整歷史 | market_batches、prices |
-| F4 | 隨機間隔（平均約 4 分鐘）產生市場事件，標題依強度挑選，事件影響個股與其競爭對手 | game_events、event_impacts、company_relationships |
-| F5 | 市價／限價買賣、放空與回補，限價單可撤銷；委託簿撮合（價格→時間優先、部分成交、不與自己成交） | trade_instructions、trade_fills、orders、positions、short_positions |
-| F5a | 手續費 0.0399%（買賣雙方每筆收）；漲跌停為每日參考價 ±10% | trade_fills、daily_reference |
-| F6 | 所有現金異動都有流水帳，可對帳 | cash_ledger |
-| F7 | 管理員發放資金，同一請求重送只入帳一次 | admin_grants、admin_role_audit |
-| F8 | API 金鑰（只存雜湊）、Agent 操作審計 | api_keys、agent_audit |
-| F9 | 管理員 Agent 發布／終止市場事件 | market_interventions |
-| F10 | 排行榜與歷史走勢圖（K 線） | 由 memberships、positions、prices 查詢產生 |
-| F11 | 市場機器人提供流動性，與玩家走同一套撮合與手續費，不列入排名 | market_bots、bot_state、memberships |
-| F12 | 公開成交明細（買賣雙方、價格、股數）；玩家可下載自己的成交明細 CSV | trade_fills、orders |
+| 展示 | `public/index.php`、`game.js`、`history-chart.js`、`analytics.js` | 頁面與互動；每秒輪詢一次快照 API |
+| 介面 | `game-api.php`（瀏覽器，Session Cookie＋CSRF token）、`agent-api.php`（Agent，Bearer API 金鑰＋權限範圍＋速率限制） | 驗證身分與權限，把請求轉成服務呼叫，回傳 JSON |
+| 領域服務 | `GameService`（交易包裝、tick、快照）、`TradingEngine`（委託、撮合、交割）、`MarketBots`、`PriceModel`、`HistoryService`、`Warehouse`、`MarketMining`、`CorporateActions`、`IntegrityAudit` | 業務規則；所有寫入都在 `GameService::transaction` 中、先取得市場鎖 |
+| 背景程序 | `bin/market-worker.php`（排程工作 MarketSimWorker） | 每 5 秒：產生事件、更新合理價、機器人下單與撮合、發布報價 |
+| 資料 | MySQL 8.4，正式與測試兩個資料庫 | 綱要、觸發器、預存程序、彙總表 |
+| 維運 | `scripts/backup.ps1`、`restore.ps1`、`watchdog.ps1`、`bin/setup.php` | 備份、還原、自動恢復、可重複執行的結構升級 |
 
-### 1.3 非功能需求
+**為什麼是這個架構**：
 
-- **一致性**：任何並行操作都不能超賣、超支或重複入帳（第 5 節）。
-- **可用性**：開機自動啟動、程式掛掉自動恢復（第 8 節）。
-- **效能**：上百人同時在線仍維持低延遲（第 8 節）。
-- **安全**：密碼雜湊、CSRF 防護、Session Cookie 為 Secure／HttpOnly／SameSite=Strict、所有 SQL 皆用預備陳述式。
+- **單一資料庫＋單一寫入順序**：一致性比吞吐量重要（帳務不能錯），一場競賽的寫入量也不大（約每秒數十筆），所以選擇讓所有寫入在一把市場鎖下排隊，而不是分散式或樂觀並行控制（第 6 節有與組員 D1 版本的比較）。
+- **讀寫分流在應用層**：每個人每秒都輪詢，但行情、委託簿、排行榜對每個人都一樣。快照拆成「公共部分」（每個報價批次算一次、存檔案快取）與「個人部分」（每次查），讀取量因此和人數成線性而非平方關係（第 9.1.1 節）。
+- **背景程序與網站共用同一套服務與規則**：worker 和網站呼叫同一個 `TradingEngine`，機器人與玩家受同樣的觸發器限制，沒有「後門」寫入路徑。
 
-## 2. 概念設計（ER 模型）
+### 2.2 一筆委託的資料流
 
-完整 ER 圖（26 張表）見 [er-diagram.md](er-diagram.md)，由 `bin/er-diagram.php` 直接讀取資料庫結構產生，保證與實際系統一致。以下是核心實體：
+```mermaid
+sequenceDiagram
+    participant U as 玩家／Agent
+    participant A as game-api／agent-api
+    participant E as TradingEngine
+    participant D as MySQL
+    U->>A: POST 委託（含 idempotency_key）
+    A->>E: order()
+    E->>D: BEGIN；SELECT competitions FOR UPDATE（市場鎖）
+    E->>D: SELECT memberships FOR UPDATE
+    E->>D: 冪等檢查：(membership_id, idempotency_key) 已存在就回傳原結果
+    E->>D: INSERT trade_instructions（圈存現金）→ 觸發器檢查可用現金／持股
+    loop 對手掛單（價格→時間優先，FOR UPDATE）
+        E->>D: SAVEPOINT
+        E->>D: INSERT trade_fills → 觸發器檢查漲跌停、升降單位、限價<br/>（衍生：每分鐘成交量、事實表）
+        E->>D: 更新雙方委託、現金、持股；玩家寫 orders 與 cash_ledger
+    end
+    E->>D: COMMIT
+    E-->>A: 委託狀態、成交明細
+    A-->>U: JSON；清除公共快照快取
+```
+
+任何一步失敗就整筆 ROLLBACK；某一筆對手成交失敗（例如對方的錢已不夠）只回滾到該 SAVEPOINT、撤掉那張對手委託，再繼續撮合。
+
+### 2.3 背景程序：worker 的一個 tick
+
+worker 每秒呼叫一次 `GameService::tick`，大多數呼叫只更新心跳；每 5 秒的報價時段才做完整工作，全部在**一筆交易、市場鎖內**完成：
+
+1. 若到了事件時間：寫入 `game_events`（JSON 文件）與 `event_impacts`（正規化的影響）。
+2. 新增一個 `market_batches`，用價格模型算出每檔股票的合理價（附錄 A.1）。
+3. 機器人依合理價重新掛單、下單，經由 `TradingEngine` 撮合。
+4. 以最後成交價發布 10 筆 `prices`；觸發器同步更新 1 分鐘、1 小時 K 線。
+5. 換日時寫入新的 `daily_reference`（漲跌停基準），取消 ROD 到期的委託。
+
+一次 tick 約 140–190 ms（第 9.1.1 節），期間其他寫入排隊等待市場鎖。
+
+### 2.4 三層資料防護
+
+| 層 | 做法 | 抓什麼 | 例子 |
+|---|---|---|---|
+| 1. 應用程式 | `TradingEngine` 在下單前檢查並回傳可讀的錯誤 | 使用者錯誤 | 「可用現金不足」、`invalid_tick_size` 附上合法價格 |
+| 2. 資料庫限制 | 外鍵、UNIQUE、CHECK、5 個 BEFORE 觸發器 | 程式錯誤、直接寫 SQL、並行競態 | 圈存超過現金、成交在漲跌停外、已成交的委託被改價 |
+| 3. 一致性稽核 | `IntegrityAudit` 15 條唯讀查詢；彙總表的 `EXCEPT` 全表比對 | 跨列、跨表、跨時間的不變量（觸發器做不到或太貴的） | 流水加總＝現金、持股＝成交累計、委託簿沒有交叉 |
+
+第 2 層是「最後一道防線」；第 3 層是「事後證明」。它們抓到過真實的錯誤（第 11 節），例如造市商就地改價造成 1,743 筆成交比限價還差，就是第 3 層發現、再補進第 2 層。
+
+### 2.5 安全與權限（DCL）
+
+| 項目 | 做法 |
+|---|---|
+| 資料庫帳號 | 應用程式只用 `market_app@127.0.0.1`：`GRANT ALL ON market_sim.*` 與 `market_sim_test.*`，沒有任何全域權限（`USAGE ON *.*`），不能讀其他資料庫，也沒有 `BINLOG_ADMIN`、`PROCESS` 等管理權限；root 只用於安裝 |
+| 連線來源 | 只允許 127.0.0.1；MySQL 不對外開放，網站經 Cloudflare Tunnel 對外 |
+| 測試隔離 | 測試程式先確認自己連到的資料庫名稱是 `market_sim_test` 才會執行；快取鍵包含資料庫名稱 |
+| 密碼與金鑰 | 密碼 Argon2id；API 金鑰只存 SHA-256 雜湊（`api_keys.token_hash` UNIQUE），可撤銷，權限分 read／trade／market_events |
+| 應用程式權限 | 角色存在 `users.role`，變更寫入 `admin_role_audit`；管理員發放資金寫入 `admin_grants`（含原因與冪等鍵） |
+| 審計 | Agent 每個請求寫入 `agent_audit`（金鑰、資源、狀態碼、委託）；Agent 發布的事件寫入 `market_interventions` |
+| SQL 注入與網頁 | 所有 SQL 皆用預備陳述式；CSRF token；Session Cookie 為 Secure／HttpOnly／SameSite=Strict；CSP 只允許自家腳本 |
+
+最小權限的代價也在報告中出現過：時間點還原不能直接用 `mysqlbinlog | mysql` 重播（需要 `BINLOG_ADMIN`），所以改成解碼後以一般 SQL 重做（第 7.1 節）；還原備份到檢查用資料庫時，觸發器的 `DEFINER=market_app` 也需要另外處理（第 11 節）。
+
+## 3. 概念設計（ER 模型）
+
+完整 ER 圖（33 張表）見 [er-diagram.md](er-diagram.md)，由 `bin/er-diagram.php` 直接讀取資料庫結構產生，保證與實際系統一致。以下是核心實體，依「帳戶」「委託簿交易」「報價與事件」三組畫出：
 
 ```mermaid
 erDiagram
     users ||--o{ memberships : "參加"
     competitions ||--o{ memberships : "包含"
+    users ||--o{ api_keys : "建立金鑰"
+    users ||--o| market_bots : "機器人帳戶"
+    memberships ||--o{ cash_ledger : "現金流水"
+    memberships ||--o{ positions : "持股"
+    memberships ||--o{ short_positions : "空單"
+    memberships ||--o{ trade_instructions : "委託"
+    trade_instructions ||--o{ trade_fills : "買方委託"
+    trade_instructions ||--o{ trade_fills : "賣方委託"
+    daily_reference ||--o{ trade_fills : "當日漲跌停"
+    trade_fills ||--o{ orders : "玩家的成交明細"
+    orders |o--o| cash_ledger : "成交入帳"
+    companies ||--o{ trade_instructions : "標的"
+    companies ||--o{ daily_reference : "每日參考價"
     competitions ||--o{ market_batches : "每5秒一批"
     market_batches ||--o{ prices : "每批10檔"
     companies ||--o{ prices : "報價"
     companies ||--o{ company_relationships : "競爭對手"
-    memberships ||--o{ orders : "下單"
-    memberships ||--o{ positions : "持有"
-    memberships ||--o{ cash_ledger : "現金流水"
-    orders |o--o| cash_ledger : "成交入帳"
     competitions ||--o{ game_events : "市場事件"
     game_events ||--o{ event_impacts : "影響個股"
-    users ||--o{ api_keys : "建立金鑰"
+    companies ||--o{ corporate_actions : "公司行動"
+    corporate_actions ||--o{ corporate_action_entries : "每個帳戶"
 ```
 
 設計重點：
 
-- **users 與 competitions 是多對多**，以關聯實體 memberships 表示，並以 `UNIQUE(competition_id, user_id)` 保證一人一場只有一個帳戶。
+- **users 與 competitions 是多對多**，以關聯實體 memberships 表示，並以 `UNIQUE(competition_id, user_id)` 保證一人一場只有一個帳戶。帳戶相關的一切（現金、持股、委託）都掛在 memberships 而不是 users，所以將來開新的一場競賽不必改綱要。
+- **委託與成交分開**：`trade_instructions` 是「想要什麼」（委託簿上的一張單，可部分成交、撤銷），`trade_fills` 是「實際發生什麼」（每一次撮合）。一張委託可以有多筆成交；一筆成交同時連到一張買方委託與一張賣方委託，所以 trade_fills 與 trade_instructions 之間有**兩個**一對多關係。
+- **玩家與機器人共用同一套實體**：機器人也是 users／memberships，只多一列 `market_bots` 標記類型（一對零或一）。這樣撮合與防護不需要區分兩種帳戶；唯一的差別是機器人之間的成交不寫 orders 與 cash_ledger（第 10.2 節）。
 - **companies 自身的多對多**（競爭對手）以 company_relationships 表示，並以 `CHECK(company_symbol <> rival_symbol)` 禁止自己對自己。
-- **弱實體**：prices 依附於 market_batches，主鍵為 `(batch_id, symbol)`；event_impacts 依附於 game_events，主鍵為 `(event_id, symbol)`。
+- **弱實體**：prices 依附於 market_batches，主鍵為 `(batch_id, symbol)`；event_impacts 依附於 game_events；corporate_action_entries 依附於 corporate_actions，主鍵為 `(action_id, membership_id)`。
+- **衍生實體**：K 線（price_bars_1m／1h）、每分鐘成交量、事實表沒有畫在核心圖中，它們都可以由 prices 或 trade_fills 完全重建（第 10.1 節）。
 
-## 3. 邏輯設計
+## 4. 邏輯設計
 
-### 3.1 關聯綱要（核心表）
+### 4.1 關聯綱要
 
 ```
-users(id PK, username UK, name, password_hash, role, is_demo)
-competitions(id PK, name, status, starts_at, ends_at, initial_cash_cents, last_tick_at, ...)
+-- 帳戶
+users(id PK, username UK, email UK, name, password_hash, role, is_demo, created_at)
+competitions(id PK, name, status, starts_at, ends_at, initial_cash_cents, last_tick_at, next_tick_at, next_event_at, worker_heartbeat_at)
 memberships(id PK, competition_id FK, user_id FK, cash_cents, initial_cash_cents, UK(competition_id,user_id))
-companies(symbol PK, name, sector_code, sector, initial_price_cents, shares_outstanding, volatility_pct)
+market_bots(user_id PK/FK, kind UK, description)
+api_keys(id PK, user_id FK, token_hash UK, label, scope, created_at, last_used_at, revoked_at, rate_window_at, rate_count)
+
+-- 公司與報價
+companies(symbol PK, name, sector_code, sector, initial_price_cents, long_run_cents, shares_outstanding, volatility_pct)
+company_relationships(company_symbol PK/FK, rival_symbol PK/FK, ratio_bps)
 market_batches(id PK, competition_id FK, slot_at, UK(competition_id,slot_at))
-prices(batch_id PK/FK, symbol PK/FK, price_cents, change_bps, noise_bps, event_bps)
-orders(id PK, membership_id FK, symbol FK, batch_id FK, side, quantity, price_cents, idempotency_key, UK(membership_id,idempotency_key))
-positions(membership_id PK/FK, symbol PK/FK, quantity, cost_basis_cents)
-cash_ledger(id PK, membership_id FK, order_id FK UK, grant_id FK UK, entry_type, delta_cents, balance_after_cents)
-trade_instructions(id PK, membership_id FK, symbol FK, side, order_type, quantity, filled_quantity, limit_price_cents,
-                   status, reserved_cash_cents, idempotency_key, UK(membership_id,idempotency_key))   -- 委託（也是委託簿）
+prices(batch_id PK/FK, symbol PK/FK, price_cents, change_bps, noise_bps, event_bps, fair_cents, anchor_cents, transient_bps, trend_bps)
+daily_reference(competition_id PK/FK, symbol PK/FK, trade_date PK, ref_cents)
+game_events(id PK, competition_id FK, payload JSON, active_at, expires_at, generation_slot, generation_kind)
+event_impacts(event_id PK/FK, symbol PK/FK, impact_bps)
+
+-- 委託簿交易
+trade_instructions(id PK, membership_id FK, symbol FK, side, order_type, time_in_force, quantity, filled_quantity,
+                   limit_price_cents, protect_price_cents, status, reserved_cash_cents, channel,
+                   idempotency_key, request_hash, created_at, completed_at, reason, order_id FK UK,
+                   UK(membership_id,idempotency_key))
 trade_fills(id PK, (competition_id,symbol,trade_date) FK→daily_reference, batch_id FK, price_cents, quantity,
             buy_instruction_id FK, sell_instruction_id FK, buyer_membership_id FK, seller_membership_id FK,
-            taker_side, buyer_fee_cents, seller_fee_cents)                                         -- 每一筆撮合
-daily_reference(competition_id PK/FK, symbol PK/FK, trade_date PK, ref_cents)                       -- 漲跌停基準
-market_bots(user_id PK/FK, kind UK, description)
+            taker_side, buyer_fee_cents, seller_fee_cents, created_at)
+orders(id PK, membership_id FK, symbol FK, batch_id FK, instruction_id FK, fill_id FK, side, quantity, price_cents,
+       amount_cents, fee_cents, source, idempotency_key, request_hash, created_at, UK(fill_id,membership_id))
+positions(membership_id PK/FK, symbol PK/FK, quantity, cost_basis_cents)
+short_positions(membership_id PK/FK, symbol PK/FK, quantity, proceeds_cents, collateral_cents, risk_error)
+cash_ledger(id PK, membership_id FK, order_id FK UK, grant_id FK UK, corporate_action_id FK, entry_type,
+            delta_cents, balance_after_cents)
+
+-- 管理與審計
+admin_grants(id PK, actor_user_id FK, membership_id FK, amount_cents, reason, idempotency_key, request_hash, created_at,
+             UK(actor_user_id,idempotency_key))
+admin_role_audit(id PK, user_id FK, previous_role, new_role, source, created_at)
+agent_audit(id PK, api_key_id FK, user_id FK, resource, method, status_code, order_id FK, created_at)
+market_interventions(id PK, competition_id FK, actor_user_id FK, api_key_id FK, event_id FK UK, idempotency_key, reason, ...)
+
+-- 公司行動
+corporate_actions(id PK, competition_id FK, symbol FK, kind, ratio, price_before_cents, price_after_cents,
+                  effective_at, last_fill_id, last_order_id, last_batch_id, cancelled_orders, cash_in_lieu_cents, retired_shares)
+corporate_action_entries(action_id PK/FK, membership_id PK/FK, long_before, long_after, short_before, short_after,
+                         cost_before_cents, cost_after_cents, cash_cents)
+
+-- 衍生資料（可重建）
+price_bars_1m / price_bars_1h(competition_id PK/FK, symbol PK/FK, bucket_at PK, open, high, low, close, n, first_at, last_at, gap_inside)
+fill_volume_1m(competition_id PK/FK, symbol PK/FK, bucket_at PK, volume, fills)
+fact_trading_daily(competition_id PK/FK, trade_date PK/FK, symbol PK/FK, side PK, trader_type PK, fills, quantity, turnover_cents, fee_cents)
+dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_weekend)
 ```
+
+另有 `bot_state`（恐慌賣壓的冷卻時間）、`auth_limits`（登入節流）、`final_results`（競賽結束時的排名快照）、`history_backfills`（補資料的紀錄）四張輔助表，欄位見 ER 圖。
 
 `orders` 現在是「玩家的成交明細」：一筆委託分多次成交就有多列，各自指向 `trade_fills`（`UK(fill_id, membership_id)`）。`trade_fills` 對 `daily_reference` 是**三欄複合外鍵**，因此任何成交都一定有當天的參考價可以檢查漲跌停。
 
-### 3.2 正規化分析
+### 4.2 正規化分析
 
-以 prices 為例，函數相依只有 `(batch_id, symbol) → price_cents, change_bps, noise_bps, event_bps`。報價時間 `slot_at` 只依賴 batch_id，所以放在 market_batches，而不是在每一列 prices 重複存一次（否則會有遞移相依、違反 3NF）。其餘表同理：每個非鍵屬性完全且只依賴整個主鍵，**符合 3NF，大多數表也符合 BCNF**。
+逐表列出主要的函數相依（FD）。若每個 FD 的左邊都是候選鍵，該表就符合 BCNF。
 
-### 3.3 刻意的反正規化（及其一致性保證）
+| 表 | 主要函數相依 | 候選鍵 | 正規化程度 |
+|---|---|---|---|
+| users | id → 其餘；username → id；email → id | id、username、email | BCNF |
+| memberships | id → competition_id, user_id, cash…；(competition_id, user_id) → id | id、(competition_id, user_id) | BCNF |
+| market_batches | id → competition_id, slot_at；(competition_id, slot_at) → id | 兩者 | BCNF |
+| prices | (batch_id, symbol) → price, fair, anchor… | (batch_id, symbol) | BCNF。報價時間 `slot_at` 只依賴 batch_id，所以放在 market_batches；若放在 prices 就會有部分相依（違反 2NF） |
+| positions、short_positions | (membership_id, symbol) → 數量、成本 | 同左 | BCNF |
+| trade_instructions | id → 其餘；(membership_id, idempotency_key) → id | 兩者 | 3NF；`reserved_cash_cents` 可由數量、限價、手續費推導（刻意保存，見 4.3） |
+| cash_ledger | id → 其餘；order_id → id；grant_id → id | id、order_id、grant_id | BCNF；`balance_after_cents` 是衍生值（見 4.3） |
+| event_impacts、company_relationships、daily_reference | 整個主鍵 → 唯一的非鍵屬性 | 主鍵 | BCNF |
+| **companies** | symbol → name, sector_code, sector…；**sector_code → sector** | symbol | **2NF，不是 3NF**（遞移相依） |
+| **trade_fills** | id → 其餘；**buy_instruction_id → buyer_membership_id**；**sell_instruction_id → seller_membership_id**；**created_at → trade_date** | id | **2NF，不是 3NF**（遞移相依） |
+| **orders** | (fill_id, membership_id) → side, quantity, price, fee… | id、(fill_id, membership_id) | 價量可由 trade_fills 推導（反正規化，見 4.3） |
+| **game_events** | id → payload（JSON，內含 `effects` 陣列） | id | **嚴格來說不符合 1NF**：payload 裡有重複群組 |
+
+不符合 3NF 的四處都是**刻意的**，理由與一致性保證列在 4.3。以 companies 為例：只有 10 列、內容由設定檔 `config/market.php` 同步寫入，產業名稱在每次快照都要顯示；拆出 `sectors(sector_code, sector)` 表在理論上更乾淨，但這兩個欄位永遠由同一份設定一起寫入，不會出現更新異常，所以保留。若產業會被單獨改名，就應該拆表。
+
+### 4.3 刻意的反正規化（及其一致性保證）
 
 | 欄位 | 可由什麼推導 | 為什麼仍保存 | 如何保證一致 |
 |---|---|---|---|
-| memberships.cash_cents | cash_ledger 的 delta 總和 | 每次下單都要檢查餘額，不能每次加總整本流水帳 | 餘額與流水在**同一筆交易**中更新；測試 `game.php` 會核對「流水加總＝餘額」 |
-| cash_ledger.balance_after_cents | 前面所有 delta 的累加 | 查帳時可直接看到每筆後的餘額 | 同上，同一筆交易寫入 |
-| positions | orders 的累計 | 持股與成本每秒都要讀 | 成交與持股在同一筆交易更新 |
-| 玩家的 orders 與 cash_ledger 列 | trade_fills（每筆成交已有雙方價量與手續費） | 玩家要看自己的成交與流水帳 | 成交時同一筆交易寫入；稽核 `one_statement_row_per_player_fill`、`player_cash_equals_ledger`。**機器人刻意不寫**這兩種列（見第 9.2 節），其現金改由 `bot_cash_equals_tape` 從成交表推算核對 |
+| memberships.cash_cents | cash_ledger 的 delta 總和 | 每次下單都要檢查餘額，不能每次加總整本流水帳 | 餘額與流水在**同一筆交易**中更新；觸發器 `cash_ledger_guard_bi` 要求「交易後餘額＝帳戶現金」；稽核 `player_cash_equals_ledger` |
+| cash_ledger.balance_after_cents | 前面所有 delta 的累加 | 查帳時可直接看到每筆後的餘額 | 同上；稽核 `ledger_balance_chain` |
+| positions | 成交的累計 | 持股與成本每秒都要讀 | 成交與持股在同一筆交易更新；稽核 `player_shares_equal_executions` |
+| trade_instructions.reserved_cash_cents | 剩餘股數 × 限價（或漲停價）＋手續費 | 觸發器要以「現金 − 圈存總和」判斷可用現金，每次都重算公式太貴 | 觸發器 `instructions_guard_*`；稽核 `reservation_formula`、`reservations_within_cash` |
+| trade_fills.buyer_／seller_membership_id | 買方／賣方委託的 membership_id | 「某人的全部成交」是最常見的查詢之一，有了它可以用索引 `(buyer_membership_id, id)` 直接找，不必先連接 47 萬筆委託 | 撮合時以同一個 INSERT 從委託取值寫入。目前**沒有**稽核核對這兩欄與委託是否一致，列為改進（第 12 節） |
+| trade_fills.trade_date | created_at 換成台北日期 | 它是對 `daily_reference` 三欄外鍵的一部分，讓「成交一定有當日參考價」由外鍵保證 | 撮合時由同一個時間計算；觸發器以它取當日參考價檢查漲跌停 |
+| 玩家的 orders 與 cash_ledger 列 | trade_fills（每筆成交已有雙方價量與手續費） | 玩家要看自己的成交與流水帳 | 成交時同一筆交易寫入；稽核 `one_statement_row_per_player_fill`。**機器人刻意不寫**這兩種列（第 10.2 節），其現金改由 `bot_cash_equals_tape` 從成交表推算核對 |
+| companies.sector | sector_code | 見 4.2 | 由設定檔同步，兩欄同時寫入 |
 | prices.price_cents（每 5 秒報價） | 該時間點之前最後一筆 trade_fills 的價格 | 走勢圖、排行榜估值、K 線彙總都以 5 秒為單位 | worker 每 5 秒在同一筆交易中寫入 |
-| price_bars_1m（1 分鐘 K 線） | prices 依分鐘彙總 | 走勢圖不必每次掃描數十萬筆 5 秒報價（第 9 節） | prices 上的觸發器在**同一筆交易**中重算受影響的分鐘；`HistoryBars::audit` 用 `EXCEPT` 比對全表，正式資料差異為 0 |
-| price_bars_1h（1 小時 K 線） | price_bars_1m 依小時彙總 | 長期走勢（1 小時以上間隔）只需讀 1/60 的列 | 1m 程序重算該分鐘後，接著重算所屬的那一小時（同一筆交易）；`HistoryBars::auditHours` 全表比對 |
-| fill_volume_1m（每分鐘成交量） | trade_fills 依分鐘加總 | 走勢圖的成交量不必掃描全部成交 | trade_fills 的 AFTER INSERT／DELETE 觸發器同步增減；`HistoryBars::auditVolume` 全表比對 |
-| game_events.payload（JSON） | — | 事件是「文件」，欄位隨規則版本演進 | 需要查詢的部分（影響哪支股票、幾 bps）另外正規化到 event_impacts |
+| price_bars_1m、price_bars_1h | prices 依分鐘／小時彙總 | 走勢圖不必每次掃描數百萬筆 5 秒報價（第 10.1 節） | prices 上的觸發器在**同一筆交易**中重算受影響的分鐘與小時；`HistoryBars::audit`／`auditHours` 用 `EXCEPT` 全表比對 |
+| fill_volume_1m、fact_trading_daily | trade_fills 依分鐘／日彙總 | 走勢圖成交量、OLAP 報表 | trade_fills 的 AFTER INSERT／DELETE 觸發器同步增減；全表稽核 |
+| game_events.payload（JSON） | — | 事件是「文件」，欄位隨規則版本演進（第 10.5 節） | 需要查詢的部分（影響哪支股票、幾 bps）另外正規化到 event_impacts |
+| corporate_actions.price_after_cents | price_before × ratio | 讓紀錄自己可讀 | CHECK `price_after_cents = price_before_cents * ratio` |
 
-### 3.4 完整性限制
+### 4.4 完整性限制
 
-- **主鍵／外鍵**：57 個外鍵，全部由 InnoDB 強制，包含 trade_fills → daily_reference 的三欄複合外鍵。
+- **主鍵／外鍵**：65 個外鍵，全部由 InnoDB 強制，包含 trade_fills → daily_reference 的三欄複合外鍵。
 - **唯一鍵當業務規則**：`UNIQUE(membership_id, idempotency_key)` 讓同一筆請求重送只成交一次；`cash_ledger.order_id UNIQUE` 讓一筆成交只入帳一次。
 - **CHECK**：`cash_cents >= 0`（不能透支）、`price_cents >= 100`、`quantity > 0`、發放金額 100～10,000,000 分；K 線表要求 `low ≤ open, close ≤ high`。
 - **CHECK（委託簿）**：`filled_quantity` 介於 0 與 `quantity`；限價單必有限價、市價單必無限價；成交的買方≠賣方、手續費 ≥ 0、價格 ≥ 1 元。
@@ -138,16 +358,41 @@ market_bots(user_id PK/FK, kind UK, description)
 
   `tests/trading.php` 逐一用直接寫 SQL 的方式嘗試這些違規，確認都被拒絕。
 - **一致性稽核**（`src/IntegrityAudit.php`）：15 條唯讀查詢，各自計算「違規列數」，例如流水加總＝現金、持股＝成交累計、委託成交量＝成交表加總、圈存金額符合公式、成交都在漲跌停內、委託簿沒有交叉。測試結束與正式環境都可以跑，健康時全部為 0。
-- **觸發器（衍生資料）**：`prices` 的 INSERT／UPDATE／DELETE 觸發器呼叫預存程序 `refresh_price_bar_1m`，維護 K 線彙總（第 9.1 節）。
+- **觸發器（衍生資料）**：`prices` 的 INSERT／UPDATE／DELETE 觸發器呼叫預存程序 `refresh_price_bar_1m`，維護 K 線彙總（第 10.1 節）。
 
-## 4. 資料庫建置
+### 4.5 索引設計
+
+除主鍵外共有 67 個次要索引（含外鍵與 UNIQUE 自動建立的）。下表列出為特定查詢設計的索引；其餘主要是外鍵所需的索引。
+
+| 索引 | 欄位 | 服務的查詢 | 依據 |
+|---|---|---|---|
+| `trade_instructions.book` | (symbol, status, order_type, side, limit_price_cents, id) | 撮合時找對手最佳掛單：`WHERE symbol=? AND status='pending' AND side=? ORDER BY limit_price_cents, id … FOR UPDATE` | 等值欄位在前、排序欄位在後，排序直接沿索引讀，不需 filesort；也就是「價格→時間優先」 |
+| `trade_instructions.membership_id_2` | (membership_id, status, symbol) | 防護觸發器每次都要加總某會員「掛單中」的圈存與股數；「我的未成交委託」 | 觸發器逐列執行，必須是索引查找 |
+| UK `trade_instructions(membership_id, idempotency_key)` | — | 冪等檢查 | UNIQUE 同時是業務規則（第 6 節） |
+| `trade_fills.competition_id` | (competition_id, symbol, id) | 每檔股票的最後成交價：`ORDER BY id DESC LIMIT 1` | 反向讀一列就停 |
+| `trade_fills.competition_id_2` | (competition_id, symbol, trade_date) | 三欄外鍵；某檔某日的成交（第 8.2 節 Q1） | 等值查找，成本 2,034 對全表掃描 16,385 |
+| `trade_fills.fills_symbol_time` | (competition_id, symbol, created_at) | 走勢圖各時間區間的成交量 | 加入前依時間要掃全表（附錄 A.3） |
+| `trade_fills.buyer_／seller_membership_id` | (membership_id, id) | 某人的成交、CSV 匯出 | 搭配 4.3 的反正規化欄位 |
+| UK `market_batches(competition_id, slot_at)` | — | 最新一批、某時間範圍的報價 | `LIMIT 1` 取最新／最早只要 0.4–2 ms（第 8 節） |
+| `price_bars_1m.bars_time` | (competition_id, bucket_at) | 潮汐指數：依時間讀所有公司的 K 線 | 主鍵以 symbol 開頭，無法依時間範圍掃描；47.7 → 34.7 ms（第 8.1 節） |
+| `game_events.events_recent` | (competition_id, active_at, id) | 最新 100 則消息 `ORDER BY active_at DESC, id DESC` | 原本 filesort 全部事件，改成反向索引掃描：20.1 → 0.62 ms（第 8.1 節） |
+| UK `game_events(competition_id, generation_kind, generation_slot)` | — | 同一個時段只會產生一則排程事件 | worker 重試時不會重複發布新聞 |
+| `orders.membership_id_2` | (membership_id, created_at, id) | 玩家的成交明細分頁 | |
+| UK `api_keys.token_hash` | — | 每個 Agent 請求的身分驗證 | 以雜湊值查找，不存明文 |
+
+**刻意不建的索引**（量測後判斷不值得）：
+
+- 走勢圖全部歷史的覆蓋索引 `prices(symbol, batch_id, price_cents)`：只快 2 ms，卻多 13.5 MB；瓶頸是列數，改用彙總表解決（第 8 節）。
+- `trade_fills(quantity)`：`quantity >= 50` 的選擇度 36%，回主表的隨機讀取會比循序掃描貴（第 8.2 節）。
+
+## 5. 資料庫建置
 
 - 建表 SQL 在 `database/*.sql`；結構升級寫成可重複執行的 migration（`src/*Migration.php`），重複跑不會改動既有資料，並有測試驗證。
 - 型別選擇：金額一律存**整數分**（BIGINT），避免浮點誤差；時間一律存 UTC（DATETIME），畫面再轉台北時間；字元集 utf8mb4（支援中文名稱）。
 - 正式資料庫 `market_sim` 與破壞性測試用的 `market_sim_test` 完全分開，測試程式會先確認自己連到的是 `_test`。
-- **安裝環境與課程教學的對照**：課程安裝教學是 Apache Lounge 的 Apache 2.4、windows.php.net 的 PHP（修改 `php.ini` 開啟擴充、設定 `date.timezone`）與 MySQL。本專案用的是同一組元件（Apache 2.4、PHP 8.4、MySQL 8.4），差別在於：三者都註冊成 Windows 服務並設定異常自動重啟（8.2 節）；PHP 以 mod_fcgid 執行並開啟 opcache，才能同時服務上百位訪客（8.1 節）；`php.ini` 開啟的是 `pdo_mysql`；應用程式只用權限限定在兩個資料庫的 `market_app` 帳號，不用 root；時區統一存 UTC，畫面才轉台北時間，所以不依賴 `date.timezone`。
+- **安裝環境與課程教學的對照**：課程安裝教學是 Apache Lounge 的 Apache 2.4、windows.php.net 的 PHP（修改 `php.ini` 開啟擴充、設定 `date.timezone`）與 MySQL。本專案用的是同一組元件（Apache 2.4、PHP 8.4、MySQL 8.4），差別在於：三者都註冊成 Windows 服務並設定異常自動重啟（9.2 節）；PHP 以 mod_fcgid 執行並開啟 opcache，才能同時服務上百位訪客（9.1 節）；`php.ini` 開啟的是 `pdo_mysql`；應用程式只用權限限定在兩個資料庫的 `market_app` 帳號，不用 root；時區統一存 UTC，畫面才轉台北時間，所以不依賴 `date.timezone`。
 
-## 5. 交易管理與並行控制
+## 6. 交易管理與並行控制
 
 **情境**：同一位玩家在兩個分頁同時按下「買進」，或網路重送同一個請求。若沒有控制，就會出現「遺失更新」：兩筆交易都讀到同一個餘額、都判斷錢夠，最後超支。
 
@@ -159,7 +404,7 @@ market_bots(user_id PK/FK, kind UK, description)
 4. **原子性**：成交、扣款、持股、流水帳在同一個 `BEGIN … COMMIT` 中完成，任何一步失敗就整筆 `ROLLBACK`。
 5. **撮合也在市場鎖內**：新委託進來後，在同一筆交易裡依序找對手掛單（`ORDER BY limit_price_cents, id … FOR UPDATE`），每撮合一筆就設一個 **SAVEPOINT**。若某一方在成交當下資源不足（例如掛單者的錢已不夠），只回滾這一筆成交並撤掉那張委託，其餘已完成的成交保留，然後繼續撮合下一張。
 
-**與組員 Tim 的版本比較（樂觀 vs 悲觀並行控制）**：Tim 用 Cloudflare D1（SQLite），D1 只能一次送出一批 SQL，**不能**在交易中途持有鎖。所以他用樂觀並行控制：先讀 `market_state.match_seq`，寫入時 `UPDATE … WHERE match_seq=舊值`，再用一張 `transaction_guard` 表的 CHECK 讓「版本已被別人改掉」的整批寫入失敗後重試。MySQL 支援互動式交易與列鎖，所以我們用悲觀鎖讓所有寫入排隊。前者在衝突少時吞吐量高、但衝突時要重做；後者實作簡單、不會重做，代價是同一時間只有一筆寫入（第 9.2 節的量測顯示每次 worker 出價約占用鎖 100 ms）。
+**與組員 Tim 的版本比較（樂觀 vs 悲觀並行控制）**：Tim 用 Cloudflare D1（SQLite），D1 只能一次送出一批 SQL，**不能**在交易中途持有鎖。所以他用樂觀並行控制：先讀 `market_state.match_seq`，寫入時 `UPDATE … WHERE match_seq=舊值`，再用一張 `transaction_guard` 表的 CHECK 讓「版本已被別人改掉」的整批寫入失敗後重試。MySQL 支援互動式交易與列鎖，所以我們用悲觀鎖讓所有寫入排隊。前者在衝突少時吞吐量高、但衝突時要重做；後者實作簡單、不會重做，代價是同一時間只有一筆寫入（第 10.2 節的量測顯示每次 worker 出價約占用鎖 100 ms）。
 
 **驗證**（實際用多條 MySQL 連線同時送出請求）：
 
@@ -170,7 +415,7 @@ market_bots(user_id PK/FK, kind UK, description)
 | tests/trading.php | 價格→時間優先、部分成交、不與自己成交、漲跌停、手續費、強制回補，以及 8 種直接寫 SQL 的違規全被觸發器拒絕 |
 | tests/market-interventions-concurrency.php | 兩把金鑰同時重送同一事件只產生一筆、鎖等待逾時 |
 
-### 5.1 實際觀察：嚴格兩階段鎖、MVCC、死結與隔離等級（課程第 05 章）
+### 6.1 實際觀察：嚴格兩階段鎖、MVCC、死結與隔離等級（課程第 05 章）
 
 `bin/transaction-demo.php` 在測試資料庫開一張暫存表（A、B 兩列，各 1000），用 2～3 個**真正的 MySQL 連線**（各自一個子程序）依固定時間表送出 SQL，印出每個敘述的開始、結束時間與讀到的值，結束後刪除暫存表。七個情境的實際結果：
 
@@ -184,16 +429,16 @@ market_bots(user_id PK/FK, kind UK, description)
 | READ UNCOMMITTED vs. READ COMMITTED | RU 讀到未提交、之後被回滾的 1；RC 讀到 1000 | 髒讀 |
 | READ COMMITTED vs. REPEATABLE READ | 同一交易讀兩次，中間別人改成 700 並提交：RC 第二次讀到 700，RR 兩次都是 1000 | 不可重複讀 |
 
-第 4、5 列說明了第 5 節「固定加鎖順序」的理由：同樣兩把鎖，順序相反就會死結，順序一致只會排隊。
+第 4、5 列說明了第 6 節「固定加鎖順序」的理由：同樣兩把鎖，順序相反就會死結，順序一致只會排隊。
 
-## 6. 復原管理
+## 7. 復原管理
 
-- **當機復原（InnoDB redo／undo log）**：實測強制終止 MySQL，服務自動重啟並完成當機復原，沒有遺失已提交的交易。worker 偵測到連線失效後自行結束，由排程重新啟動。
-- **備份**：`scripts/backup.ps1` 每天 04:00 執行 `mysqldump --single-transaction`。它利用 InnoDB 的 MVCC 取得一致性快照，**備份期間網站照常運作、不鎖表**。產出 gzip 壓縮檔（約 5.3 MB），保留 14 份。
-- **還原驗證**：用 `scripts/restore.ps1` 把備份還原到獨立的資料庫，21 張表逐一比對列數。唯一的差異是備份之後 worker 新增的 4 批報價（40 列 prices），使用者數與現金總額完全一致。
-- **RPO／RTO**：單靠每日備份最多遺失一天（RPO＝24 小時），還原約需 1 分鐘。MySQL 8.4 的 binary log 已開啟（ROW 格式、保留 30 天），「備份＋重播 binlog」的時間點還原已在測試資料庫演練（6.1 節），RPO 可降到最後一筆已提交的交易。
+- **當機復原（InnoDB redo／undo log）**：實測強制終止 MySQL，服務自動重啟並完成當機復原，沒有遺失已提交的交易。worker 連續失敗 15 次（約 15 秒）後自行結束，由排程在 1 分鐘內重新啟動。已知不足：12/05 一次斷線發生在交易中途，PDO 仍認為交易進行中，之後每次開始交易都失敗，直到第 15 次才退出重建連線；資料正確，但報價多停約 15 秒（第 11、12 節）。
+- **備份**：`scripts/backup.ps1` 每天 04:00 執行 `mysqldump --single-transaction`。它利用 InnoDB 的 MVCC 取得一致性快照，**備份期間網站照常運作、不鎖表**。產出 gzip 壓縮檔（12/06 為 65.7 MB），保留 14 份。
+- **還原驗證**：用 `scripts/restore.ps1` 把備份還原到獨立的資料庫，當時的 21 張表逐一比對列數（12/02）。唯一的差異是備份之後 worker 新增的 4 批報價（40 列 prices），使用者數與現金總額完全一致。
+- **RPO／RTO**：單靠每日備份最多遺失一天（RPO＝24 小時），還原約需 1 分鐘。MySQL 8.4 的 binary log 已開啟（ROW 格式、保留 30 天），「備份＋重播 binlog」的時間點還原已在測試資料庫演練（7.1 節），RPO 可降到最後一筆已提交的交易。
 
-### 6.1 時間點還原（PITR）演練（課程第 05 章：redo）
+### 7.1 時間點還原（PITR）演練（課程第 05 章：redo）
 
 `bin/pitr-drill.php` 只能在測試資料庫執行，模擬「備份之後又營運了一段時間，然後有人誤刪資料表」：
 
@@ -206,7 +451,7 @@ market_bots(user_id PK/FK, kind UK, description)
 
 **為什麼不用 `mysqlbinlog | mysql` 直接重播**：應用程式帳號 `market_app` 只擁有兩個資料庫的權限，沒有重播 binlog 需要的 `BINLOG_ADMIN`／`REPLICATION_APPLIER` 權限。這也是刻意的最小權限設計，所以演練改成「解碼成可讀的列異動，再以一般 SQL 重做」，順便讓重做（redo）的內容可以被檢查。
 
-## 7. 查詢處理與最佳化（實驗）
+## 8. 查詢處理與最佳化（實驗）
 
 **對象**：走勢圖的「全部歷史」查詢，是負載測試中最慢的請求（單次約 0.3 秒）。
 
@@ -231,11 +476,11 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 | 加覆蓋索引 `(symbol, batch_id, price_cents)` | 120.9 ms | 索引多 13.5 MB，建立約 1 秒 |
 | `STRAIGHT_JOIN` 強制改由 market_batches 開始 | 約 121 ms | 無 |
 
-**結論**：瓶頸不在「怎麼找到列」，而在「每次都要處理 5.3 萬列」，而且每天還會多 1.7 萬列。索引救不了，所以**沒有採用覆蓋索引**（只會白佔空間）。根本解法是**預先彙總**：把 5 秒報價先算成 1 分鐘 K 線存起來，查詢量就會少 12 倍。這正是資料倉儲的概念，已在第 9 節實作：同一個查詢從 328 ms 降到 47 ms。
+**結論**：瓶頸不在「怎麼找到列」，而在「每次都要處理 5.3 萬列」，而且每天還會多 1.7 萬列。索引救不了，所以**沒有採用覆蓋索引**（只會白佔空間）。根本解法是**預先彙總**：把 5 秒報價先算成 1 分鐘 K 線存起來，查詢量就會少 12 倍。這正是資料倉儲的概念，已在第 10.1 節實作：同一個查詢從 328 ms 降到 47 ms。
 
 相對地，索引用得好的例子：取得某檔股票最早／最新一筆報價時，利用 `market_batches(competition_id, slot_at)` 索引加上 `LIMIT 1`，只要 0.4～2 ms，不必掃描全部歷史。
 
-### 7.1 第二輪查詢最佳化（2026-12-05）
+### 8.1 第二輪查詢最佳化（2026-12-05）
 
 先在正式庫用 `SET profiling=1`（market_app 帳號即可）逐一量測每個頁面實際送出的查詢，找出四個問題；修改後把 12/04 的正式備份還原到**測試資料庫**（308 萬筆報價、14 萬筆成交、1.15 萬則事件），新舊程式碼在同一份資料上比較（5 次取最佳）：
 
@@ -253,7 +498,7 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 
 **沒有做的**：潮汐指數的 1 小時間隔仍讀分鐘 K 線（203 ms）。指數的高低點取自「十檔都有報價的每分鐘」收盤，小時 K 線沒有這個資訊，改用它會讓結果改變，所以保留。
 
-### 7.2 課本成本模型 vs. MySQL 最佳化器（課程第 03、04 章）
+### 8.2 課本成本模型 vs. MySQL 最佳化器（課程第 03、04 章）
 
 在正式資料庫（唯讀）用 `information_schema` 取得統計值：`trade_fills` 共 r = 160,839 列、平均列長 121 B、資料 1,187 頁（16 KB／頁），所以每頁約 bfr ≈ 135 列；不同股票 10 檔、不同交易日 4 天。
 
@@ -280,7 +525,7 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 
 **除法（÷）：「每個產業都買過」的交易者** — 用兩種 SQL 表達：雙重 `NOT EXISTS`（不存在一個產業是他沒買過的）216 ms，`GROUP BY … HAVING COUNT(DISTINCT sector) = 5` 213 ms。目前結果只有 5 個市場機器人；Demo 時有更多玩家會更有意思。
 
-### 7.3 B+ 樹的階數與高度（課程第 02 章）
+### 8.3 B+ 樹的階數與高度（課程第 02 章）
 
 InnoDB 的資料與索引都是 B+ 樹（主鍵即叢集索引）。在正式資料庫上，以「3,000 次點查詢前後 `Innodb_buffer_pool_read_requests` 的差值 ÷ 3,000」估計每次查詢讀了幾頁（7 次取最小）：
 
@@ -296,9 +541,13 @@ InnoDB 的資料與索引都是 B+ 樹（主鍵即叢集索引）。在正式資
 
 **理論值**：課本公式 p·P<sub>b</sub> ＋ (p−1)·V ≤ B，以 B = 16,384、指標 4 B、鍵 13 B 計算，內部節點階數 p ≤ 964。InnoDB 每筆紀錄還有約 5 B 標頭，`trade_fills` 主鍵（8 B）內部節點實際約可放 900 個子節點：1,187 個葉節點 → 2 個內部節點 → 根，共 3 層，與量測相符。`prices` 葉節點 10,991 頁（每頁約 283 列），內部節點約 700 階，3 層樹最多可容納約 700² × 283 ≈ 1.39 億列，以每天 17 萬筆報價計約 800 天後才會長到第 4 層。
 
-## 8. 系統效能與可用性
+### 8.4 稽核查詢的最佳化（2026-12-04）
 
-### 8.1 多人同時在線
+同時發現稽核 `filled_quantity_equals_fills` 在 15 萬筆委託上要跑超過 10 分鐘：子查詢 `buy_instruction_id=i.id OR sell_instruction_id=i.id` 讓 MySQL 無法使用索引。改為把成交表依買方、賣方各掃一次（`UNION ALL` 後 `GROUP BY`）再與委託表連接，結果相同，正式資料上降到約 0.7 秒，當時 14 項稽核合計約 1.2 秒。
+
+## 9. 系統效能與可用性
+
+### 9.1 多人同時在線
 
 原本使用 PHP 內建伺服器，它一次只能處理一個請求。改為 **Apache 2.4 ＋ mod_fcgid（最多 32 個 php-cgi 並行）＋ opcache**。用 `tests/load-test.py` 模擬每秒輪詢一次的訪客（與網頁行為相同）：
 
@@ -308,9 +557,9 @@ InnoDB 的資料與索引都是 B+ 樹（主鍵即叢集索引）。在正式資
 | 100 人 | 2.7 s／16.5 s | **45 ms**／1.1 s | 90 req/s |
 | 150 人 | 4.2 s／10.4 s | **48 ms**／1.3 s | 126 req/s |
 
-### 8.1.1 寫入負載與架構調整（2026-12-05）
+### 9.1.1 寫入負載與架構調整（2026-12-05）
 
-8.1 只測了唯讀輪詢。Demo 時全班同學加上幾個 Agent 會同時下單，所以另寫 `tests/load-write.php`：N 個玩家程序每秒讀一次快照、每 3 秒下一張市價單，同時有一個 worker 在跑。測試資料庫和正式站共用同一台 MySQL，所以這個工具把同時連線數上限設為 40，並且在剩餘連線少於 60 時拒絕執行。
+9.1 只測了唯讀輪詢。Demo 時全班同學加上幾個 Agent 會同時下單，所以另寫 `tests/load-write.php`：N 個玩家程序每秒讀一次快照、每 3 秒下一張市價單，同時有一個 worker 在跑。測試資料庫和正式站共用同一台 MySQL，所以這個工具把同時連線數上限設為 40，並且在剩餘連線少於 60 時拒絕執行。
 
 剖析後找到三個瓶頸：
 
@@ -331,11 +580,11 @@ InnoDB 的資料與索引都是 B+ 樹（主鍵即叢集索引）。在正式資
 
 `tests/snapshot-cache.php` 驗證：每種觀看者（匿名、持股、放空）的快取結果都與未快取逐欄相同；排行榜權益等於各玩家自己的投資組合權益；寫入後快取會被清除；新報價批次會讓舊值失效。
 
-部署之後透過 Apache 重測 8.1 的唯讀情境：150 位訪客每秒輪詢，p50 從 48 ms 降到 **18 ms**、p95 從 1.3 s 降到 **50 ms**，p99 74 ms，零錯誤。測試期間另有 40 人在測試庫同時交易。
+部署之後透過 Apache 重測 9.1 的唯讀情境：150 位訪客每秒輪詢，p50 從 48 ms 降到 **18 ms**、p95 從 1.3 s 降到 **50 ms**，p99 74 ms，零錯誤。測試期間另有 40 人在測試庫同時交易。
 
 MySQL 設定也一併調整：`innodb_buffer_pool_size` 從預設 128 MB 調到 1 GB（正式資料約 0.6 GB，可以整個放進記憶體；之前「最新成交價」這種單列查詢會因為讀磁碟而要 2 ms），`max_connections` 從 151 調到 300。
 
-### 8.2 自動恢復
+### 9.2 自動恢復
 
 過去 11/16～12/01 曾停機 7 次、合計約 284 小時，原因是每次都要有人手動啟動。現在：
 
@@ -346,9 +595,9 @@ MySQL 設定也一併調整：`innodb_buffer_pool_size` 從預設 128 MB 調到 
 | worker | 排程工作，每分鐘檢查 | 50 秒 |
 | 孤兒 MySQL 程序擋住重啟 | watchdog 排程優雅關閉後重啟 | 約 106 秒恢復報價 |
 
-## 9. 進階主題
+## 10. 進階主題
 
-### 9.1 資料倉儲：1 分鐘 K 線彙總表（已實作）
+### 10.1 資料倉儲：1 分鐘 K 線彙總表（已實作）
 
 **設計**：`price_bars_1m(competition_id, symbol, bucket_at, open, high, low, close, n, first_at, last_at, gap_inside)` 是事實表，公司（companies）與時間（分鐘）是維度。主鍵 `(competition_id, symbol, bucket_at)` 同時就是查詢用的叢集索引。`prices` 仍是唯一的真實來源，K 線表是可以隨時重建的衍生資料。
 
@@ -361,21 +610,21 @@ MySQL 設定也一併調整：`innodb_buffer_pool_size` 從預設 128 MB 調到 
 
 **查詢改寫**：間隔為整分鐘倍數（60 秒以上）時改讀 K 線表；5 秒、30 秒仍讀原始報價。查詢範圍若切在分鐘中間，頭尾兩個不完整的分鐘仍從原始報價計算，其餘整分鐘才讀彙總表，所以結果與原本的查詢**完全相同**。`tests/history-bars.php` 在同一個一致性快照（`START TRANSACTION WITH CONSISTENT SNAPSHOT`）中，用隨機範圍、隨機秒數與微秒、隨機間隔比對兩種路徑的完整 JSON 輸出。
 
-| 量測（正式資料） | 原始報價 | K 線表 |
+| 量測（正式資料，12/02） | 原始報價 | K 線表 |
 |---|---|---|
 | 「全部歷史」1 小時 K 線，資料庫端 | 328 ms | **47 ms** |
 | 同上，經 Apache 的 API 回應 | 約 350 ms | **約 50 ms** |
 | 271 組隨機查詢合計（輸出逐位元相同） | 9.6 s | **2.1 s** |
 | 需處理的列數 | 57.8 萬筆報價 | 4.99 萬根 K 線（約 1/12），表大小 5.0 MB |
 
-**延伸（2026-12-05）**：再加一層 `price_bars_1h`（由分鐘 K 線彙總，同一筆交易中維護）與每分鐘成交量 `fill_volume_1m`（trade_fills 的觸發器維護）。間隔為整小時倍數時，查詢由「頭尾原始報價＋頭尾分鐘 K 線＋中間整小時 K 線」組成；小時內的缺口只在標記 `gap_inside` 的小時才回原始報價查。量測見第 7.1 節。
+**延伸（2026-12-05）**：再加一層 `price_bars_1h`（由分鐘 K 線彙總，同一筆交易中維護）與每分鐘成交量 `fill_volume_1m`（trade_fills 的觸發器維護）。間隔為整小時倍數時，查詢由「頭尾原始報價＋頭尾分鐘 K 線＋中間整小時 K 線」組成；小時內的缺口只在標記 `gap_inside` 的小時才回原始報價查。量測見第 8.1 節。
 
 **實作中遇到的兩個問題**（適合在報告中說明「量測→發現→修正」）：
 
 1. **觸發器造成 90 秒鎖住市場**：網站每次啟動都會同步商品目錄，對全部 57.8 萬筆報價執行一次「值不變」的 `INSERT … ON DUPLICATE KEY UPDATE`。MySQL 對這種情況仍會觸發 UPDATE 觸發器，等於呼叫預存程序 57.8 萬次，而且全程持有市場鎖。結果 setup 花了 91 秒，worker 等鎖逾時，正式報價中斷約 90 秒（之後自動恢復）。修正方法是讓觸發器先比較 `OLD` 與 `NEW`，沒有實際變更就跳過，setup 降回 2.9 秒。
 2. **LATERAL 子查詢用不到範圍索引**：計算「分鐘內的缺口」時，原本對每個有缺口的分鐘做 LATERAL 子查詢。`EXPLAIN ANALYZE` 顯示，MySQL 對引用外部欄位的條件無法使用 `slot_at` 的範圍索引，每次都掃描 57,843 列，整個查詢反而變成 2 秒。改成先列出有缺口的分鐘，在 PHP 中把相鄰分鐘合併成區間，再用一個多區間條件（`slot_at BETWEEN … OR …`）一次做索引範圍掃描，降到 47 ms。
 
-### 9.1.1 星狀綱要與 OLAP：「市場分析」頁（課程第 06 章）
+### 10.1.1 星狀綱要與 OLAP：「市場分析」頁（課程第 06 章）
 
 K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪類交易者在買賣」，需要以成交為中心的多維度模型。
 
@@ -398,7 +647,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 每張報表都可展開「顯示 SQL」，看到實際執行的查詢、參數與耗時。CUBE 表顯示各類交易者的**淨買超**：每筆成交同時有一買一賣，所以「合計」欄必為 0，這也是一個自然的一致性檢查。`tests/warehouse.php`（22 項）驗證網頁與 API 下單被標成不同類型、事實表與成交逐列一致、ROLLUP 與 CUBE 的合計等於原始成交、竄改後稽核抓得到並能重建。
 
-### 9.2 委託簿市場與市場機器人（整合組員版本的優點）
+### 10.2 委託簿市場與市場機器人（整合組員版本的優點）
 
 組員 Tim 用 Workers＋D1 做了另一個版本，價格由委託簿撮合產生。我們把他的優點移植到 MySQL 版本，並保留我們原有的事件系統：
 
@@ -412,13 +661,147 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 | 項目 | 結果 |
 |---|---|
 | 每次 worker 出價（含 10 檔重新掛單、機器人下單、撮合），正式資料量 | 約 100 ms。第一版 248 ms：每檔股票各查一次「目前有效的事件影響」，在 58 萬筆報價、8 千則事件的正式資料上每次 12.5 ms。改成一次查完 10 檔，並把時間範圍限縮在最近 1 小時（事件最長 2 分鐘），再加上「只在報價真的跨越對手時才撮合、沒變的掛單不更新」後降到約 100 ms。舊版行情 worker 光查事件影響就要約 125 ms |
-| 正式資料遷移演練（還原到獨立資料庫） | 遷移 3.4 秒；模擬 1 小時後 14 項稽核全為 0，兩位玩家的現金與持股完全保留 |
-| 模擬 2 小時（1,440 次出價） | 10 檔的日漲跌都在 ±10% 內來回，沒有卡在漲跌停；14 項稽核全為 0 |
+| 正式資料遷移演練（還原到獨立資料庫） | 遷移 3.4 秒；模擬 1 小時後當時的 14 項稽核全為 0，兩位玩家的現金與持股完全保留 |
+| 模擬 2 小時（1,440 次出價） | 10 檔的日漲跌都在 ±10% 內來回，沒有卡在漲跌停；當時的 14 項稽核全為 0 |
 | 資料成長 | 原本約 8 MB／小時，改成「機器人之間的成交只寫 trade_fills、不寫 orders 與 cash_ledger」後約 3 MB／小時（約 75 MB／天） |
 
 **過程中稽核抓到的問題**：第一版造市商會「就地改價」以保留掛單的時間優先，但這會讓已部分成交的委託，限價事後被改掉，導致歷史成交看起來比限價還差（稽核 `fills_respect_limits` 一次出現 1,743 筆）。修正方式是：有成交紀錄的委託不能再改價（新增觸發器檢查），造市商改為撤單重掛。這是「讓資料庫自己守住規則」比「只靠程式檢查」更可靠的實例。
 
-### 9.3 價格模型 v4 與事件產生的改進
+### 10.3 市場規則的資料庫實作
+
+價格模型與市場規則的演進（波動參數、事件比重、圖表）放在附錄 A；這裡只整理其中與資料庫設計有關的決定：
+
+| 規則 | 資料庫上的做法 | 為什麼 |
+|---|---|---|
+| 台股升降單位（10 元以下 0.01 … 1000 元以上 5 元） | `trade_fills_guard_bi` 依同一張表重算漲跌停，並拒絕不在格點上的成交；稽核新增 `resting_orders_on_tick` 檢查掛單；舊的歷史成交早於規則，不檢查 | 規則一旦寫進觸發器，任何寫入路徑都逃不掉。當時誤以為開啟 binary log 後不能建立預存函式，所以把表直接寫在觸發器裡；後來（12/05）發現只要宣告 `READS SQL DATA` 就可以，事實表的 `trader_type_of` 就是這樣建的 |
+| 有效期別 ROD／IOC／FOK | `trade_instructions.time_in_force`（NULL 代表舊資料，依委託類型推定）；市價 ROD 以漲停價圈存（`protect_price_cents`），觸發器與稽核都改用 `COALESCE(limit_price_cents, protect_price_cents)` | 新欄位可為 NULL，舊資料不需遷移就有明確意義 |
+| 基本面與長期價值會累積小數 | `prices.anchor_cents`、`trend_bps`、`companies.long_run_cents` 用 DECIMAL | 每 5 秒的衰減不到 1 bps，用整數會被捨入成永遠不動 |
+| 停機空白補模擬報價 | 只寫 prices（不寫成交、委託、現金），`history_backfills` 記錄每段空白的範圍、筆數與亂數種子 | 模擬資料可追溯、可重現、可刪除重畫（`--redo`），且不影響帳務與稽核 |
+| 公司規模 | `companies.shares_outstanding`；市值不存欄位，查詢時以「股數 × 最新報價」算出 | 市值是衍生值，存下來就會和報價不一致 |
+
+### 10.4 公司行動：反分割（併股）與機器人現金下限（2026-12-06）
+
+**問題（正式資料唯讀統計，2026-12-06）**：價格模型 v4 上線後市場已經穩定（成交價與合理價平均只差 9–15 bps，12/3 起每天參考價變動在 ±3% 內），但舊引擎時期留下的跌幅讓四檔股票只剩開盤價的 5–37%：SUN 3.41 元、CHIP 13.95 元、MORI 15.15 元、TASTE 21.00 元。依台股升降單位，一檔在這些價位是 24–36 bps，其他股票是 11–19 bps。結果是：
+
+- 雜訊被放大：MORI 的波動設定只有平均的 85%，一分鐘標準差卻是 GRID 的兩倍多；
+- 價差至少一檔，一次買賣來回的成本約 0.3%，是手續費的好幾倍；
+- 長期價值已經跟著跌到目前水準，不會自己回升。把它直接改回開盤價也不行：價格會在幾週內可預期地漲好幾倍，玩家可以輕鬆套利。
+
+**作法：反分割**（`src/CorporateActions.php`、`bin/reverse-split.php`）。依真實市場的做法，把每 k 股合併成 1 股、價格乘以 k，任何人的權益都不變：SUN 20 股併 1 股（68.20 元）、CHIP 與 MORI 5 股併 1 股（約 70、76 元）、TASTE 4 股併 1 股（84 元）。新價位落在 50–100 元區間，一檔 0.1 元等於 12–15 bps。
+
+一個股票在一筆交易內完成，持有市場鎖（`competitions FOR UPDATE`）：
+
+1. 取消這檔股票所有未成交委託，釋放圈存。真實交易所在分割時也會這樣做，因為舊價格和舊股數已經失去意義。
+2. 持股與空單除以 k，不足 k 股的零股以最後成交價現金結算（cash in lieu），由造市商承接。空單的零股視為向造市商回補，依比例釋放鎖定的放空所得與保證金（與 `TradingEngine` 部分回補的算法相同）。造市商自己剩下的不足 k 股註銷，並記錄在 `retired_shares`。
+3. 現金變動寫入 `cash_ledger`，新類型 `corporate_action`，以外鍵指回 `corporate_actions`。
+4. 跟這檔股票價格有關的資料都乘以 k：全部歷史報價、合理價、基本面、1 分鐘與 1 小時 K 線、每日參考價、開盤價、長期價值；虛構發行股數則除以 k，所以市值、潮汐指數與圖表都保持連續。`MarketCatalog::sync` 每次啟動會從 `config/market.php` 重設發行股數，因此改成除以 `corporate_actions` 累計的倍數。
+
+**原始紀錄不改寫**。成交紀錄（`trade_fills`）與玩家對帳單（`orders`）保留成交當時的單位，跟真實券商的對帳單一樣。改用兩張表記錄單位在哪裡改變：
+
+- `corporate_actions`：倍數、前後價格、分界點（`last_fill_id`、`last_order_id`、`last_batch_id`、`effective_at`）、取消委託數、零股現金與註銷股數。CHECK 確保 `price_after = price_before × ratio`。
+- `corporate_action_entries`：每個帳戶的前後持股、空單、成本與零股現金。CHECK 確保分割後的數量不會變多。
+
+一致性稽核因此改寫三條：
+
+- `player_shares_equal_executions`、`player_shorts_equal_executions`：持股 = 最近一次公司行動記下的數量 + 分界之後的對帳單。
+- `bot_cash_equals_tape`：機器人現金 = 初始資金 + 成交紀錄 + 零股現金。
+- `fills_inside_daily_limit`：分界之前的成交價乘上之後各次分割的倍數，再跟（已換算的）參考價比較。
+
+圖表的成交量讀自原始成交紀錄，所以在查詢時把分割前的股數除以 k。
+
+**K 線觸發器**：重算歷史報價會讓 `prices_bar_au` 對 32 萬列各跑一次 `refresh_price_bar_1m`。觸發器改為在 session 變數 `@market_rescale` 有值時跳過，再由同一筆交易直接把 K 線乘以 k。結果相同，而且不需要 DDL，所以不必在交易中間刪除、重建觸發器。
+
+**演練**（`bin/reverse-split.php` 預設只演練，結束時 rollback；加上 `--apply` 才寫入）：在還原的正式備份上（12/6 12:09），四檔各約 2.8–6 秒，每檔重算 319,402 筆報價。在交易內檢查：每個帳戶的「持股市值 + 空單鎖定 + 現金」前後相同，唯一的差額是造市商註銷的零股（共 NT$180.42）；15 條一致性稽核為 0。正式套用到測試資料庫後再檢查：
+
+- 1 分鐘、1 小時 K 線與成交量摘要表逐筆比對都是 0；
+- 之後 60 個 tick 撮合正常，SUN 買賣價 66.50／66.60 元（一檔 15 bps）；
+- 日線收盤價前後連續。
+
+`tests/corporate-actions.php`（62 項）涵蓋：零股現金、空單部分回補、委託取消、K 線與參考價換算、稽核、分割後繼續交易，以及以下的機器人現金下限。
+
+**正式套用（2026-12-06 14:49）與一次事故**：
+
+- 套用前先備份，接著在正式資料庫演練一次（每檔約 8 秒，權益檢查與稽核都通過），再加上 `--apply` 套用（每檔約 3 秒）。
+- 事故經過：套用後最初幾個 tick，`TradingEngine::lastPrice` 仍然取「最後一筆成交」，也就是舊單位的價格，於是 SUN 被發布為 3.39 元，造市商的中心價被拉到跌停附近，直到新單位的成交出現才恢復，約 20–40 秒。測試資料庫的驗證只看了 60 個 tick 之後的結果，所以沒有發現。
+- 影響：偏離合理價 1% 以上的成交只發生在機器人之間（造市商約 −NT$490），沒有玩家的成交，也沒有觸發強制回補。所有玩家的權益與套用前相差都在 ±0.5% 以內，屬於一般市場波動。
+- 修正：`lastPrice` 改為只採用最近一次公司行動之後的成交，否則採用（已換算的）最新報價。`tests/corporate-actions.php` 新增兩項：併股後的最後價格，以及併股後第一個 tick 的發布價格都必須是新單位；未修正的程式會讓這兩項失敗。
+
+**價值派機器人的現金下限**：價值派原本只檢查「持股不超過起始的兩倍」，沒有檢查現金；10 檔都能加碼時總額超過它的資金，結果把現金花到只剩 2.8%，之後只能賣不能買，市場少了一個雙向交易的角色。現在動能派與價值派的可用現金低於起始資金 25% 時就停止買進，賣出仍然可以補回現金（`MarketBots::BUY_CASH_FLOOR_PCT`）。上線兩小時後發現這還不夠：價格大多貼著合理價，很少高出 2%，所以價值派既不能買也賣不出去，一直閒置。因此再補一條：現金低於下限時，持股超過起始部位的股票只要價格不低於合理價就賣出一些，直到現金回到下限以上（`MarketBots::refillingCash`）。
+
+### 10.5 NoSQL 對照（課程第 07 章）
+
+**CAP 與一致性的選擇**：本系統是單一 MySQL 節點，沒有網路分割的問題，所以同時有一致性與可用性。若要擴充成多節點，帳務（現金、持股、成交）必須選 **CP**：寧可暫停交易，也不能讓兩個節點各自扣款。反過來，「市場分析」頁的資料探勘結果本來就快取 60 秒（10.6 節），屬於 **BASE／最終一致**：大家看到的可能是一分鐘前的結果，但伺服器不會因為很多人同時打開而被拖垮。同一個系統裡，依資料的性質選擇不同的一致性等級。
+
+**四類 NoSQL 對應到本專案的資料**：
+
+| 類型 | 代表產品 | 本專案中最像的資料 | 我們的做法 |
+|---|---|---|---|
+| 鍵值 | Redis | 分析結果快取、登入節流計數 | 快取用檔案＋檔案鎖（`ResultCache`），計數存 `auth_limits` 表 |
+| 文件 | MongoDB | 市場事件：每則新聞欄位不固定、會隨版本增加 | `game_events.payload` 存 JSON，要查詢的欄位正規化到 `event_impacts` |
+| 寬欄／時間序列 | Cassandra | 每 5 秒一批的報價 | `prices` 與 K 線表的主鍵 `(competition, symbol, time)` 就是「分區鍵＋排序鍵」的設計 |
+| 圖形 | Neo4j | 誰跟誰成交過、競爭對手關係 | 遞迴 CTE |
+
+`bin/nosql-demo.php` 在正式資料庫上（唯讀）把同一個問題用 SQL 回答，並列出對應的 MongoDB 或 Cypher 查詢：
+
+1. **schema-on-read**：11,620 則事件中，11,576 則有 21 個欄位（規則第 2～4 版，含 `effects` 陣列），44 則是第 1 版的 18 個欄位、沒有 `effects`。同一欄位裡並存兩種形狀的文件，舊資料不必遷移，這就是文件資料庫的彈性（40 ms）。
+2. **JSON_TABLE ≈ MongoDB `$unwind`**：把每則事件的 `effects` 陣列攤平成列，統計直接影響 36,500 筆（平均 37.2 bps）、競爭對手影響 3,802 筆（22.9 bps），47 ms。
+3. **正規化 vs. 文件**：「每檔股票被新聞影響幾次」用 `event_impacts` 表 39.8 ms，直接解析 JSON 59.4 ms，兩者結果完全相同。查詢頻繁的欄位正規化，換來索引與更快的彙總；文件資料庫若要一樣快，要替陣列欄位建多鍵索引。
+4. **圖形查詢**：把「同一筆成交的買方與賣方」當成邊，用遞迴 CTE 從一位玩家出發做廣度搜尋，計算其他交易者離他幾手（對應 Cypher 的 `shortestPath((me)-[:TRADED_WITH*..4]-(other))`），約 300 ms。目前正式站只有一位真人玩家，所以只有機器人與他相連；Demo 時多人交易，這張圖才會真正有結構。遞迴 CTE 沒有「已拜訪」集合，只能用路徑字串避免繞圈，所以會列舉所有路徑；機器人與每個人都成交過，路徑數會隨深度暴增。圖形資料庫用相鄰指標與 BFS 的 visited 集合解決，這正是它擅長的工作。
+
+### 10.6 資料探勘：「市場分析」頁下半部（課程第 08 章）
+
+市場本身就是資料：新聞、每分鐘價格、每筆委託。五種方法都以 SQL 取出資料（視窗函數 `LAG`、`STDDEV_POP`、`GROUP_CONCAT`），在 PHP 計算模型，頁面同時顯示 SQL 與耗時。下表數字為 2026-12-05 10:32 的正式備份還原到測試資料庫後的結果：
+
+| 方法 | 問題 | 結果 |
+|---|---|---|
+| **迴歸**（預測） | 新聞宣稱的影響（impact_bps）能預測實際漲跌嗎？ | n = 3,667。新聞後 1／5／30 分鐘的斜率 3.13／2.05／0.22，R² 0.27／0.06／0.00：短期過度反應、之後逐漸被雜訊與其他新聞蓋過（198 ms） |
+| **異常偵測** | 哪一分鐘的漲跌不尋常？ | 對每檔股票的 1 分鐘報酬計算 z 分數，\|z\| ≥ 4 列為異常，並附上當時的新聞與主動成交的交易者類型。例如 GRID 一分鐘 +343 bps（z = 5.3），同時有「全球貿易協定」新聞；也有幾筆找不到新聞的異常（143 ms） |
+| **階層式分群** | 股價一起動的公司，是同一個產業嗎？ | 58 個小時的報酬算出 Pearson 相關矩陣（熱圖），平均連結法合併成 5 群，與真實產業比對的純度 60%。全市場新聞讓所有股票一起動、競爭對手新聞造成負相關，所以不會完全等於產業（6 ms） |
+| **k-means** | 交易者有哪幾種風格？ | 每位近 24 小時下過至少 3 張單的交易者，取下單頻率、平均股數、市價單比例、撤單比例、買進比例、放空比例、交易檔數，標準化後分成 k = 3 群（最遠點初始化，可重現）。需要至少 6 位交易者 |
+| **關聯規則** | 買了 A 的人也會買 B 嗎？ | 每位玩家／Agent 買過的股票是一個購物籃，計算兩兩規則的支持度、信賴度與 lift。至少要 5 個購物籃，目前正式站只有 2 個，Demo 時才會有結果 |
+
+**為 Demo 的多人連線設計**：Demo 時全班同學與數個 Agent 會同時連線。分析頁是公開頁面，若 50 人同時打開，k-means 這類較重的計算（約 0.7 秒）不能每人各算一次。`ResultCache` 把每種報表的結果存成檔案，60 秒內直接讀；過期時用檔案鎖讓**只有一個請求重新計算**，其他請求等它寫完再讀。OLAP 報表本身只要 1 ms 左右，不需要快取。資料不足時（例如分群需要 6 位交易者），頁面會說明還差多少，而不是顯示錯誤。`tests/mining.php` 建立 6 位玩家下單後，驗證規則的 lift 計算、k-means 的群大小加總、相關矩陣對角線、異常的 z 分數門檻與快取的過期重算。
+
+## 11. 事故與教訓
+
+開發與營運期間遇到的真實問題。共同點是：**大多數由量測或稽核發現，修正後都補上了測試或資料庫限制，讓同樣的錯誤不會再發生。**
+
+| 日期 | 現象 | 怎麼發現 | 根本原因 | 修正 | 防止再發生 |
+|---|---|---|---|---|---|
+| 12/01 前 | 11/16～12/01 停機 7 次、共約 284 小時 | 報價時間軸的空白 | 每次開機都要有人手動啟動 | MySQL、Apache 註冊為服務，worker 排程每分鐘檢查（第 9.2 節） | 補資料工具把空白補上並記錄（附錄 A.2） |
+| 12/01 | MySQL 無法重啟，報價停止 | worker 錯誤日誌 | 孤兒 mysqld 程序仍占用資料檔 | watchdog 先優雅關閉孤兒程序再重啟服務 | 排程每分鐘檢查 |
+| 12/02 | 造市商留下的成交價比限價還差，共 1,743 筆 | 稽核 `fills_respect_limits` | 造市商「就地改價」保留時間優先，但已部分成交的委託限價被事後改掉 | 改成撤單重掛 | 觸發器 `instructions_guard_bu`：有成交紀錄的委託不能改價、改方向（第 10.2 節） |
+| 12/02 | setup 執行 91 秒，市場被鎖住、報價中斷約 90 秒 | 正式環境的中斷 | 值不變的 `INSERT … ON DUPLICATE KEY UPDATE` 仍會觸發 UPDATE 觸發器，57.8 萬次預存程序呼叫都在市場鎖內 | 觸發器先比較 OLD／NEW，沒有變化就跳過；setup 降到 2.9 秒 | 第 10.1 節 |
+| 12/02 | 走勢圖查詢反而變成 2 秒 | `EXPLAIN ANALYZE` | LATERAL 子查詢引用外部欄位時，MySQL 不能用範圍索引 | 先列出區間，再用多區間條件一次索引掃描（47 ms） | 第 10.1 節 |
+| 12/04 | 一致性稽核在 15 萬筆委託上跑超過 10 分鐘 | 正式環境執行 | `buy_instruction_id=i.id OR sell_instruction_id=i.id` 讓 MySQL 無法使用索引 | 改成依買方、賣方各掃一次再 `UNION ALL`；0.7 秒 | 第 8.4 節 |
+| 12/02 | 還原到檢查用資料庫時觸發器失敗 | 還原演練 | 備份中的觸發器帶有 `DEFINER=market_app`，還原帳號沒有該權限 | `restore.ps1` 還原到非正式資料庫時移除 DEFINER | 還原腳本 |
+| 12/05 | 彙總表殘留舊資料時升級不會重建 | 量測查詢最佳化時 | 升級只檢查「彙總表是否為空」 | 改為比對總數（報價筆數＝K 線 `SUM(n)` 等），不一致就重建 | 第 8.1 節 |
+| 12/05 | MySQL 斷線後 worker 多停約 15 秒 | worker 錯誤日誌 | 斷線發生在交易中途，PDO 仍認為交易進行中，之後每次開始交易都失敗，直到連續 15 次才退出重啟 | **尚未修正** | 列在第 12 節 |
+| 12/06 | 併股後約 20–40 秒，SUN 被發布為舊單位的 3.39 元，造市商報價被拉到跌停附近 | 套用後即時監看 | `lastPrice` 取「最後一筆成交」，那筆成交還是舊單位 | `lastPrice` 只採用最近一次公司行動之後的成交 | 兩項回歸測試；未修正的程式會失敗（第 10.4 節） |
+| 12/06 | 價值派機器人現金花到只剩 2.8%，之後閒置兩小時 | 正式資料唯讀統計 | 只限制單一股票的持股，沒有限制總現金；加上現金下限後，又因價格很少高出合理價 2% 而賣不出去 | 現金下限；低於下限時以合理價減碼補回現金 | 測試 `corporate-actions.php`（含舊程式會失敗的反例） |
+
+**教訓**：
+
+1. **觸發器的成本會被放大**：逐列觸發器乘上大量的「無實際變更」寫入，可以把一個 3 秒的動作變成 90 秒的全市場停頓。批次操作前要考慮觸發器，必要時用 session 變數讓它跳過（第 10.4 節的 `@market_rescale`）。
+2. **稽核是設計的一部分**：最嚴重的資料錯誤（1,743 筆）不是測試抓到的，而是定期稽核。只靠程式檢查的規則，最後都補進了資料庫限制。
+3. **「之後」的驗證不夠**：併股事故的測試只看了 60 個 tick 之後的結果。轉換類操作要特別驗證「轉換後的第一筆」。
+4. **最小權限有代價，但值得**：PITR 不能直接重播 binlog、還原時 DEFINER 失敗，都是權限造成的麻煩；但換來應用程式帳號無法影響其他資料庫或伺服器設定。
+
+## 12. 限制與未來工作
+
+- **單一市場鎖**：所有寫入共用一把鎖，worker 每次 tick 約占用 140–190 ms。玩家很多時可以改成「每檔股票一把鎖」，但跨股票的現金檢查要重新設計。
+- **單一伺服器**：沒有資料庫複寫或負載平衡；主機每晚會被暫停，期間沒有報價（恢復後 worker 自動接續，已觀察多次）。完整的重新開機自動啟動已設定，但尚未實際重新開機驗證。
+- **worker 斷線處理**：交易中途斷線時要等連續 15 次失敗才重建連線（第 11 節），應改為一偵測到連線失效就丟棄連線、立即重連。
+- **稽核缺口**：`trade_fills` 的買賣方帳戶欄位（第 4.3 節的反正規化）沒有稽核核對它們與委託的帳戶一致，應新增一條。
+- **備份**：只存在同一顆硬碟；可設定 `MARKET_BACKUP_COPY_TO` 另存一份到外部位置。時間點還原只在測試資料庫演練過，正式環境尚無自動化的還原腳本。
+- **資料成長**：報價每天約 17 萬列、委託與成交每天各數萬筆，資料庫三週已 613 MB。長期營運需要依日期分割（partition），或把舊報價只保留 K 線彙總。
+- **正規化**：`companies` 的產業名稱若需要單獨改名，應拆出 `sectors` 表（第 4.2 節）。
+
+## 附錄 A：價格模型與市場規則的演進
+
+這部分記錄價格模型、事件產生與市場規則的調整過程與量測，和資料庫設計有關的決定已整理在第 10.3 節。
+
+### A.1 價格模型 v4 與事件產生的改進
 
 **問題（正式資料統計）**：
 
@@ -470,7 +853,8 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 **2026-12-04 加入數小時級趨勢**：中等波動上線後，以「一週」範圍看圖仍像一條平線，因為短期情緒約 3 分鐘就消退一半，以小時計只剩小鋸齒。新增 `prices.trend_bps`（DECIMAL，保留小數 bps，因為每次只衰減不到 1 bps）：一個 1 小時半衰期、標準差 2% 的均值回歸過程，40% 全市場同步。離線模擬 10 天：平均日振幅由約 10.5% 提高到約 14%，每小時振幅由 5.3% 提高到 6.4%；約三分之一的日子會在某個時刻碰到漲跌停。
 
-### 9.3.1 停機空白補資料與稽核效能
+
+### A.2 停機空白補資料
 
 主機關機時 worker 不會產生報價，`market_batches` 之間出現 6–134 小時的空白，圖表上是一段空白（共 10 段、約 292 小時）。`bin/backfill-gaps.php` 為每段空白產生模擬報價：
 
@@ -480,9 +864,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 - 只寫報價，不寫成交、委託、現金或事件，所以資產與稽核不受影響；`history_backfills` 記錄每段補過的空白、筆數與亂數種子，模擬資料可追溯也可重現。
 - 模型加入趨勢後，以 `--redo` 依 `history_backfills` 只刪除每段空白「內部」的模擬報價（兩端真實報價保留，刪除觸發器同步更新 K 線），再用新模型重畫；同時補上重啟網站留下的 20 秒小空白。
 
-同時發現稽核 `filled_quantity_equals_fills` 在 15 萬筆委託上要跑超過 10 分鐘：子查詢 `buy_instruction_id=i.id OR sell_instruction_id=i.id` 讓 MySQL 無法使用索引。改為把成交表依買方、賣方各掃一次（`UNION ALL` 後 `GROUP BY`）再與委託表連接，結果相同，正式資料上降到約 0.7 秒，14 項稽核合計約 1.2 秒。
-
-### 9.3.2 公司規模、潮汐指數與 TradingView 圖表（2026-12-04）
+### A.3 公司規模、潮汐指數與 TradingView 圖表（2026-12-04）
 
 參考組員 Tim 版本「每檔股票各自的流動性與波動」設定，替 10 間公司加上虛構的規模與個性：
 
@@ -495,7 +877,8 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 前端走勢圖改用 TradingView 開源的 **Lightweight Charts 5.3**（Apache-2.0，檔案放在 `public/vendor/lightweight-charts`，保留授權檔與圖上的 TradingView 標誌作為署名）。參考它的教學範例加入：圖例（開高低收、漲跌、成交量、該根消息）、成交量窗格、MA5／MA20、自己的成交點與未成交限價委託線、參考價／漲跌停／持股平均成本價線、浮水印、往左拖到底自動載入更早資料，以及新報價即時更新。網站的 CSP 只允許自家腳本，所以函式庫放在本機而非 CDN；它為標誌插入的那段樣式以 SHA-256 雜湊個別放行。
 
-### 9.3.3 更接近真實的下單：流動性與有效期別（2026-12-04）
+
+### A.4 更接近真實的下單：流動性與有效期別（2026-12-04）
 
 實測時發現用全部資金「最大」買進，只成交約 2 萬元就因為 `partial_no_liquidity` 取消：造市商在漲停附近只掛很薄的賣單，市價單吃完五檔就停了。比照台股做了三件事：
 
@@ -505,7 +888,8 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 下單介面的「最大」也改為看委託簿：限價以限價圈存計算，市價 ROD 和券商一樣以漲停價計算，市價 IOC／FOK 則逐檔走過可見的五檔、在資金內能成交多少就填多少；預估金額顯示前五檔可立即成交的股數與均價，並說明剩餘股數會留在委託簿或被取消。`tests/time-in-force.php` 驗證以上規則（66 項）。在測試資料庫各跑 720 個 tick（1 小時）比較：每 tick 標準差 18.3 → 16.8 bps、每小時高低幅度 7.9% → 6.1%、每分鐘成交 95 → 79 筆，走勢略為平穩但仍有明顯波動，一致性稽核皆為 0。
 
-### 9.3.4 價格真實度：升降單位、降低波動、會累積的長期價值（2026-12-04）
+
+### A.5 價格真實度：升降單位、降低波動、會累積的長期價值（2026-12-04）
 
 **問題（正式資料唯讀統計，2026-12-04）**：過去 24 小時 10 檔的日內高低幅度 13–17%，12/2 有 8 檔、12/4 有 5 檔碰到漲跌停；台股大型股通常是 2–4%。成交價可以落在任何一分錢，沒有升降單位；造市商最近一檔離中心價 0.15%，買賣價差 0.3%。另外 `companies.long_run_cents` 自價格模型 v4 上線後就固定不變，新聞的永久影響約 5 天就被拉回去。
 
@@ -513,7 +897,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 - 下單：限價不在格點上回 `invalid_tick_size`，訊息附上上下兩個合法價格；下單介面也先擋下。
 - 漲跌停：漲停價往下、跌停價往上取到格點，兩者都不超過 ±10%。
-- 資料庫：`trade_fills_guard_bi` 依同樣規則重算漲跌停，並拒絕不在格點上的成交（`tick_size`）。因為主機開了 binary log，建立預存函式需要額外權限，所以把升降單位表直接寫在觸發器裡。
+- 資料庫：`trade_fills_guard_bi` 依同樣規則重算漲跌停，並拒絕不在格點上的成交（`tick_size`）。升降單位表直接寫在觸發器裡（見第 10.3 節的說明）。
 - 遷移：不在格點上的掛單在 setup 時取消，並釋放圈存（`tick_size_rules`）。一致性稽核新增第 15 條 `resting_orders_on_tick`；歷史成交早於這條規則，所以不檢查。
 
 **價格模型參數**：新聞傳到價格的比例 60% → 30%，其中永久部分 25% → 20%；短期情緒標準差 1% → 0.2%；數小時趨勢標準差 2% → 0.5%。
@@ -536,105 +920,3 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 | 同上：每次出價耗時 | 167 ms | 140 ms |
 
 代價：5 秒報價沒有變動的比例由 39% 升到 70%，因為價差只剩一格，成交多半在同一個價位來回。這接近真實市場，但盯盤時會覺得比較安靜。`tests/price-model.php` 新增升降單位表、格點上的漲跌停（參考價 1–2000 元）、長期價值與每日成長的斷言；`tests/trading.php` 驗證 `invalid_tick_size` 與觸發器的 `tick_size`。
-
-### 9.3.5 公司行動：反分割（併股）與機器人現金下限（2026-12-06）
-
-**問題（正式資料唯讀統計，2026-12-06）**：價格模型 v4 上線後市場已經穩定（成交價與合理價平均只差 9–15 bps，12/3 起每天參考價變動在 ±3% 內），但舊引擎時期留下的跌幅讓四檔股票只剩開盤價的 5–37%：SUN 3.41 元、CHIP 13.95 元、MORI 15.15 元、TASTE 21.00 元。依台股升降單位，一檔在這些價位是 24–36 bps，其他股票是 11–19 bps。結果是：
-
-- 雜訊被放大：MORI 的波動設定只有平均的 85%，一分鐘標準差卻是 GRID 的兩倍多；
-- 價差至少一檔，一次買賣來回的成本約 0.3%，是手續費的好幾倍；
-- 長期價值已經跟著跌到目前水準，不會自己回升。把它直接改回開盤價也不行：價格會在幾週內可預期地漲好幾倍，玩家可以輕鬆套利。
-
-**作法：反分割**（`src/CorporateActions.php`、`bin/reverse-split.php`）。依真實市場的做法，把每 k 股合併成 1 股、價格乘以 k，任何人的權益都不變：SUN 20 股併 1 股（68.20 元）、CHIP 與 MORI 5 股併 1 股（約 70、76 元）、TASTE 4 股併 1 股（84 元）。新價位落在 50–100 元區間，一檔 0.1 元等於 12–15 bps。
-
-一個股票在一筆交易內完成，持有市場鎖（`competitions FOR UPDATE`）：
-
-1. 取消這檔股票所有未成交委託，釋放圈存。真實交易所在分割時也會這樣做，因為舊價格和舊股數已經失去意義。
-2. 持股與空單除以 k，不足 k 股的零股以最後成交價現金結算（cash in lieu），由造市商承接。空單的零股視為向造市商回補，依比例釋放鎖定的放空所得與保證金（與 `TradingEngine` 部分回補的算法相同）。造市商自己剩下的不足 k 股註銷，並記錄在 `retired_shares`。
-3. 現金變動寫入 `cash_ledger`，新類型 `corporate_action`，以外鍵指回 `corporate_actions`。
-4. 跟這檔股票價格有關的資料都乘以 k：全部歷史報價、合理價、基本面、1 分鐘與 1 小時 K 線、每日參考價、開盤價、長期價值；虛構發行股數則除以 k，所以市值、潮汐指數與圖表都保持連續。`MarketCatalog::sync` 每次啟動會從 `config/market.php` 重設發行股數，因此改成除以 `corporate_actions` 累計的倍數。
-
-**原始紀錄不改寫**。成交紀錄（`trade_fills`）與玩家對帳單（`orders`）保留成交當時的單位，跟真實券商的對帳單一樣。改用兩張表記錄單位在哪裡改變：
-
-- `corporate_actions`：倍數、前後價格、分界點（`last_fill_id`、`last_order_id`、`last_batch_id`、`effective_at`）、取消委託數、零股現金與註銷股數。CHECK 確保 `price_after = price_before × ratio`。
-- `corporate_action_entries`：每個帳戶的前後持股、空單、成本與零股現金。CHECK 確保分割後的數量不會變多。
-
-一致性稽核因此改寫三條：
-
-- `player_shares_equal_executions`、`player_shorts_equal_executions`：持股 = 最近一次公司行動記下的數量 + 分界之後的對帳單。
-- `bot_cash_equals_tape`：機器人現金 = 初始資金 + 成交紀錄 + 零股現金。
-- `fills_inside_daily_limit`：分界之前的成交價乘上之後各次分割的倍數，再跟（已換算的）參考價比較。
-
-圖表的成交量讀自原始成交紀錄，所以在查詢時把分割前的股數除以 k。
-
-**K 線觸發器**：重算歷史報價會讓 `prices_bar_au` 對 32 萬列各跑一次 `refresh_price_bar_1m`。觸發器改為在 session 變數 `@market_rescale` 有值時跳過，再由同一筆交易直接把 K 線乘以 k。結果相同，而且不需要 DDL，所以不必在交易中間刪除、重建觸發器。
-
-**演練**（`bin/reverse-split.php` 預設只演練，結束時 rollback；加上 `--apply` 才寫入）：在還原的正式備份上（12/6 12:09），四檔各約 2.8–6 秒，每檔重算 319,402 筆報價。在交易內檢查：每個帳戶的「持股市值 + 空單鎖定 + 現金」前後相同，唯一的差額是造市商註銷的零股（共 NT$180.42）；15 條一致性稽核為 0。正式套用到測試資料庫後再檢查：
-
-- 1 分鐘、1 小時 K 線與成交量摘要表逐筆比對都是 0；
-- 之後 60 個 tick 撮合正常，SUN 買賣價 66.50／66.60 元（一檔 15 bps）；
-- 日線收盤價前後連續。
-
-`tests/corporate-actions.php`（62 項）涵蓋：零股現金、空單部分回補、委託取消、K 線與參考價換算、稽核、分割後繼續交易，以及以下的機器人現金下限。
-
-**正式套用（2026-12-06 14:49）與一次事故**：
-
-- 套用前先備份，接著在正式資料庫演練一次（每檔約 8 秒，權益檢查與稽核都通過），再加上 `--apply` 套用（每檔約 3 秒）。
-- 事故經過：套用後最初幾個 tick，`TradingEngine::lastPrice` 仍然取「最後一筆成交」，也就是舊單位的價格，於是 SUN 被發布為 3.39 元，造市商的中心價被拉到跌停附近，直到新單位的成交出現才恢復，約 20–40 秒。測試資料庫的驗證只看了 60 個 tick 之後的結果，所以沒有發現。
-- 影響：偏離合理價 1% 以上的成交只發生在機器人之間（造市商約 −NT$490），沒有玩家的成交，也沒有觸發強制回補。所有玩家的權益與套用前相差都在 ±0.5% 以內，屬於一般市場波動。
-- 修正：`lastPrice` 改為只採用最近一次公司行動之後的成交，否則採用（已換算的）最新報價。`tests/corporate-actions.php` 新增兩項：併股後的最後價格，以及併股後第一個 tick 的發布價格都必須是新單位；未修正的程式會讓這兩項失敗。
-
-**價值派機器人的現金下限**：價值派原本只檢查「持股不超過起始的兩倍」，沒有檢查現金；10 檔都能加碼時總額超過它的資金，結果把現金花到只剩 2.8%，之後只能賣不能買，市場少了一個雙向交易的角色。現在動能派與價值派的可用現金低於起始資金 25% 時就停止買進，賣出仍然可以補回現金（`MarketBots::BUY_CASH_FLOOR_PCT`）。上線兩小時後發現這還不夠：價格大多貼著合理價，很少高出 2%，所以價值派既不能買也賣不出去，一直閒置。因此再補一條：現金低於下限時，持股超過起始部位的股票只要價格不低於合理價就賣出一些，直到現金回到下限以上（`MarketBots::refillingCash`）。
-
-### 9.4 NoSQL 對照（課程第 07 章）
-
-**CAP 與一致性的選擇**：本系統是單一 MySQL 節點，沒有網路分割的問題，所以同時有一致性與可用性。若要擴充成多節點，帳務（現金、持股、成交）必須選 **CP**：寧可暫停交易，也不能讓兩個節點各自扣款。反過來，「市場分析」頁的資料探勘結果本來就快取 60 秒（9.5 節），屬於 **BASE／最終一致**：大家看到的可能是一分鐘前的結果，但伺服器不會因為很多人同時打開而被拖垮。同一個系統裡，依資料的性質選擇不同的一致性等級。
-
-**四類 NoSQL 對應到本專案的資料**：
-
-| 類型 | 代表產品 | 本專案中最像的資料 | 我們的做法 |
-|---|---|---|---|
-| 鍵值 | Redis | 分析結果快取、登入節流計數 | 快取用檔案＋檔案鎖（`ResultCache`），計數存 `auth_limits` 表 |
-| 文件 | MongoDB | 市場事件：每則新聞欄位不固定、會隨版本增加 | `game_events.payload` 存 JSON，要查詢的欄位正規化到 `event_impacts` |
-| 寬欄／時間序列 | Cassandra | 每 5 秒一批的報價 | `prices` 與 K 線表的主鍵 `(competition, symbol, time)` 就是「分區鍵＋排序鍵」的設計 |
-| 圖形 | Neo4j | 誰跟誰成交過、競爭對手關係 | 遞迴 CTE |
-
-`bin/nosql-demo.php` 在正式資料庫上（唯讀）把同一個問題用 SQL 回答，並列出對應的 MongoDB 或 Cypher 查詢：
-
-1. **schema-on-read**：11,620 則事件中，11,576 則有 21 個欄位（規則第 2～4 版，含 `effects` 陣列），44 則是第 1 版的 18 個欄位、沒有 `effects`。同一欄位裡並存兩種形狀的文件，舊資料不必遷移，這就是文件資料庫的彈性（40 ms）。
-2. **JSON_TABLE ≈ MongoDB `$unwind`**：把每則事件的 `effects` 陣列攤平成列，統計直接影響 36,500 筆（平均 37.2 bps）、競爭對手影響 3,802 筆（22.9 bps），47 ms。
-3. **正規化 vs. 文件**：「每檔股票被新聞影響幾次」用 `event_impacts` 表 39.8 ms，直接解析 JSON 59.4 ms，兩者結果完全相同。查詢頻繁的欄位正規化，換來索引與更快的彙總；文件資料庫若要一樣快，要替陣列欄位建多鍵索引。
-4. **圖形查詢**：把「同一筆成交的買方與賣方」當成邊，用遞迴 CTE 從一位玩家出發做廣度搜尋，計算其他交易者離他幾手（對應 Cypher 的 `shortestPath((me)-[:TRADED_WITH*..4]-(other))`），約 300 ms。目前正式站只有一位真人玩家，所以只有機器人與他相連；Demo 時多人交易，這張圖才會真正有結構。遞迴 CTE 沒有「已拜訪」集合，只能用路徑字串避免繞圈，所以會列舉所有路徑；機器人與每個人都成交過，路徑數會隨深度暴增。圖形資料庫用相鄰指標與 BFS 的 visited 集合解決，這正是它擅長的工作。
-
-### 9.5 資料探勘：「市場分析」頁下半部（課程第 08 章）
-
-市場本身就是資料：新聞、每分鐘價格、每筆委託。五種方法都以 SQL 取出資料（視窗函數 `LAG`、`STDDEV_POP`、`GROUP_CONCAT`），在 PHP 計算模型，頁面同時顯示 SQL 與耗時。下表數字為 2026-12-05 10:32 的正式備份還原到測試資料庫後的結果：
-
-| 方法 | 問題 | 結果 |
-|---|---|---|
-| **迴歸**（預測） | 新聞宣稱的影響（impact_bps）能預測實際漲跌嗎？ | n = 3,667。新聞後 1／5／30 分鐘的斜率 3.13／2.05／0.22，R² 0.27／0.06／0.00：短期過度反應、之後逐漸被雜訊與其他新聞蓋過（198 ms） |
-| **異常偵測** | 哪一分鐘的漲跌不尋常？ | 對每檔股票的 1 分鐘報酬計算 z 分數，\|z\| ≥ 4 列為異常，並附上當時的新聞與主動成交的交易者類型。例如 GRID 一分鐘 +343 bps（z = 5.3），同時有「全球貿易協定」新聞；也有幾筆找不到新聞的異常（143 ms） |
-| **階層式分群** | 股價一起動的公司，是同一個產業嗎？ | 58 個小時的報酬算出 Pearson 相關矩陣（熱圖），平均連結法合併成 5 群，與真實產業比對的純度 60%。全市場新聞讓所有股票一起動、競爭對手新聞造成負相關，所以不會完全等於產業（6 ms） |
-| **k-means** | 交易者有哪幾種風格？ | 每位近 24 小時下過至少 3 張單的交易者，取下單頻率、平均股數、市價單比例、撤單比例、買進比例、放空比例、交易檔數，標準化後分成 k = 3 群（最遠點初始化，可重現）。需要至少 6 位交易者 |
-| **關聯規則** | 買了 A 的人也會買 B 嗎？ | 每位玩家／Agent 買過的股票是一個購物籃，計算兩兩規則的支持度、信賴度與 lift。至少要 5 個購物籃，目前正式站只有 2 個，Demo 時才會有結果 |
-
-**為 Demo 的多人連線設計**：Demo 時全班同學與數個 Agent 會同時連線。分析頁是公開頁面，若 50 人同時打開，k-means 這類較重的計算（約 0.7 秒）不能每人各算一次。`ResultCache` 把每種報表的結果存成檔案，60 秒內直接讀；過期時用檔案鎖讓**只有一個請求重新計算**，其他請求等它寫完再讀。OLAP 報表本身只要 1 ms 左右，不需要快取。資料不足時（例如分群需要 6 位交易者），頁面會說明還差多少，而不是顯示錯誤。`tests/mining.php` 建立 6 位玩家下單後，驗證規則的 lift 計算、k-means 的群大小加總、相關矩陣對角線、異常的 z 分數門檻與快取的過期重算。
-
-## 10. 15 分鐘報告建議流程
-
-| 時間 | 內容 |
-|---|---|
-| 0–2 分 | 背景與需求：角色、功能（第 1 節） |
-| 2–5 分 | ER 圖、正規化與刻意反正規化（第 2、3 節） |
-| 5–9 分 | 系統展示：未登入看行情與五檔委託簿 → 註冊領本金 → 市價單吃掉多檔掛單（看成交明細與手續費）→ 點委託簿價格掛限價單 → 帳戶、流水與 CSV 匯出 → 排行榜與機器人 |
-| 9–12 分 | 交易與並行控制：兩分頁同時下單不會超支、重送只成交一次；直接寫 SQL 違規被觸發器擋下；樂觀 vs 悲觀並行控制（第 3.4、5 節） |
-| 12–14 分 | 查詢最佳化實驗與 K 線彙總表、負載測試、自動恢復（第 7、8、9 節）；打開「市場分析」頁：ROLLUP 下鑽、CUBE 交叉表、即時的資料探勘結果（同學剛下的單會出現在分群與關聯規則中） |
-| 14–15 分 | 限制與未來工作 |
-
-## 11. 限制與未來工作
-
-- 備份目前只存在同一顆硬碟；可設定 `MARKET_BACKUP_COPY_TO` 另存一份到外部位置。時間點還原只在測試資料庫演練過（6.1 節），正式環境尚無自動化的還原腳本。
-- 重新開機後的自動啟動已設定完成，但尚未實際重新開機驗證。
-- 單一伺服器部署，尚未做資料庫複寫或負載平衡。
-- 所有寫入共用一把市場鎖；worker 每次出價約占用 100 ms。玩家很多時可以改成「每檔股票一把鎖」。
-- 成交表每天約增加 75 MB；長期營運需要依日期分割（partition）或把舊成交搬到彙總表。
