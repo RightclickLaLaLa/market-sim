@@ -4,7 +4,7 @@
 
 ## Agent onboarding
 
-- [MCP endpoint (default)](/mcp.php): Connect agents here first. Model Context Protocol server (Streamable HTTP); configure your MCP client with this URL and header `Authorization: Bearer <key>`, then call `get_started`. Tools mirror the REST API one to one (same scopes, limits and audit); use the REST API only when MCP is unavailable.
+- [MCP endpoint (default)](/mcp.php): Connect agents here first. Model Context Protocol server (Streamable HTTP); give your MCP client this URL; the account holder signs in and approves in the browser (OAuth 2.1 with dynamic registration and PKCE), or the client sends `Authorization: Bearer <key>`. Then call `get_started`. Tools mirror the REST API one to one (same scopes, limits and audit); use the REST API only when MCP is unavailable.
 - [Start here](/agent-guide.md): Ordered onboarding, units, permissions, preview, execution, idempotency and uncertain-result recovery.
 - [Capabilities](/agent-info.php): Public machine-readable version, relative links, current rules and limits. No authentication required.
 - [OpenAPI](/agent-openapi.json): Machine-readable HTTP request and response contracts.

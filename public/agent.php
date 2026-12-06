@@ -11,55 +11,88 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <body class="agent-page"><a class="skip" href="#agent-main">跳至接入說明</a>
 <header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">交易工作台</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
 <main id="agent-main">
-<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>用自己的帳號授權一支金鑰，讓 AI Agent 或你寫的程式讀取行情、管理委託。全部是虛擬資金與虛構公司。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
+<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。全部是虛擬資金與虛構公司。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
 <div class="agent-layout">
 <nav class="agent-index" aria-label="本頁內容">
- <p>開始</p><a href="#overview">選擇接入方式</a><a href="#quickstart">三步驟接上</a><a href="#mcp">MCP 設定</a><a href="#agent-prompt">交給 AI Agent</a>
+ <p>開始</p><a href="#overview">讓 AI 助理幫你操作</a><a href="#quickstart">三步驟接上</a><a href="#examples">可以這樣說</a><a href="#clients">設定方式</a><a href="#mcp">AI 能做什麼</a><a href="#agent-prompt">交給 Agent</a>
  <p>API 參考</p><a href="#basics">連線與權限</a><a href="#read">查詢資料</a><a href="#trade">預檢與下單</a><a href="#status">委託狀態</a><a href="#errors">錯誤與重試</a>
  <p>工具</p><a href="#python">Python 客戶端</a><a href="#machine">給程式讀的文件</a>
  <p>管理員</p><a href="#event-agent">市場事件 Agent</a>
 </nav>
 <div class="agent-body">
 
-<section id="overview"><h2>選擇接入方式</h2>
+<section id="overview"><h2>讓 AI 助理幫你操作</h2>
+<p class="oauth-lead">把潮汐市場接到你的 AI 助理（Claude、Cursor、VS Code 等）之後，就能直接用中文說「幫我看看哪支股票漲最多」「用 50 元掛單買 10 股 NOVA」，AI 會替你查行情、預檢並下單。只需要一個網址，不用安裝任何東西，也不用複製金鑰。</p>
+<div class="agent-url"><span>連接網址</span><code><?= $h($agentOrigin) ?>/mcp.php</code></div>
 <div class="agent-paths">
- <a href="#quickstart" class="is-default"><strong>用 MCP 連接<span class="badge">預設</span></strong><span>AI Agent 的標準接法。支援 MCP 的工具（Claude Code、Claude Desktop、Cursor 等）填入網址與金鑰即可，不用安裝任何東西；行情、預檢、下單、撤單都變成 Agent 可以直接呼叫的工具。</span></a>
- <a href="#agent-prompt"><strong>交給 AI Agent</strong><span>複製一段指令給 Agent，它會先用 MCP 連線；環境不支援 MCP 時才改用 HTTP API。</span></a>
- <a href="#python"><strong>用 Python 客戶端</strong><span>下載單一檔案，只用標準函式庫。適合在終端機手動查詢或寫小腳本。</span></a>
- <a href="#basics"><strong>自己呼叫 HTTP API</strong><span>任何語言都可以：一個端點、Bearer 金鑰、JSON 請求。適合自己寫程式或不支援 MCP 的環境。</span></a>
-</div>
-<p class="agent-note">不論哪一種，第一步都是由帳號本人建立金鑰。金鑰不能儲值或發放資金，也不能替你註冊帳號。MCP 與 HTTP API 用同一把金鑰，權限、頻率限制與操作紀錄完全相同。</p></section>
+ <a href="#quickstart" class="is-default"><strong>接上 AI 助理<span class="badge">推薦</span></strong><span>在 AI 工具新增連接器、貼上網址，瀏覽器會打開潮汐市場讓你登入並按「允許」。三步驟完成。</span></a>
+ <a href="#agent-prompt"><strong>交給會寫程式的 Agent</strong><span>複製一段指令給 Claude Code、Codex 等 Agent，讓它自己完成連線檢查。</span></a>
+ <a href="#python"><strong>用 Python 客戶端</strong><span>下載單一檔案，在終端機手動查詢或寫小腳本。</span></a>
+ <a href="#basics"><strong>自己寫程式呼叫 API</strong><span>任何語言都可以：HTTP + JSON。適合自己寫交易程式。</span></a>
+</div></section>
 
-<section id="quickstart"><h2>三步驟接上（MCP）</h2><ol class="agent-steps">
- <li><strong>建立金鑰</strong><p>登入後到 <a href="./#api-keys">API 金鑰</a>。只查詢選 <code>read</code>；要預檢、下單或撤單選 <code>trade</code>。完整金鑰只顯示一次，可隨時撤銷。</p></li>
- <li><strong>在 AI 工具加入 MCP 伺服器</strong><p>網址填 <code><?= $h($agentOrigin) ?>/mcp.php</code>，標頭填 <code>Authorization: Bearer 你的金鑰</code>。以 Claude Code 為例（金鑰先放在環境變數 <code>MARKET_AGENT_TOKEN</code>）：</p>
-<pre><code>claude mcp add --transport http tide-market <?= $h($agentOrigin) ?>/mcp.php --header "Authorization: Bearer $MARKET_AGENT_TOKEN"</code></pre>
- <p>其他工具的設定方式見下方 <a href="#mcp">MCP 設定</a>。不要把金鑰貼進對話或網址。</p></li>
- <li><strong>請 Agent 呼叫 <code>get_started</code></strong><p>這一步不會買賣，只確認帳號、權限和市場是否可以下新單。回應裡 <code>permissions.trade</code> 表示金鑰能交易，<code>readiness.ready_for_new_orders</code> 表示現在可以下新單；若是 <code>false</code>，<code>reasons</code> 會說明原因。</p></li>
-</ol>
-<p class="agent-note">不支援 MCP 的環境：同樣的檢查可用 HTTP 完成，<code>curl -H "Authorization: Bearer $MARKET_AGENT_TOKEN" "<?= $h($agentOrigin) ?>/agent-api.php?resource=bootstrap"</code>，詳見 <a href="#basics">HTTP API</a>。</p></section>
+<section id="quickstart"><h2>三步驟接上</h2><ol class="agent-steps">
+ <li><strong>在 AI 工具新增連接器</strong><p>找到「連接器」或「MCP 伺服器」的設定，新增一個，網址貼上 <code><?= $h($agentOrigin) ?>/mcp.php</code>。各工具的位置見下方<a href="#clients">設定方式</a>。</p></li>
+ <li><strong>登入並按「允許」</strong><p>瀏覽器會打開潮汐市場的授權頁。登入後選擇要給 AI 的範圍：<strong>只能查看</strong>（行情、消息、你的帳戶），或<strong>查看與交易</strong>（另外可以下單和取消委託），再按「允許」。還沒有帳號的話，先<a href="./?auth=register">建立帳號</a>。</p></li>
+ <li><strong>回到 AI 工具，直接開口</strong><p>例如「我的帳戶現在有多少現金？」。AI 第一次使用時會先確認帳號與市場狀態。</p></li>
+</ol></section>
 
-<section id="mcp"><h2>MCP 設定</h2>
-<p>MCP（Model Context Protocol）是 AI 工具連接外部服務的開放標準。本站以 MCP 作為 AI Agent 的預設接入方式：支援 MCP 的工具填入下面的網址與金鑰後，就能直接查行情、預檢與下單。</p>
-<div class="agent-table"><table><tbody>
- <tr><th scope="row">網址</th><td><code><?= $h($agentOrigin) ?>/mcp.php</code></td></tr>
- <tr><th scope="row">傳輸方式</th><td>Streamable HTTP（無狀態，每次請求一個 JSON 回覆）</td></tr>
- <tr><th scope="row">驗證</th><td>標頭 <code>Authorization: Bearer 你的金鑰</code>；與 HTTP API 同一把金鑰、同樣的權限、頻率限制與操作紀錄</td></tr>
-</tbody></table></div>
-<h3>Claude Code</h3><pre><code>claude mcp add --transport http tide-market <?= $h($agentOrigin) ?>/mcp.php --header "Authorization: Bearer $MARKET_AGENT_TOKEN"</code></pre>
-<h3>其他支援 MCP 的工具（設定檔）</h3><pre><code>{
+<section id="examples"><h2>接好後可以這樣說</h2>
+<ul class="agent-examples">
+ <li>「現在市場上哪支股票今天漲最多？最近有什麼新聞？」</li>
+ <li>「我的帳戶有多少現金、持有哪些股票、目前賺多少？」</li>
+ <li>「幫我預檢：用市價買 10 股 NOVA，大概要花多少錢、手續費多少？」</li>
+ <li>「用 120 元掛單買 5 股 CHIP，當日有效。」</li>
+ <li>「我還有哪些沒成交的委託？把它們都取消。」</li>
+ <li>「看看 SUN 這一個小時的走勢，說說它為什麼跌。」</li>
+</ul>
+<p class="agent-note">全部是虛擬資金與虛構公司。AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
+
+<section id="clients"><h2>設定方式</h2>
+<details class="agent-client" open><summary>Claude（網頁版、桌面版）</summary>
+<ol><li>打開「設定」→「連接器」，按「新增自訂連接器」。</li><li>名稱填「潮汐市場」，網址填 <code><?= $h($agentOrigin) ?>/mcp.php</code>，按「新增」。</li><li>按「連接」，在跳出的潮汐市場頁面登入並按「允許」。</li><li>在對話中開啟這個連接器即可使用。</li></ol></details>
+<details class="agent-client"><summary>Claude Code</summary>
+<pre><code>claude mcp add --transport http tide-market <?= $h($agentOrigin) ?>/mcp.php</code></pre>
+<p>接著在 Claude Code 裡輸入 <code>/mcp</code>，選 <code>tide-market</code> 完成登入。</p></details>
+<details class="agent-client"><summary>Cursor</summary>
+<p>「Settings」→「MCP」→「Add new MCP server」，或在 <code>~/.cursor/mcp.json</code> 加入：</p>
+<pre><code>{
   "mcpServers": {
-    "tide-market": {
-      "type": "http",
-      "url": "<?= $h($agentOrigin) ?>/mcp.php",
-      "headers": { "Authorization": "Bearer 你的金鑰" }
-    }
+    "tide-market": { "url": "<?= $h($agentOrigin) ?>/mcp.php" }
   }
-}</code></pre>
-<p class="agent-note">金鑰只放在設定檔或環境變數，不要貼進對話或網址。設定檔的欄位名稱依各工具而略有不同，請以該工具的說明為準。</p>
-<h3>提供的工具</h3><p>共 18 個，與 HTTP API 一一對應：<code>get_started</code>、<code>get_market</code>、<code>get_portfolio</code>、<code>get_price_history</code>、<code>preview_order</code>、<code>place_order</code>、<code>cancel_order</code>、<code>get_instruction</code> 等；管理員市場事件金鑰另有 <code>publish_market_event</code> 等。只讀金鑰呼叫下單工具會收到權限錯誤。完整對照見 <a href="agent-guide.md">agent-guide.md</a> 第 11 節。</p></section>
+}</code></pre><p>依 Cursor 的提示在瀏覽器登入潮汐市場並按「允許」。</p></details>
+<details class="agent-client"><summary>VS Code（GitHub Copilot）</summary>
+<p>在專案的 <code>.vscode/mcp.json</code> 加入下面內容，按伺服器上方的「Start」，依提示在瀏覽器登入並按「允許」：</p>
+<pre><code>{
+  "servers": {
+    "tide-market": { "type": "http", "url": "<?= $h($agentOrigin) ?>/mcp.php" }
+  }
+}</code></pre></details>
+<details class="agent-client"><summary>其他工具，或不支援登入授權的工具</summary>
+<p>支援「遠端 MCP」與 OAuth 登入的工具，填網址即可。只能填固定標頭的工具，請到 <a href="./#api-keys">API 金鑰</a>建立一把金鑰，加上標頭 <code>Authorization: Bearer 你的金鑰</code>；金鑰只放在設定裡，不要貼進對話。</p></details>
+</section>
 
-<section id="agent-prompt"><div class="agent-section-heading"><h2>交給 AI Agent</h2><button id="copy-agent-prompt" type="button">複製接入指令</button></div><p>這段指令不含金鑰。Agent 會優先用 MCP 連線（環境不支援時改用 HTTP API），先只做唯讀檢查，不會自行下單。金鑰請另外放在 Agent 的 MCP 設定或執行環境；沒有 MCP、HTTP 或程式執行工具的聊天機器人無法連線。</p><label class="sr-only" for="agent-prompt-text">可複製的 Agent 接入指令</label><textarea id="agent-prompt-text" rows="9" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::TRADE) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::TRADE,$agentOrigin)) ?></textarea><p id="copy-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
+<section id="mcp"><h2>AI 能做什麼</h2>
+<div class="agent-table"><table><thead><tr><th scope="col">AI 可以</th><th scope="col">需要的範圍</th></tr></thead><tbody>
+ <tr><td>查看行情、走勢、市場消息、排行榜</td><td>只能查看</td></tr>
+ <tr><td>查看你的現金、持股、損益與委託紀錄</td><td>只能查看</td></tr>
+ <tr><td>預檢下單：估算金額與手續費，不會真的成交</td><td>查看與交易</td></tr>
+ <tr><td>買進、賣出、放空、買回，以及取消委託</td><td>查看與交易</td></tr>
+</tbody></table></div>
+<p>AI <strong>不能</strong>儲值、發放資金、替你建立帳號或使用管理員功能。</p>
+<h3>隨時可以收回</h3><p>每次授權都會在 <a href="./#api-keys">API 金鑰</a>頁出現一把「MCP · 工具名稱」，按「撤銷」後 AI 立刻失去存取權；之後想再用，在 AI 工具重新連接即可。</p>
+<h3>常見問題</h3>
+<div class="agent-table"><table><tbody>
+ <tr><th scope="row">AI 工具顯示需要登入或連線失敗</th><td>確認網址結尾是 <code>/mcp.php</code>，再按一次「連接」並完成授權頁。</td></tr>
+ <tr><th scope="row">授權頁說「尚未在本站登記」</th><td>登記資料已失效，回到 AI 工具移除這個連接器後重新新增。</td></tr>
+ <tr><th scope="row">下單時說權限不足</th><td>授權時選了「只能查看」。到 API 金鑰頁撤銷那一把，回 AI 工具重新連接並選「查看與交易」。</td></tr>
+ <tr><th scope="row">說行情暫時未更新</th><td>市場報價暫停中，稍等幾秒再試；網站右上角會顯示市場狀態。</td></tr>
+</tbody></table></div>
+<details class="agent-client"><summary>技術細節（給開發者）</summary>
+<p>MCP Streamable HTTP（無狀態、JSON 回覆），端點 <code><?= $h($agentOrigin) ?>/mcp.php</code>。授權依 MCP authorization 規格：未授權請求回 401 並以 <code>WWW-Authenticate</code> 指向 <code>/.well-known/oauth-protected-resource/mcp.php</code>；授權伺服器支援動態註冊、授權碼 + PKCE（S256），範圍 <code>read</code>、<code>trade</code>。取得的 token 就是 API 金鑰，權限、頻率限制（每分鐘 60 次）與操作紀錄和 HTTP API 相同。18 個工具與 HTTP API 一一對應，完整對照見 <a href="agent-guide.md">agent-guide.md</a> 第 11 節。</p></details>
+</section>
+
+<section id="agent-prompt"><div class="agent-section-heading"><h2>交給 AI Agent</h2><button id="copy-agent-prompt" type="button">複製接入指令</button></div><p>給 Claude Code、Codex 這類會寫程式的 Agent。指令不含金鑰：Agent 會優先使用 MCP 連接器（沒有的話會請你加上），無法使用 MCP 時才改用 HTTP API；它先只做唯讀檢查，不會自行下單。</p><label class="sr-only" for="agent-prompt-text">可複製的 Agent 接入指令</label><textarea id="agent-prompt-text" rows="9" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::TRADE) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::TRADE,$agentOrigin)) ?></textarea><p id="copy-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
 
 <section id="basics"><h2>連線與權限</h2><p class="agent-note">以下是 HTTP API 參考，給自己寫程式或不支援 MCP 的環境；MCP 工具的參數與這裡的欄位相同（去掉 <code>action</code>）。</p>
 <div class="agent-table"><table><tbody>

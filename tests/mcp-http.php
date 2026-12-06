@@ -24,10 +24,10 @@ $http=static function(string $method,string $path,?string $body,array $headers=[
     $text=file_get_contents('http://127.0.0.1:'.$port.$path,false,$ctx);preg_match('/HTTP\/\S+ (\d+)/',$http_response_header[0],$m);
     return [(int)$m[1],$text===''?null:json_decode($text,true),$http_response_header];
 };
-$base=['Content-Type'=>'application/json','Accept'=>'application/json, text/event-stream'];
+$base=['Content-Type'=>'application/json','Accept'=>'application/json, text/event-stream','Authorization'=>"Bearer $read"];
 $rpc=static function(string $method,array $params=[],?string $token=null,int|string|null $id=1,array $extra=[])use($http,$base):array{
     $msg=['jsonrpc'=>'2.0','method'=>$method]+($params?['params'=>$params]:[])+($id===null?[]:['id'=>$id]);
-    return $http('POST','/mcp.php',json_encode($msg),$base+($token?['Authorization'=>"Bearer $token"]:[])+$extra);
+    return $http('POST','/mcp.php',json_encode($msg),($token?['Authorization'=>"Bearer $token"]:[])+$extra+$base);
 };
 $call=static function(string $tool,array $args,?string $token)use($rpc):array{
     [$code,$body]=$rpc('tools/call',['name'=>$tool,'arguments'=>(object)$args],$token);
@@ -52,8 +52,13 @@ ok(!array_filter($tools,fn($t)=>($t['inputSchema']['type']??null)!=='object'),'e
 ok($tools['get_market']['annotations']['readOnlyHint']===true&&$tools['preview_order']['annotations']['readOnlyHint']===true&&$tools['place_order']['annotations']['readOnlyHint']===false&&$tools['cancel_order']['annotations']['destructiveHint']===true,'annotations');
 ok(!isset($tools['place_order']['inputSchema']['properties']['action'])&&$tools['place_order']['inputSchema']['required']===['symbol','side','quantity','idempotency_key'],'place_order schema comes from the OpenAPI OrderRequest without action');
 
-// No key: the tool answers with an error result the agent can act on (not an HTTP or protocol error).
-$r=$call('get_portfolio',[],null);ok($r['isError']===true&&$r['structuredContent']['code']==='invalid_token'&&$r['structuredContent']['http_status']===401&&isset($r['structuredContent']['links']['keys']),'missing key: isError with invalid_token and links');
+// No key, or a revoked one: HTTP 401 pointing to the OAuth protected resource metadata (MCP authorization).
+$www=fn(array $headers)=>implode("
+",array_filter($headers,fn($v)=>stripos($v,'WWW-Authenticate:')===0));
+[$code,$body,$headers]=$http('POST','/mcp.php',json_encode(['jsonrpc'=>'2.0','id'=>1,'method'=>'initialize','params'=>['protocolVersion'=>'2025-06-18']]),['Content-Type'=>'application/json']);
+ok($code===401&&str_contains($www($headers),'resource_metadata="http://127.0.0.1:'.$port.'/.well-known/oauth-protected-resource/mcp.php"')&&!str_contains($www($headers),'invalid_token')&&$body['error']['code']===-32001,'no key: 401 with resource_metadata');
+[$code,,$headers]=$http('POST','/mcp.php',json_encode(['jsonrpc'=>'2.0','id'=>1,'method'=>'ping']),['Content-Type'=>'application/json','Authorization'=>'Bearer mkt_'.str_repeat('0',64)]);
+ok($code===401&&str_contains($www($headers),'error="invalid_token"'),'unknown key: 401 invalid_token');
 
 // A trading round.
 $start=$call('get_started',[],$trade);ok($start['isError']===false&&$start['structuredContent']['api_version']===MarketSim\AgentDiscovery::VERSION,'get_started');
@@ -100,7 +105,7 @@ ok(array_filter(MarketSim\IntegrityAudit::run($db))===[],'integrity audit clean'
 [$code,$body]=$http('POST','/mcp.php',json_encode([['jsonrpc'=>'2.0','id'=>'a','method'=>'ping'],['jsonrpc'=>'2.0','method'=>'notifications/initialized'],['jsonrpc'=>'2.0','id'=>'b','method'=>'tools/list']]),$base);
 ok($code===200&&array_column($body,'id')===['a','b'],'batch: one reply per request, none for the notification');
 [$code,,$headers]=$http('GET','/mcp.php',null,['Accept'=>'text/event-stream']);ok($code===405&&count(array_filter($headers,fn($v)=>strtolower($v)==='allow: post'))===1,'GET (SSE stream) not offered: 405');
-[$code]=$http('POST','/mcp.php',json_encode(['jsonrpc'=>'2.0','id'=>1,'method'=>'ping']),['Content-Type'=>'text/plain']);ok($code===415,'non-JSON content type: 415');
+[$code]=$http('POST','/mcp.php',json_encode(['jsonrpc'=>'2.0','id'=>1,'method'=>'ping']),['Content-Type'=>'text/plain','Authorization'=>"Bearer $read"]);ok($code===415,'non-JSON content type: 415');
 [$code]=$rpc('ping',[],null,1,['MCP-Protocol-Version'=>'2020-01-01']);ok($code===400,'unsupported MCP-Protocol-Version header: 400');
 [$code]=$rpc('ping',[],null,1,['Origin'=>'https://evil.example']);ok($code===403,'foreign Origin: 403');
 [$code]=$rpc('ping',[],null,1,['Origin'=>'http://127.0.0.1:'.$port]);ok($code===200,'same Origin allowed');

@@ -53,6 +53,12 @@ final class ApiKeys {
             $this->recognizedKey['last_used_at']=$this->iso($stamp);return $this->recognizedKey;
         }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
+    /** Whether a token names a live key, without touching its rate window (for transport-level checks). */
+    public function isActive(string $token): bool {
+        if(!preg_match('/^mkt_[a-f0-9]{64}$/D',$token))return false;
+        $q=$this->db->prepare('SELECT 1 FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.token_hash=? AND k.revoked_at IS NULL AND u.is_demo=0 AND u.username IS NOT NULL');
+        $q->execute([hash('sha256',$token)]);return (bool)$q->fetchColumn();
+    }
     public function requireTrade(array $key): void {
         if(($key['scope']??null)!=='trade')throw new GameError('此金鑰只有讀取權限。','insufficient_scope',403);
     }

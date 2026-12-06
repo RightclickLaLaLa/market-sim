@@ -2,7 +2,7 @@
 
 This is **virtual stock trading**, using fictional companies and virtual TWD. API version 3.0.0. Scheduled news arrives at random intervals (about every 4 minutes on average; see `rules.cadence` in `/agent-info.php`). This page does not authorize any trade or market-event write.
 
-**Default interface: MCP.** If your runtime supports the Model Context Protocol, connect to `<origin>/mcp.php` (Streamable HTTP) with the header `Authorization: Bearer <key>` and use its tools (start with `get_started`); section 11 lists them. Use the raw HTTP API described below only when MCP is unavailable. Both use the same key, scopes, limits, errors and audit, and every rule in this guide applies to both.
+**Default interface: MCP.** If your runtime supports the Model Context Protocol, connect to `<origin>/mcp.php` (Streamable HTTP). The account holder authorizes it in the browser through OAuth (no key to copy), or the client sends `Authorization: Bearer <key>`. Start with the `get_started` tool; section 11 lists the tools. Use the raw HTTP API described below only when MCP is unavailable. Both use the same key, scopes, limits, errors and audit, and every rule in this guide applies to both.
 
 ## 1. Discover and keep the correct origin
 
@@ -211,9 +211,9 @@ Event error recovery fields use `lookup_market_intervention_before_retry_same_ke
 
 ## 11. MCP endpoint (Model Context Protocol, default interface)
 
-`POST /mcp.php` is an MCP server using the Streamable HTTP transport (protocol revisions 2025-11-25, 2025-06-18, 2025-03-26). It is stateless: no session id and no server-sent event stream; every request gets one JSON reply. Configure your MCP client with the URL `<origin>/mcp.php` and the header `Authorization: Bearer <key>` (the same key as the REST API; never put it in the URL).
+`POST /mcp.php` is an MCP server using the Streamable HTTP transport (protocol revisions 2025-11-25, 2025-06-18, 2025-03-26). It is stateless: no session id and no server-sent event stream; every request gets one JSON reply.
 
-`initialize` and `tools/list` work without a key; every `tools/call` is authenticated, rate limited and audited exactly like the matching REST request. A failed call returns a tool result with `isError: true` whose content carries the REST error body plus `http_status` (`code`, `retryable`, `recovery_action`); follow `recovery_action` as in section 8. JSON-RPC errors only mean a protocol mistake (unknown tool, malformed arguments).
+Authorization follows the MCP authorization specification. A request without a valid key gets HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp.php"`. From there a client discovers the authorization server (`/.well-known/oauth-authorization-server`), registers dynamically (`/oauth-register.php`, public clients), sends the account holder to `/oauth-authorize.php` (sign in, choose `read` or `trade`, approve) and exchanges the code with PKCE S256 at `/oauth-token.php`. The access token is an API key labelled `MCP · <client name>`, revocable on the key page. Clients that cannot do OAuth may send `Authorization: Bearer <key>` with a key created by the account holder (never in the URL). Every `tools/call` is authenticated, rate limited and audited exactly like the matching REST request. A failed call returns a tool result with `isError: true` whose content carries the REST error body plus `http_status` (`code`, `retryable`, `recovery_action`); follow `recovery_action` as in section 8. JSON-RPC errors only mean a protocol mistake (unknown tool, malformed arguments).
 
 | Tool | REST equivalent | Scope |
 |---|---|---|
