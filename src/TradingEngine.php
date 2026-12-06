@@ -383,7 +383,10 @@ final class TradingEngine {
         return $this->lastPrices[$symbol]??=$this->storedLastPrice($symbol);
     }
     private function storedLastPrice(string $symbol): int {
-        $f=$this->one('SELECT price_cents FROM trade_fills WHERE competition_id=1 AND symbol=? ORDER BY id DESC LIMIT 1',[$symbol]);
+        // Fills before a corporate action are in the old unit (CorporateActions keeps the tape as traded): only later
+        // fills count, otherwise the latest (rescaled) quote. Without this the first ticks after a reverse split
+        // published the old price and pulled the maker's quotes down to the limit (2026-12-06).
+        $f=$this->one('SELECT price_cents FROM trade_fills WHERE competition_id=1 AND symbol=? AND id>COALESCE((SELECT MAX(last_fill_id) FROM corporate_actions WHERE symbol=?),0) ORDER BY id DESC LIMIT 1',[$symbol,$symbol]);
         if($f)return (int)$f['price_cents'];
         return (int)$this->one('SELECT p.price_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE b.competition_id=1 AND p.symbol=? ORDER BY b.slot_at DESC LIMIT 1',[$symbol])['price_cents'];
     }

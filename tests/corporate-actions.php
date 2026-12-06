@@ -40,6 +40,7 @@ ok((int)$val('SELECT COUNT(*) FROM corporate_actions')===0&&(int)$val('SELECT qu
 // 3. The split itself.
 $r=CorporateActions::reverseSplit($db,$symbol,2,$now,true);
 ok($r['applied']&&$r['value_check']===[]&&$r['price_after_cents']===$last*2,'applied at twice the price');
+ok((new TradingEngine($db,$market))->lastPrice($symbol)===$last*2,'last price ignores fills from before the split (they are in the old unit)');
 $after=$equity();$changed=array_keys(array_filter($after,fn($v,$k)=>(int)$v!==(int)$before[$k],ARRAY_FILTER_USE_BOTH));
 $mm=(int)$val("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id WHERE b.kind='market_maker'");
 ok($changed===[]||$changed===[$mm],'no account but the market maker (its retired fraction) changes value');
@@ -63,6 +64,10 @@ ok((int)$val("SELECT shares_outstanding FROM companies WHERE symbol='$symbol'")=
 $h=(new HistoryService($db,false))->query(['symbol'=>$symbol,'range'=>'all','interval'=>'86400'],$now->modify('+1 minute'));
 ok($h['points']&&$h['points'][0]['close_cents']%2===0,'history served in the new unit');
 
+$db->beginTransaction();$db->rollBack();
+$tickAt=new DateTimeImmutable($val('SELECT MAX(slot_at) FROM market_batches').'Z');$game->tick($tickAt->modify('+5 seconds'));
+$published=(int)$val("SELECT price_cents FROM prices WHERE symbol='$symbol' AND batch_id=(SELECT MAX(id) FROM market_batches)");
+ok(abs($published-$last*2)*100<=$last*2*3,'the first tick after the split publishes a price in the new unit (within 3%)');
 // 4. Trading continues in the new unit; statements after the split reconcile from the recorded quantities.
 $P2=MarketRules::floorTick($last*2);bookAt($db,$symbol,$P2,MarketRules::tickUp($P2),$now->modify('+10 seconds'));
 $sell=$game->order($alice,['symbol'=>$symbol,'side'=>'sell','quantity'=>3,'idempotency_key'=>'ca-after-1'],$now->modify('+10 seconds'));
