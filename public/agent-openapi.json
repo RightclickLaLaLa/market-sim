@@ -2304,9 +2304,10 @@
               "order_book",
               "limit_price",
               "order_book_then_limit_price",
+              "order_book_then_limit_up",
               "existing_instruction"
             ],
-            "description": "order_book: immediate part priced from resting orders; limit_price: rests entirely; existing_instruction: a replay."
+            "description": "order_book: immediate part priced from resting orders; limit_price: rests entirely; order_book_then_limit_price / order_book_then_limit_up: immediate part at book prices, the remainder rests at the limit (a market ROD at today's limit-up); existing_instruction: a replay."
           },
           "immediate_quantity": {
             "type": "integer",

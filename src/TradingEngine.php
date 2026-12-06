@@ -89,11 +89,14 @@ final class TradingEngine {
         if($tif==='FOK'&&$walk['quantity']<$qty)throw new GameError('目前無法立即全部成交，FOK 委託整筆取消。','fok_not_filled',409);
         if($type==='market'&&$tif!=='ROD'&&$walk['quantity']===0)throw new GameError('目前沒有可成交的對手掛單。','no_liquidity',409);
         $reserve=0;
-        // A resting market ROD may fill anywhere up to the limit, so like a broker it reserves at the limit-up price.
+        // A resting market ROD may fill anywhere up to the limit, so its remainder is reserved at the limit-up price.
+        // The part the visible book fills at once is reserved at the book's prices (2026-12-06; before, every share was
+        // reserved at limit-up, so "max" bought about 9% fewer shares than the cash could pay for).
         $protect=$type==='market'&&$tif==='ROD'?$hi:null;
         if($side==='buy'||$side==='short'){
             $basis=$limit??$protect;
-            if($basis!==null)$reserve=$basis*$qty+MarketRules::fee($basis*$qty);
+            if($limit!==null)$reserve=$limit*$qty+MarketRules::fee($limit*$qty);
+            elseif($protect!==null){$rest=$qty-$walk['quantity'];$reserve=$walk['amount']+$walk['fee']+$rest*$protect+MarketRules::fee($rest*$protect);}
             $need=$basis!==null?$reserve:$walk['amount']+$walk['fee'];
             if($need>$r['available_cash_cents'])throw new GameError('可用資金不足（含手續費）。','insufficient_cash',409);
         }
@@ -142,6 +145,16 @@ final class TradingEngine {
             }
             $i=$this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]);
         }
+        // A resting market ROD keeps remainder x limit-up reserved (the reservation_formula audit). If the immediate fills
+        // cost a few cents more than the walk estimated and the cash is not free, the remainder is cancelled instead.
+        if($i['status']==='pending'&&$i['limit_price_cents']===null&&$i['protect_price_cents']!==null&&in_array($i['side'],['buy','short'],true)){
+            $left=(int)$i['quantity']-(int)$i['filled_quantity'];$want=$left*(int)$i['protect_price_cents']+MarketRules::fee($left*(int)$i['protect_price_cents']);
+            if((int)$i['reserved_cash_cents']!==$want){
+                $this->db->exec('SAVEPOINT rest_reserve');
+                try{$this->run('UPDATE trade_instructions SET reserved_cash_cents=? WHERE id=?',[$want,$id]);$this->db->exec('RELEASE SAVEPOINT rest_reserve');}
+                catch(\PDOException $e){$this->db->exec('ROLLBACK TO SAVEPOINT rest_reserve');$this->cancelInstruction($id,'insufficient_cash',$now);return;}
+            }
+        }
         // IOC (and the rare FOK that lost liquidity to a rejected fill) cancel what is left; ROD keeps resting.
         if($i['status']==='pending'&&self::tifOf($i)!=='ROD')$this->cancelInstruction($id,(int)$i['filled_quantity']>0?'partial_no_liquidity':'no_liquidity',$now);
     }
@@ -168,12 +181,12 @@ final class TradingEngine {
         $this->run('INSERT INTO trade_fills(competition_id,symbol,trade_date,batch_id,price_cents,quantity,buy_instruction_id,sell_instruction_id,buyer_membership_id,seller_membership_id,taker_side,buyer_fee_cents,seller_fee_cents,created_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             [$buy['symbol'],MarketRules::tradeDate($now),$batch,$price,$qty,$buy['id'],$sell['id'],$buy['membership_id'],$sell['membership_id'],$taker,$buyFee,$sellFee,$now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v')]);
         $fill=(int)$this->db->lastInsertId();
-        $this->applyParty($buy,$qty,$price,$buyFee,$fill,$batch,$now);
-        $this->applyParty($sell,$qty,$price,$sellFee,$fill,$batch,$now);
+        $this->applyParty($buy,$qty,$price,$buyFee,$fill,$batch,$now,$taker==='buy');
+        $this->applyParty($sell,$qty,$price,$sellFee,$fill,$batch,$now,$taker==='sell');
         $this->lastPrices[$buy['symbol']]=$price;
     }
     /** Moves cash, shares and short collateral for one side of a fill. The instruction is updated before cash so reservations never exceed cash. */
-    private function applyParty(array $i,int $qty,int $price,int $fee,int $fill,int $batch,DateTimeImmutable $now): void {
+    private function applyParty(array $i,int $qty,int $price,int $fee,int $fill,int $batch,DateTimeImmutable $now,bool $taker=false): void {
         try{
             $mid=(int)$i['membership_id'];$symbol=$i['symbol'];$side=$i['side'];$amount=$qty*$price;
             $m=$this->one('SELECT * FROM memberships WHERE id=? FOR UPDATE',[$mid]);
@@ -182,6 +195,9 @@ final class TradingEngine {
             $filled=(int)$cur['filled_quantity']+$qty;$left=(int)$cur['quantity']-$filled;
             $basis=$cur['limit_price_cents']??$cur['protect_price_cents'];
             $reserved=($side==='buy'||$side==='short')&&$basis!==null&&$left>0?$left*(int)$basis+MarketRules::fee($left*(int)$basis):0;
+            // An incoming market ROD reserved its immediate part at book prices, below limit-up: spend from what it
+            // reserved instead of re-reserving the rest at limit-up. match() restores the exact formula afterwards.
+            if($taker&&$cur['limit_price_cents']===null&&$cur['protect_price_cents']!==null&&$reserved>0)$reserved=max(0,min($reserved,(int)$cur['reserved_cash_cents']-$amount-$fee));
             $otherReserved=(int)$this->one("SELECT COALESCE(SUM(reserved_cash_cents),0) n FROM trade_instructions WHERE membership_id=? AND status='pending' AND id<>?",[$mid,$cur['id']])['n'];
             $cash=(int)$m['cash_cents'];$free=$cash-$otherReserved-$reserved;
             if($side==='buy'||$side==='sell'){
@@ -245,7 +261,7 @@ final class TradingEngine {
                 'expected_status'=>$status,'immediate_quantity'=>$w['quantity'],'average_price_cents'=>$w['quantity']?intdiv($w['amount']+intdiv($w['quantity'],2),$w['quantity']):null,
                 'required_cash_cents'=>in_array($side,['buy','short'],true)?($type==='limit'||$f['protect']!==null?$f['reserve']:$w['amount']+$w['fee']):0,'reserved_shares'=>in_array($side,['sell','cover'],true)?$qty:0,
                 'estimated_amount_cents'=>$w['amount']+($type==='limit'?$rest*$limit:0),'estimated_fee_cents'=>$w['fee']+($type==='limit'&&$rest>0?MarketRules::fee($rest*$limit):0),
-                'amount_basis'=>$type==='limit'&&$rest>0?($w['quantity']?'order_book_then_limit_price':'limit_price'):'order_book']);
+                'amount_basis'=>$type==='limit'&&$rest>0?($w['quantity']?'order_book_then_limit_price':'limit_price'):($f['protect']!==null&&$rest>0?'order_book_then_limit_up':'order_book')]);
         });
     }
     public function lookup(int $userId,array $query): array {

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Time in force (TWSE continuous trading): ROD / IOC / FOK for limit and market orders, resting market ROD orders
-// (priority over limits, cash reserved at limit-up), end-of-day expiry, idempotency hashes and the integrity audit.
+// (priority over limits, the remainder's cash reserved at limit-up), end-of-day expiry, idempotency hashes and the integrity audit.
 $config=require getenv('MARKET_DB_CONFIG');
 if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
@@ -83,8 +83,32 @@ denied(fn()=>$game->order($a,['symbol'=>$symbol,'side'=>'buy','quantity'=>1,'tim
 // Preview reports the time in force and the reservation of a market ROD.
 $api=new MarketSim\TradingEngine($db,$market);
 $p=$api->preview($b,['symbol'=>$symbol,'side'=>'buy','quantity'=>20,'time_in_force'=>'ROD','idempotency_key'=>'tif-preview-01'],$now);
-ok($p['normalized_order']['time_in_force']==='ROD'&&$p['expected_status']==='partially_filled_then_resting'&&$p['required_cash_cents']===20*$hi+$fee(20*$hi),'preview of market ROD');
+ok($p['normalized_order']['time_in_force']==='ROD'&&$p['expected_status']==='partially_filled_then_resting'&&$p['required_cash_cents']===9*$P+$fee(9*$P)+11*$hi+$fee(11*$hi),'preview of market ROD: the book part at its price, the rest at limit-up');
 $p=$api->preview($b,['symbol'=>$symbol,'side'=>'buy','quantity'=>20,'idempotency_key'=>'tif-preview-02'],$now);
 // One ask share went to the idempotency check above, so 9 remain.
 ok($p['expected_status']==='partially_filled'&&$p['immediate_quantity']===9&&$p['required_cash_cents']===9*$P+$fee(9*$P),'preview of market IOC');
+// Market ROD reserves only its remainder at limit-up (2026-12-06): an order that the old all-at-limit-up rule refused
+// is accepted when the book part at its own price plus the remainder at limit-up fits the cash.
+bookClear($db,$now);bookAt($db,$symbol,$P-100,$P,$now,300);
+$carol=$player('tif_carol');$have=$cash($carol);
+$N=array_sum(array_column($game->snapshot(null,$now)['companies'][2]['book']['asks']??[],'quantity'));
+$need=function(int $q)use($N,$P,$hi,$fee){$f=min($q,$N);$r=$q-$f;return $f*$P+$fee($f*$P)+$r*$hi+$fee($r*$hi);};
+$q=$N;while($need($q+1)<=$have)$q++;$old=intdiv($have,$hi);while($old*$hi+$fee($old*$hi)>$have)$old--;
+ok($N>0&&$q>$N&&$q>$old,"fixture: $q shares fit the new rule, $old the old one, $N on the book");
+denied(fn()=>$order($carol,['side'=>'buy','quantity'=>$q+1,'time_in_force'=>'ROD']),'insufficient_cash');
+$pv=$api->preview($carol,['symbol'=>$symbol,'side'=>'buy','quantity'=>$q,'time_in_force'=>'ROD','idempotency_key'=>'tif-preview-03'],$now);
+ok($pv['required_cash_cents']===$need($q)&&$pv['amount_basis']==='order_book_then_limit_up','preview requires the book part at its price and the rest at limit-up');
+$r=$order($carol,['side'=>'buy','quantity'=>$q,'time_in_force'=>'ROD']);$m=$row($r['id']);
+ok($m['status']==='pending'&&(int)$m['filled_quantity']===$N,'the order the old rule refused is accepted and fills the book');
+ok((int)$m['reserved_cash_cents']===($q-$N)*$hi+$fee(($q-$N)*$hi),'only the remainder stays reserved at limit-up');
+ok($cash($carol)===$have-$N*$P-$fee($N*$P)&&$cash($carol)>=(int)$m['reserved_cash_cents'],'the book part paid its price; the reservation fits the cash');
+ok(auditClean($db),'audit clean after a remainder-only reservation');
+// A later ask fills the resting remainder at or below limit-up; the reservation keeps the exact formula.
+bookAt($db,$symbol,null,$P+30,$now,5);$m=$row($r['id']);
+ok((int)$m['filled_quantity']===$N+5&&(int)$m['reserved_cash_cents']===($q-$N-5)*$hi+$fee(($q-$N-5)*$hi)&&auditClean($db),'later fills release the remainder reservation exactly');
+$game->cancelOrder($carol,$r['id'],$now);ok((int)$row($r['id'])['reserved_cash_cents']===0,'cancel releases the remainder');
+// Fully fillable: nothing rests and nothing stays reserved.
+bookClear($db,$now);bookAt($db,$symbol,$P-100,$P,$now,300);
+$r=$order($carol,['side'=>'buy','quantity'=>3,'time_in_force'=>'ROD']);$m=$row($r['instruction_id']??$r['id']);
+ok($m['status']==='filled'&&(int)$m['reserved_cash_cents']===0&&auditClean($db),'a market ROD the book fills completely keeps no reservation');
 echo "PASS: $checks time-in-force assertions\n";
