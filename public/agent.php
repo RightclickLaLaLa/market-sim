@@ -14,7 +14,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <div class="agent-heading"><div><h1>AI Agent 接入</h1><p>用自己的帳號授權一支金鑰，讓 AI Agent 或你寫的程式讀取行情、管理委託。全部是虛擬資金與虛構公司。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
 <div class="agent-layout">
 <nav class="agent-index" aria-label="本頁內容">
- <p>開始</p><a href="#overview">選擇接入方式</a><a href="#quickstart">三步驟接上</a><a href="#agent-prompt">交給 AI Agent</a>
+ <p>開始</p><a href="#overview">選擇接入方式</a><a href="#quickstart">三步驟接上</a><a href="#agent-prompt">交給 AI Agent</a><a href="#mcp">用 MCP 連接</a>
  <p>API 參考</p><a href="#basics">連線與權限</a><a href="#read">查詢資料</a><a href="#trade">預檢與下單</a><a href="#status">委託狀態</a><a href="#errors">錯誤與重試</a>
  <p>工具</p><a href="#python">Python 客戶端</a><a href="#machine">給程式讀的文件</a>
  <p>管理員</p><a href="#event-agent">市場事件 Agent</a>
@@ -25,6 +25,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <div class="agent-paths">
  <a href="#agent-prompt"><strong>交給 AI Agent</strong><span>複製一段指令給有 HTTP 工具的 Agent（例如 Claude Code、Codex），它會自己讀文件、做連線檢查。</span></a>
  <a href="#python"><strong>用 Python 客戶端</strong><span>下載單一檔案，只用標準函式庫。適合在終端機手動查詢或寫小腳本。</span></a>
+ <a href="#mcp"><strong>用 MCP 連接</strong><span>支援 MCP 的 AI 工具（Claude、Cursor 等）填入網址與金鑰即可，不用安裝任何東西，所有功能都變成工具。</span></a>
  <a href="#basics"><strong>自己呼叫 HTTP API</strong><span>任何語言都可以：一個端點、Bearer 金鑰、JSON 請求。下方有完整參考。</span></a>
 </div>
 <p class="agent-note">不論哪一種，第一步都是由帳號本人建立金鑰。金鑰不能儲值或發放資金，也不能替你註冊帳號。</p></section>
@@ -39,6 +40,26 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 </ol></section>
 
 <section id="agent-prompt"><div class="agent-section-heading"><h2>交給 AI Agent</h2><button id="copy-agent-prompt" type="button">複製接入指令</button></div><p>這段指令不含金鑰，Agent 會先讀文件、只做唯讀檢查，不會自行下單。金鑰請另外放在 Agent 的執行環境；沒有 HTTP 或程式執行工具的聊天機器人無法連線。</p><label class="sr-only" for="agent-prompt-text">可複製的 Agent 接入指令</label><textarea id="agent-prompt-text" rows="9" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::TRADE) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::TRADE,$agentOrigin)) ?></textarea><p id="copy-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
+
+<section id="mcp"><h2>用 MCP 連接</h2>
+<p>MCP（Model Context Protocol）是 AI 工具連接外部服務的開放標準。本站提供 MCP 伺服器，支援 MCP 的工具填入下面的網址與金鑰後，就能直接查行情、預檢與下單。</p>
+<div class="agent-table"><table><tbody>
+ <tr><th scope="row">網址</th><td><code><?= $h($agentOrigin) ?>/mcp.php</code></td></tr>
+ <tr><th scope="row">傳輸方式</th><td>Streamable HTTP（無狀態，每次請求一個 JSON 回覆）</td></tr>
+ <tr><th scope="row">驗證</th><td>標頭 <code>Authorization: Bearer 你的金鑰</code>；與 HTTP API 同一把金鑰、同樣的權限、頻率限制與操作紀錄</td></tr>
+</tbody></table></div>
+<h3>Claude Code</h3><pre><code>claude mcp add --transport http tide-market <?= $h($agentOrigin) ?>/mcp.php --header "Authorization: Bearer $MARKET_AGENT_TOKEN"</code></pre>
+<h3>其他支援 MCP 的工具（設定檔）</h3><pre><code>{
+  "mcpServers": {
+    "tide-market": {
+      "type": "http",
+      "url": "<?= $h($agentOrigin) ?>/mcp.php",
+      "headers": { "Authorization": "Bearer 你的金鑰" }
+    }
+  }
+}</code></pre>
+<p class="agent-note">金鑰只放在設定檔或環境變數，不要貼進對話或網址。設定檔的欄位名稱依各工具而略有不同，請以該工具的說明為準。</p>
+<h3>提供的工具</h3><p>共 18 個，與 HTTP API 一一對應：<code>get_started</code>、<code>get_market</code>、<code>get_portfolio</code>、<code>get_price_history</code>、<code>preview_order</code>、<code>place_order</code>、<code>cancel_order</code>、<code>get_instruction</code> 等；管理員市場事件金鑰另有 <code>publish_market_event</code> 等。只讀金鑰呼叫下單工具會收到權限錯誤。完整對照見 <a href="agent-guide.md">agent-guide.md</a> 第 11 節。</p></section>
 
 <section id="basics"><h2>連線與權限</h2>
 <div class="agent-table"><table><tbody>
@@ -125,6 +146,7 @@ python market_agent.py preview --symbol NOVA --side buy --quantity 100 \
 <div class="agent-resources">
  <a href="agent-guide.md"><strong>agent-guide.md</strong><span>Agent 操作指南（Markdown）：完整流程、規則與錯誤處理</span></a>
  <a href="agent-openapi.json"><strong>agent-openapi.json</strong><span>OpenAPI 3.1 規格，可匯入支援 HTTP 工具的 Agent</span></a>
+ <a href="#mcp"><strong>mcp.php</strong><span>MCP 伺服器端點（Streamable HTTP），給 MCP 客戶端連線用</span></a>
  <a href="agent-info.php"><strong>agent-info.php</strong><span>公開的能力清單：版本、權限、單位、限制（JSON）</span></a>
  <a href="llms.txt"><strong>llms.txt</strong><span>給語言模型的入口索引</span></a>
 </div></section>
