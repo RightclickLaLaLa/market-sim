@@ -100,4 +100,8 @@ $next=MarketClock::at($comp(),$Rr->modify('+20 seconds'));
 ok($iso($next)===$iso($t('2026-11-17T16:05:05Z')),'at 1x market time continues 5 seconds per 5 wall seconds');
 $game->tick($next);ok((int)$val('SELECT COUNT(*) FROM market_batches')===$batches0+16,'ticks continue at 1x');
 ok(auditClean($db),'audit clean at the end');
+// Companies created after the long-run migration (as here) start their long-run value at the anchor, not at 0:
+// otherwise the pull would drag every price toward the 1-dollar floor (seen as a steady fall at 60x).
+$lr=$db->query("SELECT c.symbol,c.long_run_cents,p.anchor_cents FROM companies c JOIN prices p ON p.symbol=c.symbol AND p.batch_id=(SELECT id FROM market_batches ORDER BY slot_at DESC LIMIT 1)")->fetchAll(PDO::FETCH_ASSOC);
+ok($lr&&!array_filter($lr,fn($r)=>$r['long_run_cents']===null||abs(log((float)$r['long_run_cents']/(float)$r['anchor_cents']))>0.05),'long-run values start at the anchor (no pull toward the floor)');
 echo "PASS: $checks market clock assertions\n";

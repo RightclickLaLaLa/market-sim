@@ -102,7 +102,11 @@ final class GameService {
             $rate=MarketClock::rate($comp);$gap=intdiv($slot->getTimestamp()-$this->date($latest['slot_at'])->getTimestamp(),MarketRules::TICK_SECONDS);
             $steps=$rate<=1?1:max(1,min($gap,2*$rate));
             $symbols=array_column($previous,'symbol');
-            $longRun=array_map('floatval',array_column($this->all('SELECT symbol,long_run_cents FROM companies'),'long_run_cents','symbol'));$storedLongRun=$longRun;
+            // A company without a long-run value (added after the migration that fills it) starts from its current anchor;
+            // reading NULL as 0 would pull its price toward the floor.
+            $anchors=array_column($previous,'anchor_cents','symbol');$fairs=array_column($previous,'fair_cents','symbol');$quotes=array_column($previous,'price_cents','symbol');
+            $longRun=[];$storedLongRun=[];foreach($this->all('SELECT symbol,long_run_cents FROM companies') as $r){$storedLongRun[$r['symbol']]=$r['long_run_cents']===null?null:(float)$r['long_run_cents'];
+                $longRun[$r['symbol']]=$storedLongRun[$r['symbol']]??(float)($anchors[$r['symbol']]??$fairs[$r['symbol']]??$quotes[$r['symbol']]??0);}
             // The long-run value grows once per Taipei trading day (several days at once after downtime).
             $days=(int)(new DateTimeImmutable(MarketRules::tradeDate(new DateTimeImmutable($latest['slot_at'],new \DateTimeZone('UTC')))))->diff(new DateTimeImmutable(MarketRules::tradeDate($slot)))->format('%r%a');
             if($days>0)foreach($longRun as $s=>$v)$longRun[$s]=$v*PriceModel::dailyDrift()**$days;
@@ -129,7 +133,7 @@ final class GameService {
                 }
             }
             foreach($symbols as $symbol){
-                if(abs($state[$symbol]['long_run']-($storedLongRun[$symbol]??0))>=0.00005)$this->execute('UPDATE companies SET long_run_cents=? WHERE symbol=?',[round($state[$symbol]['long_run'],4),$symbol]);
+                if(($storedLongRun[$symbol]??null)===null||abs($state[$symbol]['long_run']-$storedLongRun[$symbol])>=0.00005)$this->execute('UPDATE companies SET long_run_cents=? WHERE symbol=?',[round($state[$symbol]['long_run'],4),$symbol]);
                 $fair[$symbol]=$state[$symbol]['fair'];
             }
             $engine->expireDay($slot);
