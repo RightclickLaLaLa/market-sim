@@ -109,7 +109,7 @@ final class MarketBots {
             if(isset($bots['value'])){
                 $last=$this->engine->lastPrice($symbol);
                 if($last*1000<$value*980&&$this->roomToBuy($bots['value'],'value',$symbol,$last))$this->engine->botOrder($bots['value'],$symbol,'buy',max(1,intdiv($unit,2)),null,$batch,$now);
-                elseif($last*1000>$value*1020)$this->engine->botOrder($bots['value'],$symbol,'sell',max(1,intdiv($unit,2)),null,$batch,$now);
+                elseif($last*1000>$value*1020||($last>=$value&&$this->refillingCash($bots['value'],'value',$symbol,$last)))$this->engine->botOrder($bots['value'],$symbol,'sell',max(1,intdiv($unit,2)),null,$batch,$now);
             }
             if(isset($bots['panic']))$this->panic($bots['panic'],$symbol,$panicNews[$symbol]??false,$unit,$batch,$now);
         }
@@ -139,6 +139,17 @@ final class MarketBots {
     }
     private function roomToBuy(int $mid,string $kind,string $symbol,int $price): bool {
         if($this->stakeValue($mid,$symbol,$price)>=self::BOTS[$kind]['stock_value']*self::MAX_STAKE_MULTIPLE)return false;
+        return $this->aboveCashFloor($mid,$kind);
+    }
+    /**
+     * Below the cash floor and holding more of this stock than the starting stake: the value bot then sells at or
+     * above fair value, not only 2% above (2026-12-06). Prices sit near fair most of the time, so without this it
+     * stayed fully invested and idle for hours with no way back above the floor.
+     */
+    private function refillingCash(int $mid,string $kind,string $symbol,int $price): bool {
+        return !$this->aboveCashFloor($mid,$kind)&&$this->stakeValue($mid,$symbol,$price)>self::BOTS[$kind]['stock_value'];
+    }
+    private function aboveCashFloor(int $mid,string $kind): bool {
         $q=$this->db->prepare("SELECT m.cash_cents-COALESCE((SELECT SUM(reserved_cash_cents) FROM trade_instructions WHERE membership_id=m.id AND status='pending'),0) FROM memberships m WHERE m.id=?");
         $q->execute([$mid]);
         return (int)$q->fetchColumn()*100>=self::BOTS[$kind]['cash']*self::BUY_CASH_FLOOR_PCT;

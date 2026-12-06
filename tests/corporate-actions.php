@@ -81,17 +81,23 @@ ok(array_filter(IntegrityAudit::run($db))===[],'integrity audit clean after trad
 $valueBot=(int)$val("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id WHERE b.kind='value'");
 $batch=(int)$val('SELECT MAX(id) FROM market_batches');$engine=new TradingEngine($db,$market);
 $fair=[];foreach($db->query('SELECT symbol,price_cents FROM prices WHERE batch_id='.$batch)->fetchAll(PDO::FETCH_KEY_PAIR) as $s2=>$p2)$fair[$s2]=intdiv((int)$p2*103,100);
-$valueBuys=function(int $cash)use($db,$valueBot,$batch,$fair,$market,$val,$now):int{
+$valueOrders=function(int $cash,string $side,array $fair,int $stakePct=100)use($db,$valueBot,$batch,$market,$val,$now):int{
     $db->beginTransaction();
     try{
         $db->exec("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0 WHERE membership_id=$valueBot AND status='pending'");
         $db->exec("UPDATE memberships SET cash_cents=$cash WHERE id=$valueBot");
+        $db->exec("UPDATE positions SET quantity=quantity*$stakePct DIV 100 WHERE membership_id=$valueBot");
         $from=(int)$val('SELECT COALESCE(MAX(id),0) FROM trade_instructions');
         (new MarketBots($db,new TradingEngine($db,$market)))->run($batch,$fair,$now->modify('+20 seconds'));
-        return (int)$val("SELECT COUNT(*) FROM trade_instructions WHERE id>$from AND membership_id=$valueBot AND side='buy'");
+        return (int)$val("SELECT COUNT(*) FROM trade_instructions WHERE id>$from AND membership_id=$valueBot AND side='$side'");
     }finally{$db->rollBack();}
 };
 $floor=MarketBots::BOTS['value']['cash']*MarketBots::BUY_CASH_FLOOR_PCT/100;
-ok($valueBuys((int)$floor-1)===0,'value bot below its cash floor does not buy');
-ok($valueBuys(MarketBots::BOTS['value']['cash'])>0,'value bot with its cash buys below fair value');
+ok($valueOrders((int)$floor-1,'buy',$fair)===0,'value bot below its cash floor does not buy');
+ok($valueOrders(MarketBots::BOTS['value']['cash'],'buy',$fair)>0,'value bot with its cash buys below fair value');
+// Fair 0.5% under the last price: not enough for an ordinary sell, but a value bot below its floor trims overweight stocks.
+$nearFair=[];foreach($fair as $s2=>$_)$nearFair[$s2]=intdiv($engine->lastPrice($s2)*995,1000);
+ok($valueOrders(MarketBots::BOTS['value']['cash'],'sell',$nearFair,300)===0,'value bot with its cash does not sell within 2% of fair value');
+ok($valueOrders((int)$floor-1,'sell',$nearFair,300)>0,'value bot below its floor sells overweight stocks at fair value to refill its cash');
+ok($valueOrders((int)$floor-1,'sell',$nearFair,50)===0,'... but not a stock it holds less of than its starting stake');
 echo "PASS: $checks corporate action and bot cash assertions\n";
