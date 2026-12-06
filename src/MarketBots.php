@@ -46,6 +46,12 @@ final class MarketBots {
     public const INVENTORY_SKEW_BPS=40;
     /** Directional bots stop adding to a stock above this multiple of their starting stake in it. */
     public const MAX_STAKE_MULTIPLE=2;
+    /**
+     * Directional bots also stop buying when their free cash falls below this share of their starting cash
+     * (2026-12-06). The stake cap alone let the value bot spend 97% of its cash on stocks that kept falling, after
+     * which it could only sell and the market lost its two-sided fair-value trader. Selling still refills the cash.
+     */
+    public const BUY_CASH_FLOOR_PCT=25;
 
     /** Depth of the symbol being processed, percent of NOTIONAL_PER_PCT_CENTS (see CompanyProfiles::depthPct). */
     private int $depth=100;
@@ -132,7 +138,10 @@ final class MarketBots {
         return (int)$q->fetchColumn()*$price;
     }
     private function roomToBuy(int $mid,string $kind,string $symbol,int $price): bool {
-        return $this->stakeValue($mid,$symbol,$price)<self::BOTS[$kind]['stock_value']*self::MAX_STAKE_MULTIPLE;
+        if($this->stakeValue($mid,$symbol,$price)>=self::BOTS[$kind]['stock_value']*self::MAX_STAKE_MULTIPLE)return false;
+        $q=$this->db->prepare("SELECT m.cash_cents-COALESCE((SELECT SUM(reserved_cash_cents) FROM trade_instructions WHERE membership_id=m.id AND status='pending'),0) FROM memberships m WHERE m.id=?");
+        $q->execute([$mid]);
+        return (int)$q->fetchColumn()*100>=self::BOTS[$kind]['cash']*self::BUY_CASH_FLOOR_PCT;
     }
     /** Positive when the maker holds more than its starting stake (quote lower to sell), negative when it holds less. */
     private function inventorySkewBps(int $mid,string $symbol,int $centre): int {

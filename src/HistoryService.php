@@ -58,9 +58,21 @@ final class HistoryService {
     }
     /** Shares traded per bucket (the public tape; bot and player fills alike). */
     private function volume(string $symbol,DateTimeImmutable $from,DateTimeImmutable $to,int $seconds): array {
-        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',created_at)+28800)/$seconds)*$seconds-28800 AS bucket,SUM(quantity) AS q FROM trade_fills
+        $q=$this->inCurrentShares($symbol,'quantity','created_at');
+        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',created_at)+28800)/$seconds)*$seconds-28800 AS bucket,ROUND(SUM($q)) AS q FROM trade_fills
             WHERE competition_id=1 AND symbol=? AND created_at>=? AND created_at<=? GROUP BY bucket",[$symbol,$this->sql($from),$this->sql($to)]);
         return array_map('intval',array_column($rows,'q','bucket'));
+    }
+    /**
+     * The tape keeps the shares it was traded in; a later reverse split (CorporateActions) merged them, so volume
+     * before it is divided by the ratio to match the rescaled prices. SQL expression for one row.
+     */
+    private function inCurrentShares(string $symbol,string $quantity,string $at): string {
+        $actions=CorporateActions::forSymbol($this->db,$symbol);
+        if(!$actions)return $quantity;
+        $case='CASE';$divisor=array_product(array_column($actions,'ratio'));
+        foreach($actions as $a){$case.=" WHEN $at<".$this->db->quote($this->sql($a['effective_at']))." THEN $quantity/$divisor";$divisor=intdiv($divisor,$a['ratio']);}
+        return "$case ELSE $quantity END";
     }
     /**
      * Same totals as volume(): whole minutes inside [from,to] come from fill_volume_1m, the at most two partial edge
@@ -73,7 +85,8 @@ final class HistoryService {
         if($innerFrom>=$innerEnd)return $this->volume($symbol,$from,$to,$seconds);
         $at=fn(int $ts)=>gmdate('Y-m-d H:i:s',$ts);
         $tape="SELECT created_at t,quantity q FROM trade_fills WHERE competition_id=1 AND symbol=? AND created_at>=? AND created_at";
-        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',t)+28800)/$seconds)*$seconds-28800 AS bucket,SUM(q) AS q FROM (
+        $q=$this->inCurrentShares($symbol,'q','t');
+        $rows=$this->rows("SELECT FLOOR((TIMESTAMPDIFF(SECOND,'1970-01-01',t)+28800)/$seconds)*$seconds-28800 AS bucket,ROUND(SUM($q)) AS q FROM (
             $tape<? UNION ALL SELECT bucket_at,volume FROM fill_volume_1m WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<? UNION ALL $tape<=?) v GROUP BY bucket",
             [$symbol,$this->sql($from),$at($innerFrom),$symbol,$at($innerFrom),$at($innerEnd),$symbol,$at($innerEnd),$this->sql($to)]);
         return array_map('intval',array_column($rows,'q','bucket'));

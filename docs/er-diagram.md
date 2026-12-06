@@ -16,6 +16,11 @@ erDiagram
     memberships ||--o{ cash_ledger : "membership_id"
     orders |o--o| cash_ledger : "order_id"
     admin_grants |o--o| cash_ledger : "grant_id"
+    corporate_actions |o--o{ cash_ledger : "corporate_action_id"
+    companies ||--o{ corporate_actions : "symbol"
+    competitions ||--o{ corporate_actions : "competition_id"
+    corporate_actions ||--o{ corporate_action_entries : "action_id"
+    memberships ||--o{ corporate_action_entries : "membership_id"
     companies ||--o{ company_relationships : "company_symbol"
     companies ||--o{ company_relationships : "rival_symbol"
     competitions ||--o{ daily_reference : "competition_id"
@@ -123,6 +128,34 @@ erDiagram
         bigint balance_after_cents
         bigint grant_id FK,UK
         enum entry_type
+        int corporate_action_id FK
+    }
+    corporate_actions {
+        int id PK
+        int competition_id FK
+        varchar symbol FK
+        enum kind
+        int ratio
+        int price_before_cents
+        int price_after_cents
+        datetime effective_at
+        bigint last_fill_id
+        bigint last_order_id
+        bigint last_batch_id
+        int cancelled_orders
+        bigint cash_in_lieu_cents
+        int retired_shares
+    }
+    corporate_action_entries {
+        int action_id PK,FK
+        bigint membership_id PK,FK
+        bigint long_before
+        bigint long_after
+        bigint short_before
+        bigint short_after
+        bigint cost_before_cents
+        bigint cost_after_cents
+        bigint cash_cents
     }
     companies {
         varchar symbol PK

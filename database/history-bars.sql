@@ -101,10 +101,12 @@ CREATE TRIGGER prices_bar_ai AFTER INSERT ON prices FOR EACH ROW CALL refresh_pr
 DROP TRIGGER IF EXISTS prices_bar_au;
 --;;
 -- MarketCatalog::sync re-touches every quote with a no-op ON DUPLICATE KEY UPDATE at each start; skip those
--- (otherwise ~580k procedure calls hold the market lock for 90 s).
+-- (otherwise ~580k procedure calls hold the market lock for 90 s). A corporate action multiplies a stock's whole
+-- history by its ratio and rescales the bars itself in the same transaction; it sets @market_rescale so the
+-- trigger does not recompute every minute one quote at a time.
 CREATE TRIGGER prices_bar_au AFTER UPDATE ON prices FOR EACH ROW
 BEGIN
- IF NOT (OLD.price_cents<=>NEW.price_cents AND OLD.batch_id<=>NEW.batch_id AND OLD.symbol<=>NEW.symbol) THEN
+ IF @market_rescale IS NULL AND NOT (OLD.price_cents<=>NEW.price_cents AND OLD.batch_id<=>NEW.batch_id AND OLD.symbol<=>NEW.symbol) THEN
   CALL refresh_price_bar_1m(NEW.batch_id, NEW.symbol);
   IF NOT (OLD.batch_id<=>NEW.batch_id AND OLD.symbol<=>NEW.symbol) THEN CALL refresh_price_bar_1m(OLD.batch_id, OLD.symbol); END IF;
  END IF;

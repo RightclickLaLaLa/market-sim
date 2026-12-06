@@ -29,7 +29,9 @@ final class CompanyProfiles {
     }
     public static function sync(PDO $db,array $market): void {
         $update=$db->prepare('UPDATE companies SET shares_outstanding=?,volatility_pct=? WHERE symbol=?');
-        foreach($market['companies'] as $symbol=>$c)$update->execute([(int)($c['shares']??100000000),(int)($c['volatility_pct']??100),$symbol]);
+        // config/market.php gives the shares as first issued; a reverse split since then divides them (CorporateActions).
+        $ratios=CorporateActions::cumulativeRatios($db);
+        foreach($market['companies'] as $symbol=>$c)$update->execute([intdiv((int)($c['shares']??100000000),$ratios[$symbol]??1),(int)($c['volatility_pct']??100),$symbol]);
     }
 
     /** @return array<string,array{shares:int,volatility_pct:int,initial_price_cents:int}> */
