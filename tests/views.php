@@ -65,4 +65,7 @@ $row=fn(string $n)=>$lb[$pos[$n]];
 ok($row('vw_bob')['equity_cents']>$row('vw_alice')['equity_cents']&&$row('vw_bob')['return_pct']<$row('vw_alice')['return_pct']&&$row('vw_alice')['rank']<$row('vw_bob')['rank'],'leaderboard ranks by return, not by equity (a grant does not buy a better rank)');
 $rets=array_column($lb,'return_pct');$sorted=$rets;rsort($sorted);ok($rets===$sorted,'leaderboard is in descending order of return');
 ok(array_column($lb,'rank')===array_map(fn($i)=>array_search($rets[$i],$rets,true)+1,array_keys($rets)),'equal returns share a rank');
+// The grant above skipped the cash ledger; undo it so later tests start from a clean audit.
+$db->exec('UPDATE memberships SET cash_cents=cash_cents-9000000 WHERE id='.$mid($bob));$db->exec("DELETE FROM admin_grants WHERE idempotency_key='vw-grant'");
+ok(array_filter(IntegrityAudit::run($db))===[],'audit clean after the leaderboard checks');
 echo "PASS: $checks view, fill-party audit and leaderboard assertions\n";

@@ -25,14 +25,14 @@ def run(code, payload=None):
     return json.loads(result.stdout)
 
 
-def fresh_user():
+def fresh_user(depth=100000):
     """New player; the house maker quotes bid=ask=reference (moved down onto the tick grid) on one symbol, deep enough for every test."""
-    return run("""$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR,
+    return run(f"$depth={int(depth)};"+"""$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR,
     ends_at=NULL,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 5 SECOND WHERE id=1");
     MarketSim\\MarketBots::ensure($db);
     $name='orders_race_'.bin2hex(random_bytes(6));$u=$g->register($name,$name,'race-password-123');
-    $c=$g->snapshot($u['id'],utcNow())['companies'][0];$p=MarketSim\\MarketRules::floorTick($c['reference_cents']);bookAt($db,$c['symbol'],$p,$p,utcNow(),100000);
-    echo json_encode(['uid'=>$u['id'],'ref'=>$p,'quote'=>$c['price_cents'],'low'=>$c['limit_down_cents'],'symbol'=>$c['symbol'],'tick'=>MarketSim\\MarketRules::tick($p)]);""")
+    $c=$g->snapshot($u['id'],utcNow())['companies'][0];$p=MarketSim\\MarketRules::floorTick($c['reference_cents']);bookAt($db,$c['symbol'],$p,$p,utcNow(),$depth);
+    echo json_encode(['uid'=>$u['id'],'ref'=>$p,'quote'=>$c['price_cents'],'low'=>$c['limit_down_cents'],'high'=>$c['limit_up_cents'],'symbol'=>$c['symbol'],'tick'=>MarketSim\\MarketRules::tick($p)]);""")
 
 
 def request(user, order):
@@ -123,4 +123,33 @@ assert len(snapshot['orders']) == (1 if status == 'filled' else 0)
 # A fill happens at the resting bid (the maker price), never at the better incoming ask.
 assert snapshot['portfolio']['cash_cents'] == 10_000_000 - ((limit + fee(limit)) if status == 'filled' else 0)
 assert run("echo json_encode(auditClean($db));"), 'integrity audit'
-print(f'PASS: concurrent reservations, repeated cancel, short funding, cover, duplicate delivery, cancel-versus-match ({status})')
+# Market ROD (only the remainder reserved at limit-up): simultaneous orders that each need 60% of the cash, and
+# simultaneous "max" orders, on a shallow book. Exactly one is accepted; the reservation stays inside the cash.
+for label, share in (('sixty', 0.6), ('max', 1.0)):
+    user = fresh_user(depth=20)
+    p, hi = user['ref'], user['high']
+    depth = run(f"echo (int)$db->query(\"SELECT COALESCE(SUM(quantity-filled_quantity),0) FROM trade_instructions WHERE symbol='{user['symbol']}' AND status='pending' AND side IN ('sell','short')\")->fetchColumn();")
+
+    def rod_need(q):
+        filled = min(q, depth)
+        rest = q - filled
+        return filled * p + fee(filled * p) + rest * hi + fee(rest * hi)
+    q = 1
+    while rod_need(q + 1) <= 10_000_000 * share:
+        q += 1
+    assert depth > 0 and q > depth and rod_need(q) > 5_000_000, (depth, q)
+    base = dict(symbol=user['symbol'], side='buy', quantity=q, time_in_force='ROD')
+    results = simultaneous(user, [{'order': dict(base, idempotency_key=f'rod-{label}-{i:04}')} for i in range(4)])
+    assert sum(row['ok'] for row in results) == 1, results
+    assert all(row['ok'] or row.get('code') == 'insufficient_cash' for row in results), results
+    snapshot = state(user)
+    rest = q - depth
+    assert snapshot['portfolio']['reserved_cash_cents'] == rest * hi + fee(rest * hi), snapshot['portfolio']
+    assert snapshot['portfolio']['cash_cents'] == 10_000_000 - depth * p - fee(depth * p), snapshot['portfolio']
+    assert snapshot['portfolio']['available_cash_cents'] >= 0, snapshot['portfolio']
+    assert run("echo json_encode(auditClean($db));"), 'integrity audit'
+    # Withdraw the resting remainder; it has priority over limit asks and would take the next round's book.
+    resting = next(row['result']['instruction_id'] for row in results if row['ok'])
+    assert request(user, {'cancel': resting})['ok']
+    assert state(user)['portfolio']['reserved_cash_cents'] == 0
+print(f'PASS: concurrent reservations, repeated cancel, short funding, cover, duplicate delivery, cancel-versus-match ({status}), market ROD 60% and max races')
