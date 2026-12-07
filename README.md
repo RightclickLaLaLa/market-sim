@@ -137,6 +137,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-services.p
 
 Cloudflare 主網域根路由轉到本機 8080，原 `/rpc`、`/relayer`、`/ai` 路由保留。公開 HTTP 會轉成 HTTPS，session 使用 Secure／HttpOnly／SameSite。Cloudflared 原本就是自動啟動的服務。Apache 日誌在 `work/runtime/apache/logs`，每天換一個檔案。
 
+## 協作與自動部署
+
+推到 GitHub `main` 的修改會在 5 分鐘內自動上線（排程工作 `MarketSimAutoDeploy`，`scripts/auto-deploy.ps1`）：
+
+1. 先備份正式資料庫（`work/db-backups/predeploy-*.sql.gz`，保留最近 20 份，與每日備份分開），並把目前執行的版本標成 `predeploy/<時間>` 標籤；備份失敗就不部署。
+2. 對新版本每個改動的 PHP 檔做語法檢查；有錯就跳過這個版本，等下一個修正的提交。
+3. 合併、執行 `bin/setup.php`、重啟 worker 與 Apache，接著檢查首頁回 200、`mcp.php` 回 401；失敗就把程式退回上一版。資料庫不會自動還原（會遺失之後的成交），需要時用 `scripts/restore.ps1` 手動還原。
+
+紀錄在 `work/auto-deploy/auto-deploy.log`。要暫停自動部署，建立 `work/auto-deploy/PAUSE` 檔案。Apache 設定（`scripts/setup-apache.ps1`）的變更不會自動套用。請在自己的分支開發、測試通過再合併到 `main`。
+
 ## 測試與文件
 
 以下破壞性測試只允許獨立 market_sim_test，不能改指正式資料。
