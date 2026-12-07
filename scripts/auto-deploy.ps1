@@ -77,7 +77,7 @@ try {
         # Through cmd so the bytes reach the file unchanged (no PowerShell re-encoding or BOM).
         & cmd.exe /c "`"$git`" -c safe.directory=$($projectRoot -replace '\\','/') -C `"$projectRoot`" show `"${remote}:$f`" > `"$tmp`""
         if ($LASTEXITCODE -ne 0) { throw "git show ${remote}:$f failed" }
-        $ErrorActionPreference = 'Continue'; $out = & $php -l $tmp 2>&1; $lint = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+        $ErrorActionPreference = 'Continue'; $out = & $php -d display_errors=stdout -l $tmp 2>&1; $lint = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
         if ($lint -ne 0) { Add-Content -LiteralPath $failedFile -Value $remote; Write-Log "FAIL $range syntax error in ${f}: $out"; return }
     }
     Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
