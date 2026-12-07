@@ -293,7 +293,7 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
   .live #updated,.live #connection{display:none}
   main{padding:12px 12px 24px}
   .market-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"detail" "ticket" "activity";gap:12px}
-  .order-ticket{position:static;max-height:none;display:none}
+  .order-ticket{position:static;max-height:none;overflow:visible;display:none}
   body[data-mobile=trade] .order-ticket{display:block}
   body[data-mobile=trade] #market .detail,body[data-mobile=trade] #market .activity,body[data-mobile=trade] .market-summary{display:none}
   .market-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -305,7 +305,7 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
   .mobile-nav{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
   .mobile-nav button{border:0;background:none;min-height:46px;color:var(--muted);border-radius:10px}
   .mobile-nav button[aria-current]{color:var(--brand);background:var(--brand-soft)}
-  body[data-mobile=trade] .ticket-confirm-rail{position:sticky;bottom:68px;background:var(--surface);padding-top:8px;margin-inline:-16px;padding-inline:16px;border-top:1px solid var(--line)}
+  body[data-mobile=trade] .ticket-confirm-rail{position:sticky;bottom:68px;background:var(--surface);padding-top:8px;margin-inline:-16px;padding-inline:16px;border-top:1px solid var(--line);box-shadow:0 9px 0 var(--surface)}
   body.keyboard-open[data-mobile=trade] .ticket-confirm-rail{position:static}
   body.keyboard-open[data-mobile=trade] .mobile-nav{display:none}
   footer{flex-direction:column;padding-bottom:6px}
@@ -367,5 +367,5 @@ body:not([data-view=market]) .page-heading,body:not([data-view=market]) footer{m
 a.button{display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;border-radius:var(--radius-sm);text-decoration:none;font-weight:600;border:1px solid var(--brand)}
 .field-help{margin:4px 0 10px;font-size:12px;color:var(--muted);line-height:1.5}
 #notice{position:fixed;z-index:60;top:68px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 24px));margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);border-color:var(--brand);cursor:pointer;font-weight:600}
-@media (max-width:900px){#notice{top:auto;bottom:84px}.welcome{padding:12px 14px}.welcome .steps{flex-direction:column;gap:6px}}
+@media (max-width:900px){#notice{top:auto;bottom:84px}body[data-mobile=trade] #notice{top:64px;bottom:auto}.welcome{padding:12px 14px}.welcome .steps{flex-direction:column;gap:6px}}
 .clock-rate{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--brand);color:var(--brand-ink);white-space:nowrap}
