@@ -50,6 +50,14 @@ const tickOf=p=>p<1000?1:p<5000?5:p<10000?10:p<50000?50:p<100000?100:500;
  const geometry=await page.locator('#ticket-submit').evaluate(e=>{const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight};});
  assert(geometry.top>=0&&geometry.bottom<=geometry.height-55,'confirm rail visible above mobile navigation');
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // A limit ticket is taller than the screen: the submit button and its error must still show above the tab bar without scrolling.
+ const inView=selector=>page.evaluate(q=>{scrollTo(0,0);const e=document.querySelector(q),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>0&&r.bottom<=innerHeight-55&&(hit===e||e.contains(hit))},selector);
+ await page.locator('#ticket-type').selectOption('limit');assert(await inView('#ticket-submit'),'limit ticket keeps the submit button above mobile navigation');
+ await page.locator('#ticket-limit').fill('0.5');await page.locator('#ticket-submit').click();assert((await page.locator('#ticket-error').innerText()).includes('限價'));assert(await inView('#ticket-error'),'ticket error is not covered');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // Errors and limit prices do not outlive what they were about.
+ await page.locator('[data-ticket-side=sell]').click();assert.equal(await page.locator('#ticket-error').textContent(),'','changing direction clears the old error');
+ await page.locator('#ticket-limit').fill('46.00');await page.waitForTimeout(1250);assert.equal(await page.locator('#ticket-limit').inputValue(),'46.00','polling keeps the limit price');
+ await page.locator('#ticket-stock').selectOption(fixture.companies[1].symbol);assert.equal(await page.locator('#ticket-limit').inputValue(),'','changing stock clears the limit price');await page.locator('#ticket-stock').selectOption(first.symbol);
  await page.locator('[data-ticket-side=cover]').click();await page.locator('#ticket-type').selectOption('market');await page.locator('#ticket-quantity').fill('2');const ticketPosts=posts.length;await page.locator('#ticket-submit').click();assert(await page.locator('#trade-dialog').isVisible());assert.equal(posts.length,ticketPosts,'the ticket still requires confirmation');assert((await page.locator('#trade-review').innerText()).includes('ROD 當日有效'),'review shows time in force');
  await page.locator('#trade-submit').click();await page.waitForFunction(()=>!document.querySelector('#trade-dialog').open);
  assert.equal(posts.at(-1).side,'cover');assert.equal(posts.at(-1).quantity,2);assert.equal(posts.at(-1).time_in_force,'ROD','ticket sends its time in force');
