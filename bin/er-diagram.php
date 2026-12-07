@@ -12,6 +12,14 @@ $fks=$q("SELECT k.table_name t,k.column_name c,k.referenced_table_name rt,k.refe
 $fkCols=[];foreach($fks as $f)$fkCols[$f['t']][$f['c']]=true;
 // Unique single/multi-column keys decide 1:1 vs 1:N cardinality on the child side.
 $uniq=[];foreach($q("SELECT table_name t,index_name i,GROUP_CONCAT(column_name ORDER BY seq_in_index) cs FROM information_schema.statistics WHERE table_schema=? AND non_unique=0 GROUP BY table_name,index_name") as $r)$uniq[$r['t']][]=$r['cs'];
+// --json=<file>: also dump tables, columns, foreign keys and unique keys for docs/er/render-er.cjs (report figures).
+foreach($argv as $arg)if(str_starts_with($arg,'--json=')){
+    file_put_contents(substr($arg,7),json_encode(['tables'=>$tables,
+        'columns'=>$q("SELECT c.table_name t,c.column_name c,c.column_type ty,c.column_key k,c.is_nullable n FROM information_schema.columns c JOIN information_schema.tables x ON x.table_schema=c.table_schema AND x.table_name=c.table_name AND x.table_type='BASE TABLE' WHERE c.table_schema=? ORDER BY c.table_name,c.ordinal_position"),
+        'fks'=>$q("SELECT table_name t,constraint_name n,GROUP_CONCAT(column_name ORDER BY ordinal_position) c,referenced_table_name rt,GROUP_CONCAT(referenced_column_name ORDER BY ordinal_position) rc FROM information_schema.key_column_usage WHERE table_schema=? AND referenced_table_name IS NOT NULL GROUP BY table_name,constraint_name,referenced_table_name ORDER BY 1,2"),
+        'uniques'=>array_map(fn($r)=>['t'=>$r['t'],'i'=>$r['i'],'cs'=>$r['cs']],$q("SELECT table_name t,index_name i,GROUP_CONCAT(column_name ORDER BY seq_in_index) cs FROM information_schema.statistics WHERE table_schema=? AND non_unique=0 GROUP BY table_name,index_name"))],
+        JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+}
 $out="# ER 圖（由 bin/er-diagram.php 依實際資料庫產生）\n\n資料庫 `$schema`：".count($tables).' 張表、'.count(array_unique(array_column($fks,'n'))).' 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。'."\n\n```mermaid\nerDiagram\n";
 // Composite foreign keys (e.g. trade_fills -> daily_reference) are labelled with all their columns.
 $fkColumns=[];foreach($fks as $f)$fkColumns[$f['t'].'|'.$f['n']][]=$f['c'];

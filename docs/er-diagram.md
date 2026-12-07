@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim`：33 張表、65 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim`：36 張表、70 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
@@ -38,6 +38,8 @@ erDiagram
     competitions ||--o{ history_backfills : "competition_id"
     competitions ||--o{ market_batches : "competition_id"
     users ||--o| market_bots : "user_id"
+    competitions ||--o{ market_clock_changes : "competition_id"
+    users ||--o{ market_clock_changes : "actor_user_id"
     competitions ||--o{ market_interventions : "competition_id"
     users ||--o{ market_interventions : "actor_user_id"
     api_keys ||--o{ market_interventions : "api_key_id"
@@ -45,6 +47,9 @@ erDiagram
     users |o--o{ market_interventions : "cancelled_by_user_id"
     competitions ||--o{ memberships : "competition_id"
     users ||--o{ memberships : "user_id"
+    oauth_clients ||--o{ oauth_codes : "client_id"
+    users ||--o{ oauth_codes : "user_id"
+    api_keys |o--o{ oauth_codes : "api_key_id"
     trade_fills |o--o{ orders : "fill_id"
     memberships ||--o{ orders : "membership_id"
     companies ||--o{ orders : "symbol"
@@ -156,6 +161,9 @@ erDiagram
         datetime next_tick_at
         datetime next_event_at
         datetime worker_heartbeat_at
+        smallint clock_rate
+        datetime clock_real_at
+        datetime clock_sim_at
     }
     corporate_action_entries {
         int action_id PK,FK
@@ -258,6 +266,17 @@ erDiagram
         enum kind UK
         varchar description
     }
+    market_clock_changes {
+        int id PK
+        int competition_id FK
+        bigint actor_user_id FK
+        smallint old_rate
+        smallint new_rate
+        varchar reason
+        datetime real_at
+        datetime sim_at
+        timestamp created_at
+    }
     market_interventions {
         bigint id PK
         int competition_id FK
@@ -278,6 +297,26 @@ erDiagram
         bigint user_id FK
         bigint cash_cents
         bigint initial_cash_cents
+    }
+    oauth_clients {
+        char client_id PK
+        varchar client_name
+        json redirect_uris
+        varchar source
+        datetime created_at
+    }
+    oauth_codes {
+        char code_hash PK
+        char client_id FK
+        bigint user_id FK
+        varchar redirect_uri
+        char code_challenge
+        enum scope
+        varchar resource
+        datetime expires_at
+        datetime used_at
+        bigint api_key_id FK
+        datetime created_at
     }
     orders {
         bigint id PK
