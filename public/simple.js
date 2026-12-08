@@ -15,7 +15,8 @@ const freeCash=()=>state?.portfolio?.available_cash_cents??state?.portfolio?.cas
 let mapBoxes=null,mapFor='';
 function mapLayout(companies,w,h){
  const key=companies.map(c=>c.symbol).join()+w;if(mapFor===key)return mapBoxes;mapFor=key;
- const items=companies.map(c=>({s:c.symbol,v:Math.max(1,c.market_cap_cents||1)**.55})).sort((a,b)=>b.v-a.v),total=items.reduce((a,i)=>a+i.v,0);items.forEach(i=>i.a=i.v/total*w*h);
+ const items=companies.map(c=>({s:c.symbol,v:Math.max(1,c.market_cap_cents||1)**.55})),floor=.65*items.reduce((a,i)=>a+i.v,0)/items.length;items.forEach(i=>i.v=Math.max(i.v,floor)); // room for a name on the smallest
+ items.sort((a,b)=>b.v-a.v);const total=items.reduce((a,i)=>a+i.v,0);items.forEach(i=>i.a=i.v/total*w*h);
  // Squarified treemap: fill the short side while that keeps the tiles close to squares.
  const out={};let x=0,y=0,cw=w,ch=h,row=[];
  const sum=r=>r.reduce((a,i)=>a+i.a,0),worst=(r,side)=>{const t=sum(r)/side;return Math.max(...r.map(i=>Math.max(t*t/i.a,i.a/(t*t))))};
