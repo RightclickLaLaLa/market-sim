@@ -28,11 +28,11 @@ final class MarketInsight {
     /** Latest trades by people (and their AI agents), one row per order; bots have no statements in `orders`. */
     private function activity(?string $symbol): array {
         // The newest 200 executions are enough for ten orders: one order fills on a handful of price levels.
-        $rows=$this->rows('SELECT MAX(o.id) id,u.name,o.symbol,c.name company,o.side,SUM(o.quantity) quantity,SUM(o.amount_cents) amount,MAX(o.created_at) at
+        $rows=$this->rows('SELECT MAX(o.id) id,u.name,u.avatar,o.symbol,c.name company,o.side,SUM(o.quantity) quantity,SUM(o.amount_cents) amount,MAX(o.created_at) at
             FROM (SELECT * FROM orders WHERE source=\'user\''.($symbol?' AND symbol=?':'').' ORDER BY id DESC LIMIT 200) o
             JOIN memberships m ON m.id=o.membership_id JOIN users u ON u.id=m.user_id JOIN companies c ON c.symbol=o.symbol
-            GROUP BY u.name,o.symbol,c.name,o.side,COALESCE(o.instruction_id,-o.id) ORDER BY id DESC LIMIT 10',$symbol?[$symbol]:[]);
-        return array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'symbol'=>$r['symbol'],'company'=>$r['company'],'side'=>$r['side'],'quantity'=>(int)$r['quantity'],'amount_cents'=>(int)$r['amount'],'at'=>$this->iso($r['at'])],$rows);
+            GROUP BY u.name,u.avatar,o.symbol,c.name,o.side,COALESCE(o.instruction_id,-o.id) ORDER BY id DESC LIMIT 10',$symbol?[$symbol]:[]);
+        return array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'avatar'=>$r['avatar'],'symbol'=>$r['symbol'],'company'=>$r['company'],'side'=>$r['side'],'quantity'=>(int)$r['quantity'],'amount_cents'=>(int)$r['amount'],'at'=>$this->iso($r['at'])],$rows);
     }
     private function popular(): array {
         return array_map(fn($r)=>['symbol'=>$r['symbol'],'players'=>(int)$r['n']],$this->rows("SELECT p.symbol,COUNT(*) n FROM positions p JOIN memberships m ON m.id=p.membership_id JOIN users u ON u.id=m.user_id
@@ -51,10 +51,10 @@ final class MarketInsight {
     }
     /** Players by shares held, equal holdings share a rank, with what each made on it so far. */
     private function holders(string $symbol): array {
-        $rows=$this->rows("SELECT RANK() OVER (ORDER BY p.quantity DESC) place,COUNT(*) OVER () total,u.name,p.quantity,p.quantity*q.price_cents value,p.cost_basis_cents cost
+        $rows=$this->rows("SELECT RANK() OVER (ORDER BY p.quantity DESC) place,COUNT(*) OVER () total,u.name,u.avatar,p.quantity,p.quantity*q.price_cents value,p.cost_basis_cents cost
             FROM positions p JOIN memberships m ON m.id=p.membership_id JOIN users u ON u.id=m.user_id JOIN v_latest_quotes q ON q.symbol=p.symbol AND q.competition_id=m.competition_id
             WHERE p.symbol=? AND p.quantity>0 AND m.competition_id=1 AND u.role<>'bot' ORDER BY p.quantity DESC,u.id LIMIT 5",[$symbol]);
-        return ['total'=>(int)($rows[0]['total']??0),'top'=>array_map(fn($r)=>['place'=>(int)$r['place'],'name'=>$r['name'],'quantity'=>(int)$r['quantity'],'value_cents'=>(int)$r['value'],'return_pct'=>round(((int)$r['value']-(int)$r['cost'])*100/max(1,(int)$r['cost']),2)],$rows)];
+        return ['total'=>(int)($rows[0]['total']??0),'top'=>array_map(fn($r)=>['place'=>(int)$r['place'],'name'=>$r['name'],'avatar'=>$r['avatar'],'quantity'=>(int)$r['quantity'],'value_cents'=>(int)$r['value'],'return_pct'=>round(((int)$r['value']-(int)$r['cost'])*100/max(1,(int)$r['cost']),2)],$rows)];
     }
     /** Money bought and sold in the last hour by each kind of trader: people together, and every market bot. */
     private function flow(string $symbol,DateTimeImmutable $now): array {

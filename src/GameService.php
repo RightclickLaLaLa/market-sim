@@ -231,7 +231,7 @@ final class GameService {
             } unset($company);
             $index=['symbol'=>CompanyProfiles::INDEX_SYMBOL,'name'=>CompanyProfiles::INDEX_NAME,'value_cents'=>CompanyProfiles::indexCents($profiles,$last),'reference_cents'=>CompanyProfiles::indexCents($profiles,$refs)];
             $index['day_change_bps']=$index['reference_cents']?(int)round(($index['value_cents']-$index['reference_cents'])*10000/$index['reference_cents']):0;
-            $ranking=array_map(static fn($r)=>array_intersect_key($r,array_flip(['rank','user_id','name','is_demo','equity_cents','grants_cents','initial_cash_cents','joined_on'])),$rows=$this->rankings($bid));
+            $ranking=array_map(static fn($r)=>array_intersect_key($r,array_flip(['rank','user_id','name','avatar','is_demo','equity_cents','grants_cents','initial_cash_cents','joined_on'])),$rows=$this->rankings($bid));
             // Event payloads stay JSON text in the cache: decoding them per request keeps {} objects as they were stored.
             $events=array_column($this->all('SELECT payload FROM game_events WHERE competition_id=1 ORDER BY active_at DESC,id DESC LIMIT '.($lite?20:100)),'payload');
             return ['version'=>['batch'=>$bid,'date'=>MarketRules::tradeDate($now)],'quote_batch_id'=>$bid,'last_quote_at'=>$this->iso($batch['slot_at']),'market_index'=>$index,'companies'=>$companies,'ranking'=>$ranking,'round'=>(new Rounds($this->db))->view($rows,\utcNow()),'events'=>$events,'trades'=>$this->trades($lite?15:30)];
@@ -263,7 +263,7 @@ final class GameService {
             foreach($public['ranking'] as $row) {
                 $me=$userId!==null && $row['user_id']===$userId; if($me)$myRank=$row['rank'];
                 $basis=$row['initial_cash_cents']+$row['grants_cents'];
-                $leaderboard[]=['rank'=>$row['rank'],'name'=>$row['name'],'is_me'=>$me,'is_demo'=>(bool)$row['is_demo'],'joined_today'=>$row['joined_on']===MarketRules::tradeDate(\utcNow()),'equity_cents'=>$row['equity_cents'],'grants_cents'=>$row['grants_cents'],'return_pct'=>round(($row['equity_cents']-$basis)*100/max(1,$basis),4)];
+                $leaderboard[]=['rank'=>$row['rank'],'name'=>$row['name'],'avatar'=>$row['avatar']??null,'is_me'=>$me,'is_demo'=>(bool)$row['is_demo'],'joined_today'=>$row['joined_on']===MarketRules::tradeDate(\utcNow()),'equity_cents'=>$row['equity_cents'],'grants_cents'=>$row['grants_cents'],'return_pct'=>round(($row['equity_cents']-$basis)*100/max(1,$basis),4)];
             }
             // Names and results are public; only which row is the viewer's depends on the viewer.
             $round=$public['round'];if($round)foreach($round['standings'] as &$row){$row['is_me']=$userId!==null&&$row['user_id']===$userId;unset($row['user_id']);}unset($row);
@@ -308,7 +308,7 @@ final class GameService {
      * of one short-position query per player, which made a crowd polling the leaderboard quadratic.
      */
     private function rankings(int $bid): array {
-        $rows=$this->all('SELECT m.id AS membership_id,m.user_id,u.name,u.is_demo,DATE_FORMAT(u.created_at+INTERVAL 8 HOUR,\'%Y-%m-%d\') AS joined_on,m.cash_cents,m.initial_cash_cents,COALESCE(g.total,0) AS grants_cents,COALESCE(h.value,0) AS holdings_value_cents,COALESCE(s.locked,0) AS short_locked_cents,COALESCE(s.liability,0) AS short_liability_cents
+        $rows=$this->all('SELECT m.id AS membership_id,m.user_id,u.name,u.avatar,u.is_demo,DATE_FORMAT(u.created_at+INTERVAL 8 HOUR,\'%Y-%m-%d\') AS joined_on,m.cash_cents,m.initial_cash_cents,COALESCE(g.total,0) AS grants_cents,COALESCE(h.value,0) AS holdings_value_cents,COALESCE(s.locked,0) AS short_locked_cents,COALESCE(s.liability,0) AS short_liability_cents
             FROM memberships m JOIN users u ON u.id=m.user_id
             LEFT JOIN (SELECT membership_id,SUM(amount_cents) total FROM admin_grants GROUP BY membership_id) g ON g.membership_id=m.id
             LEFT JOIN (SELECT p.membership_id,SUM(p.quantity*v.price_cents) value FROM positions p JOIN prices v ON v.symbol=p.symbol AND v.batch_id=? GROUP BY p.membership_id) h ON h.membership_id=m.id

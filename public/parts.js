@@ -2,7 +2,10 @@
 /* Parts that both the site (index.php) and the big screen (screen.php) draw: the map of companies, players, and the result
    of a round. Loaded first. */
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const face=name=>{let h=0;for(const ch of name)h=(h*31+ch.codePointAt(0))%6;return `<i class="face f${h}" aria-hidden="true">${esc([...name][0]||'?')}</i>`};
+const AVATAR_PRESETS=[['classic','經典','classic.jpg'],['firefly','流螢','firefly.jpg'],['aha','啊哈','aha.jpg'],['aha2','啊哈★','aha2.jpg'],['claude','Claude','claude.svg'],['bull','紅盤','bull.svg'],['rocket','起飛','rocket.svg'],['whale','大戶','whale.svg']];
+const AVATAR_FILE=Object.fromEntries(AVATAR_PRESETS.map(([id,,f])=>[id,f]));
+const avatarUrl=v=>!v?null:v.startsWith('p:')&&AVATAR_FILE[v.slice(2)]?'avatars/presets/'+AVATAR_FILE[v.slice(2)]:/^u:[0-9a-f]{16}$/.test(v)?'avatar.php?id='+v.slice(2):null;
+const face=(name,avatar)=>{const url=avatarUrl(avatar);if(url)return `<img class="face face-img" src="${esc(url)}" alt="" loading="lazy" decoding="async">`;let h=0;for(const ch of name)h=(h*31+ch.codePointAt(0))%6;return `<i class="face f${h}" aria-hidden="true">${esc([...name][0]||'?')}</i>`};
 const signed=(v,digits=2)=>`<b class="${v>0?'up':v<0?'down':'flat'}">${v>0?'+':''}${v.toFixed(digits)}%</b>`;
 
 /** The map: area follows company size at the first load, so tiles never jump; colour follows today's change. */
@@ -27,4 +30,4 @@ const clockText=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 /** The first three on water: the third rises first and the winner last. */
 function podiumHTML(standings){
  const top=standings.slice(0,3);
- return `<ol class="podium">${[1,0,2].map(i=>top[i]&&`<li class="step${i+1}" data-key="p${i}"><div class="who">${face(top[i].name)}<b>${top[i].is_me?'你':esc(top[i].name)}</b>${signed(top[i].return_pct)}</div><div class="water"><span>${top[i].place}</span></div></li>`).filter(Boolean).join('')}</ol>`}
+ return `<ol class="podium">${[1,0,2].map(i=>top[i]&&`<li class="step${i+1}" data-key="p${i}"><div class="who">${face(top[i].name,top[i].avatar)}<b>${top[i].is_me?'你':esc(top[i].name)}</b>${signed(top[i].return_pct)}</div><div class="water"><span>${top[i].place}</span></div></li>`).filter(Boolean).join('')}</ol>`}

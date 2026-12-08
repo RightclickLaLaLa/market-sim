@@ -47,7 +47,7 @@ final class Users {
         return $this->get((int)$user['id']);
     }
     public function get(int $id): ?array {
-        $q=$this->db->prepare('SELECT id,name,username,is_demo,role,password_hash=\'!\' AS quick FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare('SELECT id,name,username,is_demo,role,avatar,password_hash=\'!\' AS quick FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
         $row['id']=(int)$row['id']; $row['is_demo']=(bool)$row['is_demo'];$row['quick']=(bool)$row['quick']; return $row;
     }

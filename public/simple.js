@@ -104,7 +104,7 @@ function cheer(){
 }
 function simpleAccount(p,s){
  const rows=owned(p).sort((a,b)=>b.market_value_cents-a.market_value_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,shorts=(p.short_positions||[]).filter(x=>x.quantity>0).length,own=ownBadges(),part=v=>(v/Math.max(1,p.equity_cents)*100).toFixed(1);
- return `${heroHTML(p,lineMoment(p))}${lineHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
+ return `<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div>${heroHTML(p,lineMoment(p))}${lineHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
  ${waiting||shorts?`<p class="balance-note">你在進階模式還有${[waiting?` ${waiting} 筆未成交的委託`:'',shorts?` ${shorts} 檔空單`:''].filter(Boolean).join('和')}。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
  <ul class="simple-holdings">${rows.map((x,i)=>{const day=x.day_pnl_cents??x.unrealized_cents,dayBasis=x.day_basis_cents??x.cost_basis_cents,same=Math.abs(day-x.unrealized_cents)<100;return `<li data-key="${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot m${i%5}"></i><span><b>${esc(x.name||x.company_name)}</b><small>${x.quantity.toLocaleString('zh-TW')} 股${same?'':` · 累計 ${gain(x.unrealized_cents)}`}</small></span><span class="feed-sum">${dollars(x.market_value_cents)}<small>今天 ${gain(day,dayBasis)}</small></span></button><button type="button" class="simple-sell" data-position-side="sell" data-position-symbol="${esc(x.symbol)}">賣出</button></li>`}).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`;
@@ -118,15 +118,65 @@ function rankingRows(s,scope=rankingScope){
 /** While a round runs, and until its result goes, it comes first. */
 function simpleRanking(s){const g=s.round,inRound=!!g&&(rankingScope??'round')==='round',r=rankingRows(s,rankingScope==='round'?null:rankingScope);morph($('#ranking-tabs'),segments('ranking',inRound?'round':r.scope,[...(g?[['round',`第 ${g.number} 局`]]:[]),['today',`今天加入 ${r.today} 人`],['all',`全部 ${r.all} 人`]]));
  const rows=inRound?g.standings.map(x=>({...x,rank:x.place,note:(x.profit_cents<0?'賠 ':'賺 ')+dollars(Math.abs(x.profit_cents))})):r.rows.map(x=>({...x,note:dollars(x.equity_cents)}));
- glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'今天還沒有人加入。'}</p>`))}
+ glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name,x.avatar)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'今天還沒有人加入。'}</p>`))}
 function rankText(){const {rows}=rankingRows(state,null),me=rows.find(r=>r.is_me);return me?`第 ${me.rank} 名`:'—'}
 
-/** Start without registering: a name, or none, and one tap. Then the first purchase opens by itself. */
-let startThen=null;
-function openStart(then){startThen=then;$('#start-error').textContent='';showDialog('#start-dialog')}
+/** Start without registering: a name, or none, optional avatar, and one tap. Then the first purchase opens by itself. */
+let startThen=null,startPreset=null,startBlob=null,startBlobUrl=null,avatarTarget='profile';
+function clearStartAvatar(){if(startBlobUrl)URL.revokeObjectURL(startBlobUrl);startPreset=null;startBlob=null;startBlobUrl=null}
+function renderStartAvatars(){
+ const box=$('#start-avatars');if(!box)return;
+ box.innerHTML=`<button type="button" class="avatar-opt" data-avatar-upload="start" aria-pressed="${startBlobUrl?'true':'false'}">${startBlobUrl?`<img src="${esc(startBlobUrl)}" alt="">`:'<span class="avatar-plus" aria-hidden="true">+</span>'}<span>${startBlobUrl?'已選照片':'上傳'}</span></button>`
+  +AVATAR_PRESETS.map(([id,label,file])=>`<button type="button" class="avatar-opt" data-start-preset="${id}" aria-pressed="${startPreset===id?'true':'false'}"><img src="avatars/presets/${file}" alt="" loading="lazy"><span>${esc(label)}</span></button>`).join('');
+}
+function openStart(then){startThen=then;clearStartAvatar();renderStartAvatars();$('#start-error').textContent='';showDialog('#start-dialog')}
 async function quickStart(e){e.preventDefault();if(busy)return;busy=true;$('#start-submit').disabled=true;$('#start-error').textContent='';
- try{const d=await api({action:'quick_start',name:$('#start-name').value});await refreshAfterWrite();$('#start-dialog').close();busy=false;if(startThen==='buy'&&!indexView)simpleOrder(selected,'buy');else notify(`${d.user.name}，給你 10 萬元。點一家公司開始買。`,{tone:'won'})}
+ try{const payload={action:'quick_start',name:$('#start-name').value};if(startPreset)payload.preset=startPreset;
+  const d=await api(payload);if(startBlob){try{await uploadAvatarBlob(startBlob)}catch{}}
+  clearStartAvatar();await refreshAfterWrite();$('#start-dialog').close();busy=false;
+  if(startThen==='buy'&&!indexView)simpleOrder(selected,'buy');else notify(`${d.user.name}，給你 10 萬元。點一家公司開始買。`,{tone:'won'})}
  catch(x){$('#start-error').textContent=x.message}finally{busy=false;$('#start-submit').disabled=false;updateConnection()}}
+
+/** Avatars: client-side 256px square crop + upload to avatar.php, or one-tap built-in presets. */
+async function cropAvatar(file){
+ if(!file||!file.type.startsWith('image/'))throw new Error('請選擇圖片檔案（JPG、PNG 或 WebP）。');
+ const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('無法讀取這張圖片，請換一張試試。'))};i.src=u});
+ const side=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-side)/2,sy=(img.naturalHeight-side)/2;
+ const c=document.createElement('canvas');c.width=256;c.height=256;const g=c.getContext('2d');
+ g.fillStyle='#ffffff';g.fillRect(0,0,256,256);g.drawImage(img,sx,sy,side,side,0,0,256,256);
+ return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('圖片壓縮失敗，請換一張試試。')),'image/jpeg',0.86));
+}
+async function uploadAvatarBlob(blob){
+ const fd=new FormData();fd.append('avatar',blob,'avatar.jpg');
+ let r;try{r=await fetch('avatar.php',{method:'POST',headers:{'X-CSRF-Token':$('meta[name="csrf-token"]').content},body:fd,cache:'no-store',signal:AbortSignal.timeout(15000)})}catch{throw new Error('上傳中斷，請檢查網路後重試。')}
+ let d;try{d=await r.json()}catch{throw new Error('伺服器回應異常，請重試。')}
+ if(!r.ok||d.error)throw new Error(d.error||'頭像上傳失敗。');
+ return d.avatar;
+}
+function renderAvatarDialog(){
+ if(!state?.user)return;const cur=state.user.avatar||'',active=cur.startsWith('p:')?cur.slice(2):null;
+ $('#avatar-body').innerHTML=`<div class="avatar-head">${face(state.user.name,state.user.avatar)}<b>${esc(state.user.name)}</b></div>
+  <button type="button" class="primary avatar-upload-btn" data-avatar-upload="profile">上傳自己的圖片</button>
+  <div class="avatar-grid">${AVATAR_PRESETS.map(([id,label,file])=>`<button type="button" class="avatar-opt" data-avatar-preset="${id}" aria-pressed="${active===id?'true':'false'}"><img src="avatars/presets/${file}" alt="" loading="lazy"><span>${esc(label)}</span></button>`).join('')}</div>
+  ${cur?'<button type="button" class="text-button avatar-reset" data-avatar-preset="">改用名字首字</button>':''}`;
+ $('#avatar-body').querySelectorAll('button').forEach(b=>b.disabled=busy);
+}
+function openAvatarDialog(){if(!state?.user)return;$('#avatar-error').textContent='';renderAvatarDialog();showDialog('#avatar-dialog')}
+async function pickAvatarPreset(preset){
+ if(busy||!state?.user)return;busy=true;$('#avatar-error').textContent='';renderAvatarDialog();
+ try{await api({action:'set_avatar',preset:preset||null});await refreshAfterWrite();renderAvatarDialog();notify('頭像已更新')}
+ catch(e){$('#avatar-error').textContent=e.message}finally{busy=false;renderAvatarDialog();updateConnection()}
+}
+$('#avatar-file')?.addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ const errEl=avatarTarget==='start'?$('#start-error'):$('#avatar-error');if(errEl)errEl.textContent='';
+ try{
+  const blob=await cropAvatar(file);
+  if(avatarTarget==='start'){if(startBlobUrl)URL.revokeObjectURL(startBlobUrl);startPreset=null;startBlob=blob;startBlobUrl=URL.createObjectURL(blob);renderStartAvatars();return}
+  if(busy||!state?.user)return;busy=true;renderAvatarDialog();
+  await uploadAvatarBlob(blob);await refreshAfterWrite();renderAvatarDialog();notify('頭像已上傳');
+ }catch(x){if(errEl)errEl.textContent=x.message}finally{if(avatarTarget==='profile'){busy=false;renderAvatarDialog();updateConnection()}}
+});
 
 /** Toast for news that starts while the page is open, so the next price move has a visible cause. */
 let seenNews=null;
@@ -160,6 +210,10 @@ async function loadLogins(){try{const r=await fetch('game-api.php?resource=login
 document.addEventListener('submit',e=>{if(e.target.id==='start-form')quickStart(e)});
 document.addEventListener('click',e=>{
  const start=e.target.closest('[data-start]');if(start){openStart(start.dataset.start);return}
+ if(e.target.closest('[data-open-avatar]')){openAvatarDialog();return}
+ const up=e.target.closest('[data-avatar-upload]');if(up){avatarTarget=up.dataset.avatarUpload;$('#avatar-file')?.click();return}
+ const sp=e.target.closest('[data-start-preset]');if(sp){if(startBlobUrl){URL.revokeObjectURL(startBlobUrl);startBlobUrl=null;startBlob=null}startPreset=startPreset===sp.dataset.startPreset?null:sp.dataset.startPreset;renderStartAvatars();return}
+ const ap=e.target.closest('[data-avatar-preset]');if(ap){pickAvatarPreset(ap.dataset.avatarPreset);return}
  const scope=e.target.closest('[data-ranking]');if(scope){rankingScope=scope.dataset.ranking;render();return}
  const lively=e.target.closest('[data-lively]');if(lively){setLively(lively.dataset.lively==='1');return}
  if(e.target.closest('[data-mode-switch]')){try{localStorage.setItem('tide-mode',simpleMode?'advanced':'simple')}catch{notify('瀏覽器不允許儲存設定，無法切換模式。');return}location.reload();return}

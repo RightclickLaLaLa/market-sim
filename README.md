@@ -65,6 +65,8 @@
 
 **總資產走勢線與持股今日賺賠**：worker 每 15 秒記錄在線玩家的總資產、每小時記錄所有玩家（`equity_points`、`src/EquityHistory.php`），供「我的」頁透過 `GET game-api.php?resource=equity` 畫出今天／全部的總資產曲線；每檔持股亦依今日參考價與當日買賣計算今日損益（`day_pnl_cents`）。
 
+**玩家大頭貼**：開始玩或到「我的 → 換頭像」可挑選內建預設頭像（`public/avatars/presets/`）或上傳自己的圖片；前端先在瀏覽器裁切壓縮成 256×256 JPEG 後上傳到 `public/avatar.php`，後端驗證真實圖檔並存進 MySQL `user_avatars`（`src/Avatars.php`），以不透明權杖與長期快取標頭提供，同步顯示在頂欄、排行榜、大股東、最新交易與大螢幕。
+
 **股票代號**：2026-12-08 起 NOVA 改為 **RCAI**（右鍵AI）、CHIP 改為 **YZAI**（元智AI）。`bin/setup.php` 讀 `config/market.php` 的 `renamed_symbols`，用 `src/SymbolRename.php` 在一筆交易內改掉所有資料表，改完跑一致性稽核，有差異就全部退回。
 
 ## 市場速度與波動

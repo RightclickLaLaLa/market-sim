@@ -71,7 +71,10 @@ try {
     $game=gameService($db);
     if($action==='quick_start'){
         if($userId!==null)gameReply(200,['ok'=>true,'user'=>$viewer]);
+        $preset=$data['preset']??null;if($preset!==null&&!is_string($preset))gameReply(422,['error'=>'頭像格式不正確。','code'=>'invalid_avatar']);
+        if($preset!==null&&!isset(MarketSim\Avatars::PRESETS[$preset]))gameReply(422,['error'=>'找不到這個預設頭像。','code'=>'invalid_avatar']);
         $user=$game->quickStart($data['name']??'');
+        if($preset!==null)$user['avatar']=(new MarketSim\Avatars($db))->setPreset($user['id'],$preset);
         (new MarketSim\LoginLog($db))->record($user['id'],'quick',$_SERVER['HTTP_USER_AGENT']??'',utcNow());
         session_regenerate_id(true);$_SESSION['user_id']=$user['id'];session_write_close();gameReply(200,['ok'=>true,'user'=>$user]);
     }
@@ -94,6 +97,10 @@ try {
     // Funding and news change the public leaderboard and headlines: clear the shared snapshot once the request ends.
     if(in_array($action,['admin_publish_news','admin_cancel_market_event','admin_grant'],true))register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
     if($action==='join') {$game->join($userId,marketNow($db));gameReply(200,['ok'=>true]);}
+    if($action==='set_avatar'){
+        $preset=$data['preset']??null;if($preset!==null&&!is_string($preset))gameReply(422,['error'=>'頭像格式不正確。','code'=>'invalid_avatar']);
+        $avatar=(new MarketSim\Avatars($db))->setPreset($userId,$preset);gameReply(200,['ok'=>true,'avatar'=>$avatar]);
+    }
     if($action==='admin_publish_news'){
         foreach(['target','sentiment','idempotency_key'] as $field)if(!is_string($data[$field]??null))gameReply(422,['error'=>'請指定消息的對象與方向。','code'=>'invalid_event']);
         gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->publishFromSite($userId,$data['target'],$data['sentiment'],$data['idempotency_key'],marketNow($db))]);

@@ -58,7 +58,7 @@ final class Rounds {
             ?$this->rows('SELECT membership_id,start_equity_cents,profit_cents,final_rank place FROM round_entries WHERE round_id=? AND final_rank IS NOT NULL ORDER BY final_rank,membership_id',[$r['id']])
             :$this->standings($r) as $e){
             if(!$p=$people[$e['membership_id']]??null)continue;
-            $list[]=['place'=>(int)$e['place'],'user_id'=>(int)$p['user_id'],'name'=>$p['name'],'profit_cents'=>(int)$e['profit_cents'],'return_pct'=>round($e['profit_cents']*100/$e['start_equity_cents'],3)];
+            $list[]=['place'=>(int)$e['place'],'user_id'=>(int)$p['user_id'],'name'=>$p['name'],'avatar'=>$p['avatar']??null,'profit_cents'=>(int)$e['profit_cents'],'return_pct'=>round($e['profit_cents']*100/$e['start_equity_cents'],3)];
         }
         return ['id'=>(int)$r['id'],'number'=>(int)$this->rows('SELECT COUNT(*) n FROM game_rounds WHERE id<=? AND starts_at>=?',[$r['id'],$this->sql($midnight)])[0]['n']?:1,
             'starts_at'=>$this->date($r['starts_at'])->format(DATE_ATOM),'ends_at'=>$this->date($r['ends_at'])->format(DATE_ATOM),'finished'=>$r['settled_at']!==null,'standings'=>$list];
