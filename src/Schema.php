@@ -5,11 +5,18 @@ namespace MarketSim;
 /** 建立資料庫：資料表 → 觸發器 → 檢視表。可以重複執行，不會動到資料。 */
 final class Schema {
     public static function migrate(Db $db): void {
-        self::runFile($db, 'schema.sql');
-        foreach ($db->rows('SELECT TRIGGER_NAME name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()') as $t) $db->exec("DROP TRIGGER `{$t['name']}`");
-        foreach ($db->rows('SELECT ROUTINE_TYPE type, ROUTINE_NAME name FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()') as $r) $db->exec("DROP {$r['type']} `{$r['name']}`");
+        self::createTables($db);
+        self::dropCode($db);
         self::runFile($db, 'triggers.sql');
         self::runFile($db, 'views.sql');
+    }
+
+    public static function createTables(Db $db): void { self::runFile($db, 'schema.sql'); }
+
+    /** 刪掉所有觸發器與函式（更新時整批重建，不會漏掉改過的）。 */
+    public static function dropCode(Db $db): void {
+        foreach ($db->rows('SELECT TRIGGER_NAME name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()') as $t) $db->exec("DROP TRIGGER `{$t['name']}`");
+        foreach ($db->rows('SELECT ROUTINE_TYPE type, ROUTINE_NAME name FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()') as $r) $db->exec("DROP {$r['type']} `{$r['name']}`");
     }
 
     /** 測試用：整個重建。只允許名稱以 _test 結尾的資料庫。 */

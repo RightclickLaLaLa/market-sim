@@ -1,12 +1,7 @@
-# Writes work/runtime/apache/conf/httpd.conf for this project location.
-# Apache 2.4 (mpm_winnt, multi-threaded) + mod_fcgid running a pool of php-cgi.exe processes,
-# so many visitors are served at the same time (the PHP built-in server handles one request at a time).
+﻿# 產生 Apache 設定檔：網頁由多執行緒的 Apache 處理，PHP 由一組 php-cgi 同時執行，很多人一起用也不會卡。
 param([ValidateRange(1024,65535)][int]$Port = 8080, [ValidateRange(2,64)][int]$PhpProcesses = 32)
-$ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path -Parent $PSScriptRoot
-$runtimeRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot '../../work/runtime'))
+. (Join-Path $PSScriptRoot 'common.ps1')
 $apacheRoot = Join-Path $runtimeRoot 'apache'
-$phpRoot = Join-Path $runtimeRoot 'php'
 foreach ($required in @((Join-Path $apacheRoot 'bin/httpd.exe'), (Join-Path $apacheRoot 'modules/mod_fcgid.so'), (Join-Path $phpRoot 'php-cgi.exe'))) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing $required. See README (Apache 2.4 + mod_fcgid from apachelounge.com)." }
 }

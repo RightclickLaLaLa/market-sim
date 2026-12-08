@@ -61,6 +61,7 @@ MarketClock::setRate($db,$admin,60,'cross the day',$Rr);
 // A strong news item active only between two batches (market 15:50:20-15:50:40): with one model step per batch it
 // would be missed; stepping every 5 market seconds counts it four times.
 $other=array_values(array_filter(array_column($game->snapshot(null,$Rs)['companies'],'symbol'),fn($s)=>$s!==$sym&&$s!=='TIDE'))[0];
+$db->exec('DELETE FROM event_impacts'); // 拿掉剛才隨機產生的新聞
 $db->exec("INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,created_at) VALUES('00000000-0000-4000-8000-00000000c10c',1,'".json_encode(['id'=>'00000000-0000-4000-8000-00000000c10c','headline'=>'時鐘測試消息','summary'=>'只在兩批報價之間生效','sentiment'=>'positive','affected_symbols'=>[$other],'impact_bps'=>300,'effects'=>[['symbol'=>$other,'impact_bps'=>300]],'active_at'=>'2026-11-17T15:50:20+00:00','expires_at'=>'2026-11-17T15:50:40+00:00','trigger'=>'scheduled'],JSON_UNESCAPED_UNICODE)."','2026-11-17 15:50:20','2026-11-17 15:50:40','2026-11-17 15:50:20')");
 $db->exec("INSERT INTO event_impacts(event_id,symbol,impact_bps) VALUES('00000000-0000-4000-8000-00000000c10c','$other',300)");
 $anchor0=(float)$val("SELECT anchor_cents FROM prices WHERE symbol='$other' ORDER BY batch_id DESC LIMIT 1");$quiet=array_values(array_filter(array_column($game->snapshot(null,$Rs)['companies'],'symbol'),fn($s)=>$s!==$other&&$s!==$sym&&$s!=='TIDE'))[0];

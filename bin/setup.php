@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
 $db = gameDb();
 $market = require dirname(__DIR__) . '/config/market.php';
+if ($db->row("SHOW TABLES LIKE 'price_bars_1m'")) { require __DIR__ . '/upgrade.php'; upgradeOldDatabase($db); } // 舊版資料庫只會執行一次
 MarketSim\Schema::migrate($db);
 gameService($db)->seed(utcNow());
 MarketSim\MarketCatalog::sync($db, $market);

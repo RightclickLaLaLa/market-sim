@@ -60,7 +60,7 @@ $stats=replay($db,$schema,$decoded);$done=microtime(true);
 printf("  applied %d transactions, %d row changes (skipped %d summary-table rows rebuilt by triggers)\n",$stats['tx'],$stats['rows'],$stats['skipped']);
 
 $after=$checksum();$diff=array_keys(array_filter($truth,fn($v,$t)=>($after[$t]??null)!==$v,ARRAY_FILTER_USE_BOTH));
-$audits=array_filter(MarketSim\IntegrityAudit::run($db))+array_filter(['price_bars_1m'=>MarketSim\HistoryBars::audit($db),'price_bars_1h'=>MarketSim\HistoryBars::auditHours($db),'fill_volume_1m'=>MarketSim\HistoryBars::auditVolume($db),'fact_trading_daily'=>MarketSim\Warehouse::audit($db)]);
+$audits=array_filter(MarketSim\IntegrityAudit::run($db))+array_filter(MarketSim\Derived::audit($db));
 printf("\nRTO: restore %.1f s + redo %.1f s = %.1f s | RPO: %s\n",$restored-$started,$done-$restored,$done-$started,$diff?'DATA DIFFERS':'0 (every committed transaction before the mistake recovered)');
 echo 'tables identical to before the mistake: ',count($truth)-count($diff),'/',count($truth),$diff?' — differ: '.implode(', ',$diff):'',"\n";
 echo 'audits: ',$audits?json_encode($audits):'all 0',"\n";
