@@ -14,7 +14,7 @@ flowchart LR
   B --> C[GameService<br/>總管]
   W[market-worker.php<br/>每 5 秒一次] --> C
   C --> D[TradingEngine<br/>下單與撮合]
-  D --> E[(MySQL<br/>26 張表、8 個觸發器)]
+  D --> E[(MySQL<br/>27 張表、11 個觸發器)]
 ```
 
 - **網站**：使用者按買進，瀏覽器呼叫 `public/game-api.php`。

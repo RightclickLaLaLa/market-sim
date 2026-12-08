@@ -67,8 +67,8 @@ if ($days > 0) {
     $path = simulateHistory($r, $symbols, $sectors, $p0, $p1, $n, $from, $step);
 
     echo "4/4 寫入歷史報價並重建 K 線\n";
-    // 先關掉逐筆維護 K 線的觸發器，大量寫入完成後再整批重建，速度快很多。
-    $db->exec('DROP TRIGGER IF EXISTS prices_ai');
+    // 大量寫入時跳過逐筆重算 K 線的觸發器（@market_bulk），寫完再整批重建，速度快很多。
+    $db->exec('SET @market_bulk=1');
     try {
         $db->tx(function () use ($db, $from, $symbols, $p0): void {
             $bid = $db->insert('market_batches', ['competition_id' => 1, 'slot_at' => $from->format('Y-m-d H:i:s')]);
@@ -95,6 +95,7 @@ if ($days > 0) {
             $db->run('UPDATE prices SET change_bps=? WHERE batch_id=? AND symbol=?', [(int)round(($p1[$s] - $prev[$s]) * 10000 / $prev[$s]), (int)$first['id'], $s]);
         }
     } finally {
+        $db->exec('SET @market_bulk=NULL');
         Schema::migrate($db);
         Derived::rebuild($db);
     }

@@ -26,7 +26,7 @@ function upgradeOldDatabase(Db $db): void {
         ];
         $new = array_diff($tables(), array_map(fn($t) => "old_$t", $old));
         foreach ([...array_diff($new, ['competitions']), 'competitions'] as $t) {
-            if (!in_array($t, $old, true)) continue;
+            if (!in_array($t, $old, true) || $t === 'price_bars_1h') continue; // 時 K 由 bin/setup.php 從分 K 重建
             $map = $special[$t] ?? [];
             foreach (array_intersect($columns($t), $columns("old_$t")) as $c) $map[$c] ??= "`$c`";
             $db->run("INSERT INTO `$t`(" . implode(',', array_map(fn($c) => "`$c`", array_keys($map))) . ') SELECT ' . implode(',', $map) . " FROM `old_$t` o");
@@ -35,8 +35,8 @@ function upgradeOldDatabase(Db $db): void {
         // 合併成一張的表
         $db->exec('UPDATE game_events e JOIN old_market_interventions i ON i.event_id=e.id SET e.actor_user_id=i.actor_user_id,e.api_key_id=i.api_key_id,e.idempotency_key=i.idempotency_key,e.request_hash=i.request_hash,
             e.reason=i.reason,e.cancelled_at=i.cancelled_at,e.cancelled_by_user_id=i.cancelled_by_user_id,e.cancel_reason=i.cancel_reason');
-        $db->exec('INSERT INTO price_bars(competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,volume,fills)
-            SELECT competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,COALESCE(volume,0),COALESCE(fills,0) FROM old_price_bars_1m LEFT JOIN old_fill_volume_1m USING(competition_id,symbol,bucket_at)');
+        $db->exec('INSERT INTO price_bars(competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,volume,fills)
+            SELECT competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,COALESCE(volume,0),COALESCE(fills,0) FROM old_price_bars_1m LEFT JOIN old_fill_volume_1m USING(competition_id,symbol,bucket_at)');
         $db->exec("INSERT INTO audit_log(category,user_id,api_key_id,order_id,meta,created_at) SELECT * FROM (
             SELECT 'login' category,user_id,NULL api_key_id,NULL order_id,JSON_OBJECT('kind',kind,'device',device) meta,created_at FROM old_login_log
             UNION ALL SELECT 'agent',user_id,api_key_id,order_id,JSON_OBJECT('resource',resource,'method',method,'status_code',status_code),created_at FROM old_agent_audit

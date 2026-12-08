@@ -205,6 +205,7 @@ python tests/public-policy.py $php
 & $php tests/agent.php
 & $php tests/history.php
 & $php tests/history-bars.php
+& $php tests/history-equivalence.php   # 需要有幾天報價的測試庫：先跑 bin/reset-market.php --confirm=market_sim_test --history-days=30
 python tests/history-http.py $php
 & $php tests/trading.php
 & $php tests/reset-clock.php

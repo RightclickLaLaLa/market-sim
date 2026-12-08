@@ -89,8 +89,12 @@ final class CorporateActions {
         }
 
         // 所有以這檔股票計價的數字換成新單位
-        $quotes = $db->run('UPDATE prices SET price_cents=price_cents*?,fair_cents=fair_cents*?,anchor_cents=anchor_cents*? WHERE symbol=?', [$ratio, $ratio, $ratio, $symbol]);
+        // 整段歷史一起乘上倍數：跳過逐筆重算的觸發器，分 K 直接換算，時 K 由分 K 重算（成交量才會等於分鐘加總）
+        $db->exec('SET @market_bulk=1');
+        try { $quotes = $db->run('UPDATE prices SET price_cents=price_cents*?,fair_cents=fair_cents*?,anchor_cents=anchor_cents*? WHERE symbol=?', [$ratio, $ratio, $ratio, $symbol]); }
+        finally { $db->exec('SET @market_bulk=NULL'); }
         $db->run('UPDATE price_bars SET open_cents=open_cents*?,high_cents=high_cents*?,low_cents=low_cents*?,close_cents=close_cents*?,volume=volume DIV ? WHERE symbol=?', [$ratio, $ratio, $ratio, $ratio, $ratio, $symbol]);
+        Derived::rebuildHours($db, $symbol);
         $db->run('UPDATE daily_reference SET ref_cents=ref_cents*? WHERE symbol=?', [$ratio, $symbol]);
         $db->run('UPDATE companies SET initial_price_cents=initial_price_cents*?,long_run_cents=long_run_cents*?,shares_outstanding=shares_outstanding DIV ? WHERE symbol=?', [$ratio, $ratio, $ratio, $symbol]);
         return ['action_id' => $action, 'symbol' => $symbol, 'ratio' => $ratio, 'price_before_cents' => $price, 'price_after_cents' => $price * $ratio, 'cancelled_orders' => $cancelled, 'accounts' => count($accounts),

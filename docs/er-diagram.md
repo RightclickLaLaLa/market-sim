@@ -1,6 +1,6 @@
 # ER 圖（由 bin/er-diagram.php 依實際資料庫產生）
 
-資料庫 `market_sim_test`：26 張表、55 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
+資料庫 `market_sim_test`：27 張表、57 個外鍵。PK＝主鍵、FK＝外鍵、UK＝唯一鍵。
 
 ```mermaid
 erDiagram
@@ -45,6 +45,8 @@ erDiagram
     companies ||--o{ positions : "symbol"
     competitions ||--o{ price_bars : "competition_id"
     companies ||--o{ price_bars : "symbol"
+    competitions ||--o{ price_bars_1h : "competition_id"
+    companies ||--o{ price_bars_1h : "symbol"
     market_batches ||--o{ prices : "batch_id"
     companies ||--o{ prices : "symbol"
     game_rounds ||--o{ round_entries : "round_id"
@@ -265,6 +267,22 @@ erDiagram
         smallint n
         datetime first_at
         datetime last_at
+        tinyint gap_inside
+        bigint volume
+        int fills
+    }
+    price_bars_1h {
+        int competition_id PK,FK
+        varchar symbol PK,FK
+        datetime bucket_at PK
+        int open_cents
+        int high_cents
+        int low_cents
+        int close_cents
+        smallint n
+        datetime first_at
+        datetime last_at
+        tinyint gap_inside
         bigint volume
         int fills
     }

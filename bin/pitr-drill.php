@@ -11,7 +11,7 @@ declare(strict_types=1);
 // Usage: php bin/pitr-drill.php [ticks=40]
 require dirname(__DIR__).'/src/game-bootstrap.php';
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
-const DERIVED=['price_bars','fact_trading_daily'];
+const DERIVED=['price_bars','price_bars_1h','fact_trading_daily'];
 
 $config=require(getenv('MARKET_DB_CONFIG')?:dirname(__DIR__).'/storage/db.local.php');
 $db=gameDb();$schema=(string)$db->query('SELECT DATABASE()')->fetchColumn();

@@ -1,4 +1,4 @@
--- 潮汐市場的 26 張資料表。金額一律是整數「分」，時間一律是 UTC。
+-- 潮汐市場的 27 張資料表。金額一律是整數「分」，時間一律是 UTC。
 -- 由 src/Schema.php 執行；每張表都是 IF NOT EXISTS，重跑不會動到資料。
 
 -- ===== 1. 競賽與帳號 =====
@@ -387,6 +387,28 @@ CREATE TABLE IF NOT EXISTS price_bars ( -- 一分鐘 K 線與成交量，由觸�
  n SMALLINT UNSIGNED NOT NULL, -- 報價筆數，一分鐘滿 12 筆
  first_at DATETIME NOT NULL,
  last_at DATETIME NOT NULL,
+ gap_inside BOOLEAN NOT NULL DEFAULT 0, -- 這一分鐘裡有兩筆相鄰報價隔超過 5 秒
+ volume BIGINT NOT NULL DEFAULT 0,
+ fills INT NOT NULL DEFAULT 0,
+ PRIMARY KEY (competition_id, symbol, bucket_at),
+ INDEX (competition_id, bucket_at),
+ FOREIGN KEY (competition_id) REFERENCES competitions(id),
+ FOREIGN KEY (symbol) REFERENCES companies(symbol),
+ CHECK (low_cents <= LEAST(open_cents, close_cents) AND high_cents >= GREATEST(open_cents, close_cents))
+);
+
+CREATE TABLE IF NOT EXISTS price_bars_1h ( -- 一小時 K 線，由同一小時的一分鐘 K 線彙總；看一個月以上的走勢讀這張
+ competition_id INT UNSIGNED,
+ symbol VARCHAR(8),
+ bucket_at DATETIME,
+ open_cents INT NOT NULL,
+ high_cents INT NOT NULL,
+ low_cents INT NOT NULL,
+ close_cents INT NOT NULL,
+ n SMALLINT UNSIGNED NOT NULL, -- 報價筆數，一小時滿 720 筆
+ first_at DATETIME NOT NULL,
+ last_at DATETIME NOT NULL,
+ gap_inside BOOLEAN NOT NULL DEFAULT 0, -- 這一小時裡有兩筆相鄰報價隔超過 5 秒
  volume BIGINT NOT NULL DEFAULT 0,
  fills INT NOT NULL DEFAULT 0,
  PRIMARY KEY (competition_id, symbol, bucket_at),

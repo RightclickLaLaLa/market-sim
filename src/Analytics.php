@@ -4,22 +4,45 @@ namespace MarketSim;
 
 use DateTimeImmutable;
 
-/** 由觸發器自動維護的兩張彙總表（K 線、資料倉儲）。這裡可以從原始資料重算，用來重建或檢查觸發器有沒有算錯。 */
+/** 由觸發器自動維護的彙總表（分 K、時 K、資料倉儲）。這裡可以從原始資料重算，用來重建或檢查觸發器有沒有算錯。 */
 final class Derived {
     private const MINUTE = "CAST(DATE_FORMAT(%s,'%%Y-%%m-%%d %%H:%%i:00') AS DATETIME)";
+    private const HOUR = "CAST(DATE_FORMAT(bucket_at,'%Y-%m-%d %H:00:00') AS DATETIME)";
+    private const BAR = 'competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,fills';
 
-    /** 資料表 => [要比對的欄位, 從原始資料重算的 SQL] */
-    private static function tables(): array {
-        [$quoteMinute, $fillMinute] = [sprintf(self::MINUTE, 'slot_at'), sprintf(self::MINUTE, 'created_at')];
+    /**
+     * 資料表 => [要比對的欄位, 從原始資料重算的 SQL]。照順序重建：時 K 由分 K 彙總。
+     * 成交量（volume）不比對：合股時已存的成交量用整數除法換成新單位，和重算的小數不會完全相同。
+     */
+    private static function tables(?string $symbol = null): array {
+        [$quoteMinute, $fillMinute] = [sprintf(self::MINUTE, 'b.slot_at'), sprintf(self::MINUTE, 'created_at')];
+        $only = fn(string $column) => $symbol === null ? '1' : "$column=" . "'" . preg_replace('/[^A-Z0-9]/', '', $symbol) . "'";
         $side = fn(string $side, string $party) => "SELECT competition_id,trade_date,symbol,'$side' side,trader_type({$side}_instruction_id) trader_type,quantity,price_cents*quantity amount,{$party}_fee_cents fee FROM trade_fills";
+        // 只有成交、沒有報價的分鐘：開高低收是那一分鐘第一筆成交的價格（和觸發器一樣）
+        $fills = "SELECT competition_id,symbol,$fillMinute bucket_at,SUM(quantity) volume,COUNT(*) fills,CAST(SUBSTRING_INDEX(GROUP_CONCAT(price_cents ORDER BY id),',',1) AS SIGNED) price,
+            CAST(MIN(created_at) AS DATETIME) at FROM trade_fills WHERE {$only('symbol')} GROUP BY competition_id,symbol,bucket_at";
+        $quotes = "SELECT competition_id,symbol,bucket_at,CAST(SUBSTRING_INDEX(GROUP_CONCAT(price_cents ORDER BY slot_at),',',1) AS SIGNED) open_cents,MAX(price_cents) high_cents,MIN(price_cents) low_cents,
+            CAST(SUBSTRING_INDEX(GROUP_CONCAT(price_cents ORDER BY slot_at DESC),',',1) AS SIGNED) close_cents,COUNT(*) n,MIN(slot_at) first_at,MAX(slot_at) last_at,
+            COALESCE(MAX(TIMESTAMPDIFF(SECOND,prev_at,slot_at)>5),0) gap_inside
+            FROM (SELECT b.competition_id,p.symbol,$quoteMinute bucket_at,b.slot_at,p.price_cents,LAG(b.slot_at) OVER (PARTITION BY b.competition_id,p.symbol,$quoteMinute ORDER BY b.slot_at) prev_at
+                  FROM market_batches b JOIN prices p ON p.batch_id=b.id WHERE {$only('p.symbol')}) r GROUP BY competition_id,symbol,bucket_at";
+        $hour = self::HOUR;
         return [
-            'price_bars' => ['competition_id,symbol,bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,fills', "SELECT q.*,COALESCE(v.volume,0) volume,COALESCE(v.fills,0) fills FROM (
-                SELECT b.competition_id,p.symbol,$quoteMinute bucket_at,CAST(SUBSTRING_INDEX(GROUP_CONCAT(p.price_cents ORDER BY b.slot_at),',',1) AS SIGNED) open_cents,MAX(p.price_cents) high_cents,MIN(p.price_cents) low_cents,
-                    CAST(SUBSTRING_INDEX(GROUP_CONCAT(p.price_cents ORDER BY b.slot_at DESC),',',1) AS SIGNED) close_cents,COUNT(*) n,MIN(slot_at) first_at,MAX(slot_at) last_at
-                FROM market_batches b JOIN prices p ON p.batch_id=b.id GROUP BY b.competition_id,p.symbol,bucket_at) q
-                LEFT JOIN (SELECT competition_id,symbol,$fillMinute bucket_at,SUM(quantity) volume,COUNT(*) fills FROM trade_fills GROUP BY competition_id,symbol,bucket_at) v USING(competition_id,symbol,bucket_at)"],
+            'price_bars' => [self::BAR, "SELECT q.*,COALESCE(v.volume,0) volume,COALESCE(v.fills,0) fills FROM ($quotes) q LEFT JOIN ($fills) v USING(competition_id,symbol,bucket_at)",
+                // 重建時再補上只有成交的分鐘（已經有報價的分鐘不動）
+                "SELECT competition_id,symbol,bucket_at,price,price,price,price,0,at,at,0,fills,volume FROM ($fills) v ON DUPLICATE KEY UPDATE n=price_bars.n"],
+            // 時 K：同一小時有報價的分鐘彙總；只有成交的小時照觸發器的規則補一列
+            'price_bars_1h' => [self::BAR, "SELECT a.competition_id,a.symbol,a.bucket_at,COALESCE(q.o,a.o) open_cents,COALESCE(q.h,a.h) high_cents,COALESCE(q.l,a.l) low_cents,COALESCE(q.c,a.c) close_cents,
+                COALESCE(q.n,0) n,COALESCE(q.f,a.f) first_at,COALESCE(q.z,a.z) last_at,COALESCE(q.g,0) gap_inside,a.vol volume,a.fl fills
+                FROM (SELECT competition_id,symbol,$hour bucket_at,SUM(volume) vol,SUM(fills) fl,MIN(open_cents) o,MAX(high_cents) h,MIN(low_cents) l,MIN(close_cents) c,MIN(first_at) f,MAX(last_at) z
+                      FROM price_bars WHERE {$only('symbol')} GROUP BY competition_id,symbol,$hour) a
+                LEFT JOIN (SELECT competition_id,symbol,hr bucket_at,CAST(SUBSTRING_INDEX(GROUP_CONCAT(open_cents ORDER BY m),',',1) AS SIGNED) o,MAX(high_cents) h,MIN(low_cents) l,
+                      CAST(SUBSTRING_INDEX(GROUP_CONCAT(close_cents ORDER BY m DESC),',',1) AS SIGNED) c,SUM(n) n,MIN(first_at) f,MAX(last_at) z,MAX(gap_inside OR COALESCE(TIMESTAMPDIFF(SECOND,prev_last,first_at)>5,0)) g
+                      FROM (SELECT competition_id,symbol,$hour hr,bucket_at m,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,
+                                   LAG(last_at) OVER (PARTITION BY competition_id,symbol,$hour ORDER BY bucket_at) prev_last FROM price_bars WHERE n>0 AND {$only('symbol')}) x
+                      GROUP BY competition_id,symbol,hr) q USING(competition_id,symbol,bucket_at)"],
             'fact_trading_daily' => ['competition_id,trade_date,symbol,side,trader_type,fills,quantity,turnover_cents,fee_cents', "SELECT competition_id,trade_date,symbol,side,trader_type,COUNT(*) fills,SUM(quantity) quantity,SUM(amount) turnover_cents,SUM(fee) fee_cents
-                FROM ({$side('buy', 'buyer')} UNION ALL {$side('sell', 'seller')}) x GROUP BY competition_id,trade_date,symbol,side,trader_type"],
+                FROM ({$side('buy', 'buyer')} UNION ALL {$side('sell', 'seller')}) x WHERE {$only('symbol')} GROUP BY competition_id,trade_date,symbol,side,trader_type"],
         ];
     }
 
@@ -27,38 +50,56 @@ final class Derived {
         $db->tx(function () use ($db): void {
             $db->lockMarket();
             foreach (self::tables() as $table => [$columns, $sql]) {
-                $columns .= $table === 'price_bars' ? ',volume' : '';
-                $db->run("DELETE FROM $table");
-                $db->run("INSERT INTO $table($columns) SELECT $columns FROM ($sql) t");
+                self::refill($db, $table, $columns, $sql, '1');
+                if ($extra = self::tables()[$table][2] ?? null) $db->run("INSERT INTO $table($columns,volume) $extra");
             }
         });
     }
 
-    /** 每張表有幾列和重算的結果不同（正常是 0）。 */
+    /** 合股後只重算這檔股票的時 K（分 K 已經直接換算，時 K 的成交量要等於分鐘加總）。呼叫端要在交易裡。 */
+    public static function rebuildHours(Db $db, string $symbol): void {
+        [$columns, $sql] = self::tables($symbol)['price_bars_1h'];
+        self::refill($db, 'price_bars_1h', $columns, $sql, 'symbol=' . $db->quote($symbol));
+    }
+
+    private static function refill(Db $db, string $table, string $columns, string $sql, string $where): void {
+        $columns .= $table === 'fact_trading_daily' ? '' : ',volume';
+        $db->run("DELETE FROM $table WHERE $where");
+        $db->run("INSERT INTO $table($columns) SELECT $columns FROM ($sql) t");
+    }
+
+    /** 每張表有幾列和重算的結果不同（正常是 0）。K 線只比有報價的列。 */
     public static function audit(Db $db): array {
         $out = [];
         foreach (self::tables() as $table => [$columns, $sql]) {
-            $saved = "SELECT $columns FROM $table" . ($table === 'price_bars' ? ' WHERE n>0' : '');
-            $out[$table] = $db->value("WITH fresh AS (SELECT $columns FROM ($sql) t),saved AS ($saved)
+            $bars = str_starts_with($table, 'price_bars');
+            $saved = "SELECT $columns FROM $table" . ($bars ? ' WHERE n>0' : '');
+            $out[$table] = $db->value("WITH fresh AS (SELECT $columns FROM ($sql) t" . ($bars ? ' WHERE n>0' : '') . "),saved AS ($saved)
                 SELECT COUNT(*) FROM ((SELECT * FROM fresh EXCEPT SELECT * FROM saved) UNION ALL (SELECT * FROM saved EXCEPT SELECT * FROM fresh)) diff");
         }
         return $out;
     }
 }
 
-/** 走勢圖資料：把報價依時間分組成 K 線（開高低收、成交量）。1 分鐘以上讀 price_bars，更細的讀原始報價。 */
+/**
+ * 走勢圖資料：把報價依時間分組成 K 線（開高低收、筆數、成交量）與缺口。
+ * 間隔 1 分鐘以上走三層：頭尾不完整的分鐘讀原始報價，中間完整的分鐘讀 price_bars，間隔是整小時時，完整的小時讀 price_bars_1h。
+ * 結果和直接掃原始報價（$useBars=false，測試用）逐欄位相同，缺口也精確到每一筆報價。
+ */
 final class HistoryService {
     private const INTERVALS = [5, 30, 60, 300, 900, 3600, 86400];
     private const MAX_POINTS = 1200;
-    public function __construct(private Db $db) {}
+    public function __construct(private Db $db, private bool $useBars = true) {}
 
     public function query(array $input, ?DateTimeImmutable $now = null): array {
         $now ??= \utcNow();
         [$symbol, $interval, $all, $from, $to] = $this->parse($input);
         $isIndex = $symbol === CompanyProfiles::INDEX_SYMBOL;
         if (!$isIndex && !$this->db->row('SELECT 1 FROM companies WHERE symbol=?', [$symbol])) throw new GameError('股票代碼不存在。', 'unknown_symbol', 404);
-        $bounds = $this->db->row('SELECT MIN(first_at) first,MAX(last_at) last FROM price_bars WHERE competition_id=1 AND symbol=? AND n>0', [$isIndex ? $this->db->value('SELECT MIN(symbol) FROM companies') : $symbol]);
-        [$first, $last] = $bounds['first'] ? [utc($bounds['first']), utc($bounds['last'])] : [null, null];
+        // 最早、最晚的報價：沿主鍵各讀一列，不掃整段歷史
+        $probe = $isIndex ? $this->db->value('SELECT MIN(symbol) FROM companies') : $symbol;
+        $edge = fn(string $column, string $order) => $this->db->value("SELECT $column FROM price_bars WHERE competition_id=1 AND symbol=? AND n>0 ORDER BY bucket_at $order LIMIT 1", [$probe]);
+        [$first, $last] = ($f = $edge('first_at', 'ASC')) ? [utc($f), utc($edge('last_at', 'DESC'))] : [null, null];
         if ($all) [$from, $to] = [$first, $last];
         $seconds = $interval ?? $this->automatic($from, $to);
         if ($from && $this->buckets($from, $to, $seconds) > self::MAX_POINTS) throw new HistoryIntervalError($this->automatic($from, $to));
@@ -67,45 +108,149 @@ final class HistoryService {
             'points' => [], 'gaps' => [], 'gap_count' => 0, 'gaps_truncated' => false, 'has_partial_bar' => false, 'events' => [], 'server_time' => stamp($now, DATE_ATOM)];
         if (!$from || !$first || $from > $last || $to < $first) return $result;
 
-        [$source, $args] = $this->source($isIndex ? null : $symbol, $from, $to, $seconds >= 60);
-        // 缺口：和前一筆相差超過 5 秒，或這一分鐘裡少了幾筆報價
-        $gap = $isIndex ? '0' : 'COALESCE(TIMESTAMPDIFF(SECOND,prev,f)>5,0) OR TIMESTAMPDIFF(SECOND,f,z)>(n-1)*5';
-        $series = "WITH s AS ($source),g AS (SELECT s.*,FLOOR((UNIX_TIMESTAMP(t)+28800)/$seconds)*$seconds-28800 bucket,LAG(z) OVER (ORDER BY t) prev FROM s)";
-        foreach ($this->db->rows("$series SELECT bucket,SUBSTRING_INDEX(GROUP_CONCAT(o ORDER BY t),',',1) o,MAX(h) h,MIN(l) l,SUBSTRING_INDEX(GROUP_CONCAT(c ORDER BY t DESC),',',1) c,
-                SUM(n) n,SUM(v) v,MIN(f) f,MAX(z) z,MAX($gap) gap FROM g GROUP BY bucket ORDER BY bucket", $args) as $b) {
+        $bars = $this->useBars && $seconds % 60 === 0;
+        if ($isIndex) [$rows, $gaps, $volume] = [$this->index($from, $to, $seconds, $bars), [], []];
+        else {
+            [$rows, $gaps] = $bars ? $this->fromBars($symbol, $from, $to, $seconds) : $this->fromQuotes($symbol, $from, $to, $seconds);
+            $volume = $this->volume($symbol, $from, $to, $seconds, $bars);
+        }
+        foreach ($rows as $b) {
             $start = (int)$b['bucket'];
             $end = $start + $seconds;
             $incomplete = $from->getTimestamp() > $start || min($to->getTimestamp(), utc($b['z'])->getTimestamp()) < $end - 5 || $now->getTimestamp() < $end || $b['n'] < intdiv($seconds, 5);
             $result['points'][] = ['at' => gmdate(DATE_ATOM, $start), 'open_cents' => (int)$b['o'], 'high_cents' => (int)$b['h'], 'low_cents' => (int)$b['l'], 'close_cents' => (int)$b['c'], 'count' => (int)$b['n'],
-                'first_at' => iso($b['f']), 'last_at' => iso($b['z']), 'gap_before' => (bool)$b['gap'], 'incomplete' => $incomplete, 'volume' => (int)round((float)$b['v'])];
+                'first_at' => iso($b['f']), 'last_at' => iso($b['z']), 'gap_before' => (bool)$b['gap'], 'incomplete' => $incomplete, 'volume' => $volume[$start] ?? 0];
             $result['has_partial_bar'] = $result['has_partial_bar'] || $incomplete;
         }
-        $gaps = $this->db->rows("$series SELECT IF(TIMESTAMPDIFF(SECOND,prev,f)>5,prev,f) a,IF(TIMESTAMPDIFF(SECOND,prev,f)>5,f,z) b,COUNT(*) OVER () total FROM g WHERE $gap ORDER BY t LIMIT " . self::MAX_POINTS, $args);
-        $result['gaps'] = array_map(fn($g) => ['from' => iso($g['a']), 'to' => iso($g['b'])], $gaps);
-        $result['gap_count'] = $gaps[0]['total'] ?? 0;
-        $result['gaps_truncated'] = $result['gap_count'] > self::MAX_POINTS;
+        $result['gap_count'] = count($gaps);
+        $result['gaps_truncated'] = count($gaps) > self::MAX_POINTS;
+        $result['gaps'] = array_map(fn($g) => ['from' => iso($g[0]), 'to' => iso($g[1])], array_slice($gaps, 0, self::MAX_POINTS));
         $result['events'] = $this->events($isIndex ? null : $symbol, $from, $to);
         return $result;
     }
 
-    /** 不管是個股或指數、分鐘或 5 秒，都整理成一樣的欄位：時間 t、開高低收 o h l c、筆數 n、成交量 v、第一筆 f、最後一筆 z。 */
-    private function source(?string $symbol, DateTimeImmutable $from, DateTimeImmutable $to, bool $minutes): array {
-        $range = [stamp($from, $minutes ? 'Y-m-d H:i:00' : 'Y-m-d H:i:s.u'), stamp($to, 'Y-m-d H:i:s.u')];
-        if ($symbol !== null) {
-            if ($minutes) return ['SELECT bucket_at t,open_cents o,high_cents h,low_cents l,close_cents c,n,volume v,first_at f,last_at z FROM price_bars WHERE competition_id=1 AND symbol=? AND n>0 AND bucket_at BETWEEN ? AND ?', [$symbol, ...$range]];
-            // 合股前的成交是舊單位，除以之後的合股倍數
-            $ratio = 'COALESCE((SELECT ROUND(EXP(SUM(LN(ratio)))) FROM corporate_actions WHERE symbol=f.symbol AND last_fill_id>=f.id),1)';
-            return ["SELECT slot_at t,price_cents o,price_cents h,price_cents l,price_cents c,1 n,slot_at f,slot_at z,
-                (SELECT SUM(quantity/$ratio) FROM trade_fills f WHERE f.competition_id=1 AND f.symbol=p.symbol AND f.created_at>=b.slot_at AND f.created_at<b.slot_at+INTERVAL 5 SECOND) v
-                FROM market_batches b JOIN prices p ON p.batch_id=b.id WHERE b.competition_id=1 AND p.symbol=? AND b.slot_at BETWEEN ? AND ?", [$symbol, ...$range]];
+    /** 一段時間依間隔分組的 SQL 式子（台北時間對齊，所以日 K 從台北的午夜開始）。 */
+    private static function bucket(string $column, int $seconds): string { return "FLOOR((UNIX_TIMESTAMP($column)+28800)/$seconds)*$seconds-28800"; }
+
+    /** 對照組：直接掃範圍內每一筆報價。LAG 在分組之前算，所以 K 線裡面的缺口也看得到。 */
+    private function fromQuotes(string $symbol, DateTimeImmutable $from, DateTimeImmutable $to, int $seconds): array {
+        $raw = 'WITH raw AS (SELECT b.slot_at t,p.price_cents v,' . self::bucket('b.slot_at', $seconds) . ' bucket,LAG(b.slot_at) OVER (ORDER BY b.slot_at) prev
+            FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at BETWEEN CAST(? AS DATETIME(6)) AND CAST(? AS DATETIME(6)))';
+        $args = [$symbol, stamp($from, 'Y-m-d H:i:s.u'), stamp($to, 'Y-m-d H:i:s.u')];
+        $rows = $this->db->rows("$raw SELECT bucket,SUBSTRING_INDEX(GROUP_CONCAT(v ORDER BY t),',',1) o,MAX(v) h,MIN(v) l,SUBSTRING_INDEX(GROUP_CONCAT(v ORDER BY t DESC),',',1) c,
+            COUNT(*) n,MIN(t) f,MAX(t) z,COALESCE(MAX(TIMESTAMPDIFF(SECOND,prev,t)>5),0) gap FROM raw GROUP BY bucket ORDER BY bucket", $args);
+        $gaps = array_map(fn($g) => [$g['prev'], $g['t']], $this->db->rows("$raw SELECT prev,t FROM raw WHERE TIMESTAMPDIFF(SECOND,prev,t)>5 ORDER BY t", $args));
+        return [$rows, $gaps];
+    }
+
+    /**
+     * 同樣的結果，改由「單位」組成：頭尾不完整的分鐘（原始報價）、完整的分鐘（price_bars）、完整的小時（price_bars_1h）。
+     * 每個單位只落在一根 K 線裡。單位之間的缺口用 LAG 看相鄰單位；單位裡的缺口只有 gap_inside 標記的單位才回原始報價，
+     * 而且把這些單位併成幾段時間，用一個「多段範圍」條件一次讀完（2026-12-02 的教訓：逐一子查詢用不到範圍索引）。
+     */
+    private function fromBars(string $symbol, DateTimeImmutable $from, DateTimeImmutable $to, int $seconds): array {
+        $fromSec = $from->getTimestamp() + ((int)$from->format('u') > 0 ? 1 : 0);
+        $toSec = $to->getTimestamp();
+        $at = fn(int $ts) => gmdate('Y-m-d H:i:s', $ts);
+        $minute = "CAST(DATE_FORMAT(b.slot_at,'%Y-%m-%d %H:%i:00') AS DATETIME)";
+        $edge = fn(int $lo, int $hi) => ["SELECT bucket_at,CAST(SUBSTRING_INDEX(GROUP_CONCAT(v ORDER BY t),',',1) AS SIGNED) open_cents,MAX(v) high_cents,MIN(v) low_cents,
+            CAST(SUBSTRING_INDEX(GROUP_CONCAT(v ORDER BY t DESC),',',1) AS SIGNED) close_cents,COUNT(*) n,MIN(t) first_at,MAX(t) last_at,COALESCE(MAX(TIMESTAMPDIFF(SECOND,prev,t)>5),0) gap_inside,60 span
+            FROM (SELECT $minute bucket_at,b.slot_at t,p.price_cents v,LAG(b.slot_at) OVER (PARTITION BY $minute ORDER BY b.slot_at) prev
+                  FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND b.slot_at BETWEEN ? AND ?) e GROUP BY bucket_at", [$symbol, $at($lo), $at($hi)]];
+        $stored = fn(string $table, int $span, int $lo, int $hi) => ["SELECT bucket_at,open_cents,high_cents,low_cents,close_cents,n,first_at,last_at,gap_inside,$span span
+            FROM $table WHERE competition_id=1 AND symbol=? AND n>0 AND bucket_at>=? AND bucket_at<?", [$symbol, $at($lo), $at($hi)]];
+        $units = [];
+        [$innerFrom, $innerEnd] = [intdiv($fromSec + 59, 60) * 60, intdiv($toSec + 1, 60) * 60];
+        if ($innerFrom < $innerEnd) {
+            [$hourFrom, $hourEnd] = [intdiv($innerFrom + 3599, 3600) * 3600, intdiv($innerEnd, 3600) * 3600];
+            $units[] = $edge($fromSec, $innerFrom - 1);
+            if ($seconds % 3600 === 0 && $hourFrom < $hourEnd) array_push($units, $stored('price_bars', 60, $innerFrom, $hourFrom), $stored('price_bars_1h', 3600, $hourFrom, $hourEnd), $stored('price_bars', 60, $hourEnd, $innerEnd));
+            else $units[] = $stored('price_bars', 60, $innerFrom, $innerEnd);
+            $units[] = $edge($innerEnd, $toSec);
+        } else $units[] = $edge($fromSec, $toSec);
+        $u = 'WITH u AS (' . implode(' UNION ALL ', array_column($units, 0)) . '),ul AS (SELECT u.*,' . self::bucket('bucket_at', $seconds) . ' bucket,LAG(last_at) OVER (ORDER BY bucket_at) prev FROM u)';
+        $args = array_merge(...array_column($units, 1));
+        // 開盤、收盤：把「第幾分鐘」和價格併成一個整數取最小、最大，比 GROUP_CONCAT 排序快。
+        // 有缺口的單位順便列在 gap_units（之前的最後一筆|這個單位的第一筆|單位開始|分或時|單位裡有沒有缺口），不必再算一次。
+        $this->db->exec('SET SESSION group_concat_max_len=1048576');
+        $key = 'UNIX_TIMESTAMP(bucket_at) DIV 60*10000000000';
+        $between = 'COALESCE(TIMESTAMPDIFF(SECOND,prev,first_at)>5,0)';
+        $rows = $this->db->rows("$u SELECT bucket,MIN($key+open_cents) MOD 10000000000 o,MAX(high_cents) h,MIN(low_cents) l,MAX($key+close_cents) MOD 10000000000 c,
+            SUM(n) n,MIN(first_at) f,MAX(last_at) z,MAX(gap_inside OR $between) gap,
+            GROUP_CONCAT(IF(gap_inside OR $between,CONCAT_WS('|',IF($between,prev,''),first_at,UNIX_TIMESTAMP(bucket_at),span,gap_inside),NULL) ORDER BY bucket_at) gap_units
+            FROM ul GROUP BY bucket ORDER BY bucket", $args);
+
+        // 缺口：單位之間直接得到；單位裡面的，依單位（分或時）分段回原始報價找
+        $gaps = [];
+        $ranges = [60 => [], 3600 => []];
+        foreach (array_filter(array_column($rows, 'gap_units')) as $list) foreach (explode(',', $list) as $item) {
+            [$prev, $firstAt, $unitAt, $span, $inside] = explode('|', $item);
+            if ($prev !== '') $gaps[] = [$prev, $firstAt];
+            if (!$inside) continue;
+            $span = (int)$span;
+            [$lo, $hi] = [max($fromSec, (int)$unitAt), min($toSec, (int)$unitAt + $span - 1)];
+            $r = &$ranges[$span];
+            if ($r && end($r)[1] + 1 >= $lo) $r[array_key_last($r)][1] = $hi; else $r[] = [$lo, $hi];
+            unset($r);
         }
-        // 指數 = 全部公司市值 ÷ 起始市值 × 1000 點
-        $index = fn(string $price) => 'ROUND(' . CompanyProfiles::INDEX_BASE * 100 . "*SUM(shares_outstanding*$price)/(SELECT SUM(shares_outstanding*initial_price_cents) FROM companies))";
-        [$open, $close, $time, $rest] = $minutes
-            ? ['open_cents', 'close_cents', 'bucket_at', 'MIN(n) n,MIN(first_at) f,MAX(last_at) z FROM price_bars JOIN companies USING(symbol) WHERE competition_id=1 AND n>0']
-            : ['price_cents', 'price_cents', 'slot_at', '1 n,slot_at f,slot_at z FROM market_batches b JOIN prices p ON p.batch_id=b.id JOIN companies USING(symbol) WHERE competition_id=1'];
-        return ["SELECT $time t,{$index($open)} o,GREATEST({$index($open)},{$index($close)}) h,LEAST({$index($open)},{$index($close)}) l,{$index($close)} c,0 v,$rest AND $time BETWEEN ? AND ?
-            GROUP BY $time HAVING COUNT(*)=(SELECT COUNT(*) FROM companies)", $range];
+        foreach ([60 => '%Y-%m-%d %H:%i', 3600 => '%Y-%m-%d %H'] as $span => $unit) {
+            if (!$ranges[$span]) continue;
+            $where = implode(' OR ', array_fill(0, count($ranges[$span]), 'b.slot_at BETWEEN ? AND ?'));
+            $rangeArgs = array_merge(...array_map(fn($r) => [$at($r[0]), $at($r[1])], $ranges[$span]));
+            foreach ($this->db->rows("SELECT prev,t FROM (SELECT b.slot_at t,LAG(b.slot_at) OVER (PARTITION BY DATE_FORMAT(b.slot_at,'$unit') ORDER BY b.slot_at) prev
+                    FROM market_batches b JOIN prices p ON p.batch_id=b.id AND p.symbol=? WHERE b.competition_id=1 AND ($where)) x WHERE TIMESTAMPDIFF(SECOND,prev,t)>5", [$symbol, ...$rangeArgs]) as $g) $gaps[] = [$g['prev'], $g['t']];
+        }
+        usort($gaps, fn($a, $b) => strcmp($a[1], $b[1]));
+        return [$rows, $gaps];
+    }
+
+    /**
+     * 每根 K 線的成交股數：成交時間落在 [from, to] 的成交，換成合股後的單位。
+     * 走 K 線時，完整的分鐘（或小時）讀 K 線表已加總的成交量，只有頭尾不完整的部分讀成交紀錄。
+     */
+    private function volume(string $symbol, DateTimeImmutable $from, DateTimeImmutable $to, int $seconds, bool $bars): array {
+        $ratio = 'COALESCE((SELECT ROUND(EXP(SUM(LN(ratio)))) FROM corporate_actions WHERE symbol=f.symbol AND last_fill_id>=f.id),1)';
+        $tape = fn(string $lo, string $hi, string $op) => ["SELECT created_at t,quantity/$ratio q FROM trade_fills f WHERE competition_id=1 AND symbol=? AND created_at>=CAST(? AS DATETIME(6)) AND created_at$op CAST(? AS DATETIME(6))", [$symbol, $lo, $hi]];
+        $stored = fn(string $table, int $lo, int $hi) => ["SELECT bucket_at t,volume q FROM $table WHERE competition_id=1 AND symbol=? AND bucket_at>=? AND bucket_at<?", [$symbol, gmdate('Y-m-d H:i:s', $lo), gmdate('Y-m-d H:i:s', $hi)]];
+        [$lo, $hi] = [stamp($from, 'Y-m-d H:i:s.u'), stamp($to, 'Y-m-d H:i:s.u')];
+        $us = fn(DateTimeImmutable $d) => $d->getTimestamp() * 1000000 + (int)$d->format('u');
+        // 一分鐘算完整：它的第一毫秒和最後一毫秒都在範圍內（成交時間精確到毫秒）
+        [$innerFrom, $innerEnd] = [intdiv($us($from) + 59999999, 60000000) * 60, intdiv($us($to) + 1000, 60000000) * 60];
+        if (!$bars || $innerFrom >= $innerEnd) $parts = [$tape($lo, $hi, '<=')];
+        else {
+            [$hourFrom, $hourEnd] = [intdiv($innerFrom + 3599, 3600) * 3600, intdiv($innerEnd, 3600) * 3600];
+            $parts = [$tape($lo, gmdate('Y-m-d H:i:s', $innerFrom), '<')];
+            if ($seconds % 3600 === 0 && $hourFrom < $hourEnd) array_push($parts, $stored('price_bars', $innerFrom, $hourFrom), $stored('price_bars_1h', $hourFrom, $hourEnd), $stored('price_bars', $hourEnd, $innerEnd));
+            else $parts[] = $stored('price_bars', $innerFrom, $innerEnd);
+            $parts[] = $tape(gmdate('Y-m-d H:i:s', $innerEnd), $hi, '<=');
+        }
+        $rows = $this->db->rows('SELECT ' . self::bucket('t', $seconds) . ' bucket,ROUND(SUM(q)) q FROM (' . implode(' UNION ALL ', array_column($parts, 0)) . ') v GROUP BY bucket', array_merge(...array_column($parts, 1)));
+        return array_map('intval', array_column($rows, 'q', 'bucket'));
+    }
+
+    /**
+     * 潮汐指數 = 全部公司市值 ÷ 起始市值 × 1000 點，只用十家都有報價的時間點。1 分鐘以上用分 K（整小時的間隔用時 K），
+     * 更細的用原始報價。指數只知道每個單位的開盤和收盤，所以高低點取各單位開收的最高、最低。
+     */
+    private function index(DateTimeImmutable $from, DateTimeImmutable $to, int $seconds, bool $bars): array {
+        $count = (int)$this->db->value('SELECT COUNT(*) FROM companies');
+        $at = fn(int $ts) => gmdate('Y-m-d H:i:s', $ts);
+        $stored = fn(string $table, int $lo, int $hi) => ["SELECT bucket_at t,SUM(c.shares_outstanding*open_cents) vo,SUM(c.shares_outstanding*close_cents) vc,MIN(n) n,MIN(first_at) f,MAX(last_at) z
+            FROM $table b JOIN companies c USING(symbol) WHERE b.competition_id=1 AND n>0 AND bucket_at>=? AND bucket_at<? GROUP BY bucket_at HAVING COUNT(*)=$count", [$at($lo), $at($hi)]];
+        if ($bars) {
+            // 分 K 取 bucket_at 在 [from 那一分鐘, to] 之間的整根
+            [$lo, $hi] = [intdiv($from->getTimestamp(), 60) * 60, intdiv($to->getTimestamp(), 60) * 60 + 60];
+            [$hourFrom, $hourEnd] = [intdiv($lo + 3599, 3600) * 3600, intdiv($hi, 3600) * 3600];
+            $units = $seconds % 3600 === 0 && $hourFrom < $hourEnd
+                ? [$stored('price_bars', $lo, $hourFrom), $stored('price_bars_1h', $hourFrom, $hourEnd), $stored('price_bars', $hourEnd, $hi)]
+                : [$stored('price_bars', $lo, $hi)];
+        } else $units = [["SELECT b.slot_at t,SUM(c.shares_outstanding*p.price_cents) vo,SUM(c.shares_outstanding*p.price_cents) vc,1 n,b.slot_at f,b.slot_at z
+            FROM market_batches b JOIN prices p ON p.batch_id=b.id JOIN companies c USING(symbol) WHERE b.competition_id=1 AND b.slot_at BETWEEN CAST(? AS DATETIME(6)) AND CAST(? AS DATETIME(6)) GROUP BY b.slot_at HAVING COUNT(*)=$count",
+            [stamp($from, 'Y-m-d H:i:s.u'), stamp($to, 'Y-m-d H:i:s.u')]]];
+        $idx = fn(string $v) => 'ROUND(' . CompanyProfiles::INDEX_BASE * 100 . "*$v/(SELECT SUM(shares_outstanding*initial_price_cents) FROM companies))";
+        return $this->db->rows('WITH s AS (' . implode(' UNION ALL ', array_column($units, 0)) . '),k AS (SELECT s.*,' . self::bucket('t', $seconds) . " bucket,{$idx('vo')} o,{$idx('vc')} c FROM s)
+            SELECT bucket,SUBSTRING_INDEX(GROUP_CONCAT(o ORDER BY t),',',1) o,MAX(GREATEST(o,c)) h,MIN(LEAST(o,c)) l,SUBSTRING_INDEX(GROUP_CONCAT(c ORDER BY t DESC),',',1) c,
+            SUM(n) n,MIN(f) f,MAX(z) z,0 gap FROM k GROUP BY bucket ORDER BY bucket", array_merge(...array_column($units, 1)));
     }
 
     /** 走勢圖上標示的新聞；指數只標全市場的新聞。 */
