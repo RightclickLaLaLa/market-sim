@@ -20,11 +20,11 @@ final class CompanyProfiles {
         return array_column($db->rows('SELECT symbol,shares_outstanding shares,volatility_pct,initial_price_cents FROM companies ORDER BY symbol'), null, 'symbol');
     }
 
-    /** 掛單厚度（%）：和市值的平方根成正比，平均是 100，限制在 40–250。 */
+    /** 掛單厚度（%）：和市值的平方根成正比，平均是 100，限制在 60–250（避免小盤股人多時瞬間空盤）。 */
     public static function depthPct(array $profiles, array $prices): array {
         $caps = self::caps($profiles, $prices);
         $average = array_sum($caps) / max(1, count($caps));
-        return array_map(fn($cap) => (int)max(40, min(250, round(100 * sqrt($cap / $average)))), $caps);
+        return array_map(fn($cap) => (int)max(60, min(250, round(100 * sqrt($cap / $average)))), $caps);
     }
 
     /** 潮汐指數 = 全部公司現在市值 ÷ 起始市值 × 1000 點。 */

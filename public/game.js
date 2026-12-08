@@ -44,8 +44,8 @@ function render(){
  $('#competition-context').textContent=s.competition.name+' · '+(s.competition.ends_at?'截止 '+date(s.competition.ends_at):'不限期');
  $('#competition-closed').hidden=s.competition.status==='active';
  $('#company-count').textContent=s.companies.length+' 檔';
- morph($('#account'),simpleMode?me?`<a href="#portfolio">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a>`:'<a href="?auth=login">登入</a>'
-  :me?`<span>${esc(me.name)}</span><button data-action="logout">登出</button>`:'<a href="?auth=login">登入</a><a href="?auth=register">註冊</a>');
+ morph($('#account'),simpleMode?me?`<a href="#portfolio">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a>`:'<button type="button" class="start-top" data-start="login">開始玩</button>'
+  :me?`<a href="#portfolio" class="account-badge">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a><button type="button" data-open-avatar>換頭像</button>${me.quick?'':'<button data-action="logout">登出</button>'}`:'<button type="button" class="start-top" data-start="login">免密碼開始</button><a href="?auth=login&amp;mode=password">密碼登入</a>');
  $('#onboarding').hidden=!me||!!s.membership;$('#guest-trade').hidden=!!me;
  document.body.toggleAttribute('data-admin',admin);
  for(const page of ['admin','market-events']){$(`#${page}-nav`).hidden=$(`#${page}-private`).hidden=!admin;$(`#${page}-denied`).hidden=admin}

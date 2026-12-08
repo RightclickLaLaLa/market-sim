@@ -147,7 +147,12 @@ final class TradingEngine {
         }
         $walk = $this->walk($o, $mid, $band);
         if ($tif === 'FOK' && $walk['quantity'] < $qty) throw new GameError('現在不能馬上全部成交，FOK 委託整筆取消。', 'fok_not_filled', 409);
-        if ($type === 'market' && $tif !== 'ROD' && $walk['quantity'] === 0) throw new GameError('現在沒有可以成交的對手掛單。', 'no_liquidity', 409);
+        if ($type === 'market' && $tif !== 'ROD' && $walk['quantity'] === 0) {
+            $buySide = in_array($side, ['buy', 'cover'], true);
+            $atLimit = $buySide ? $this->lastPrice($symbol) >= $band['high'] : $this->lastPrice($symbol) <= $band['low'];
+            $msg = $atLimit ? ($buySide ? '已經漲停鎖住了，暫時沒人要賣。' : '已經跌停鎖住了，暫時沒人要買。') : ($buySide ? '暫時沒有人掛賣單，等幾秒再試。' : '暫時沒有人掛買單，等幾秒再試。');
+            throw new GameError($msg, 'no_liquidity', 409);
+        }
 
         // 市價 ROD 可能一路掛到漲停才成交，所以還沒成交的部分用漲停價圈存。
         $protect = $type === 'market' && $tif === 'ROD' ? $band['high'] : null;
@@ -392,10 +397,12 @@ final class TradingEngine {
             $this->db->run('INSERT INTO trade_instructions(id,membership_id,symbol,side,quantity,limit_price_cents,reserved_cash_cents,idempotency_key,created_at,order_type,request_hash)
                 VALUES' . implode(',', array_fill(0, count($want), "(?,?,?,?,?,?,?,?,?,'limit','')")) . ' AS n
                 ON DUPLICATE KEY UPDATE quantity=n.quantity,limit_price_cents=n.limit_price_cents,reserved_cash_cents=n.reserved_cash_cents', $values);
-            // 新價格如果碰到對面的掛單，就立刻撮合
-            $crossing = $this->db->rows("SELECT i.id FROM trade_instructions i WHERE $mine AND status='pending' AND EXISTS (SELECT 1 FROM trade_instructions o WHERE o.symbol=i.symbol AND o.status='pending' AND o.side IN " . self::opposite($side) . '
-                AND o.membership_id<>i.membership_id AND (o.limit_price_cents IS NULL OR o.limit_price_cents' . ($side === 'buy' ? '<=' : '>=') . 'i.limit_price_cents)) ORDER BY id', $args);
-            foreach ($crossing as $i) $this->match($i['id'], $batch, $now);
+            // 只有在對面真的有別人掛單時，才做撮合交叉檢查（省掉空轉查詢，加快每 5 秒 tick）
+            if ($this->db->value("SELECT 1 FROM trade_instructions WHERE symbol=? AND status='pending' AND membership_id<>? AND side IN " . self::opposite($side) . ' LIMIT 1', [$symbol, $mid])) {
+                $crossing = $this->db->rows("SELECT i.id FROM trade_instructions i WHERE $mine AND status='pending' AND EXISTS (SELECT 1 FROM trade_instructions o WHERE o.symbol=i.symbol AND o.status='pending' AND o.side IN " . self::opposite($side) . '
+                    AND o.membership_id<>i.membership_id AND (o.limit_price_cents IS NULL OR o.limit_price_cents' . ($side === 'buy' ? '<=' : '>=') . 'i.limit_price_cents)) ORDER BY id', $args);
+                foreach ($crossing as $i) $this->match($i['id'], $batch, $now);
+            }
         }
     }
 

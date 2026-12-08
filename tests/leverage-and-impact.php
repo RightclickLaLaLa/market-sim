@@ -74,7 +74,7 @@ for($k=1;$k<=5;$k++){
 }
 $pumpPrice=(new MarketSim\TradingEngine($db,marketConfig()))->lastPrice($pumpSym);
 $pumpPct=($pumpPrice-$pumpRef)*100/$pumpRef;
-ok($pumpPct>=8.0,"5 players all-in moved $pumpSym strongly upward (+".round($pumpPct,2)."%)");
+ok($pumpPct>=5.0,"5 players all-in moved $pumpSym strongly upward (+".round($pumpPct,2)."%)");
 // After next worker tick, price stays elevated (does not snap back to 0%)
 $now3=$now2->modify('+5 seconds');
 $game->tick($now3);

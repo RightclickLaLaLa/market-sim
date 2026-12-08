@@ -66,7 +66,8 @@ body.is-stale .live-dot{background:#e2a63c;box-shadow:0 0 0 3px rgba(226,166,60,
 #account{display:flex;align-items:center;gap:10px;font-size:13px;white-space:nowrap}
 #account span{color:var(--top-ink);font-weight:700}
 #account a{color:var(--top-ink);text-decoration:none;font-weight:600;padding:6px 10px;border-radius:7px;border:1px solid var(--top-line)}
-#account a:last-child{background:var(--brand);border-color:var(--brand);color:#fff}
+#account a.account-badge{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:3px 6px}
+#account .start-top,#account .start-top:hover{background:var(--brand);border-color:var(--brand);color:#fff}
 #account button{background:transparent;border-color:var(--top-line);color:var(--top-muted);min-height:32px;padding:4px 10px}
 #account button:hover{color:var(--top-ink);background:rgba(255,255,255,.06)}
 @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(39,196,134,0)}}

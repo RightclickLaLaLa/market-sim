@@ -26,11 +26,11 @@ final class PriceModel {
     public const LONG_RUN_HALF_LIFE_MINUTES = 60; // 基本面錨點 60 分鐘拉回一半（短局也有感）
     public const GROWTH_BPS_PER_DAY = 0;          // 長期期望值中性，買多放空公平
 
-    // 展示模式：給課堂展示用，新聞與波動再加碼，同樣不送免費多頭紅利。
+    // 展示模式：基礎波動已經調強，展示模式只做溫和加碼（避免開局重複翻倍爆走）。
     public const LIVELY_MINUTES = 20;
-    public const LIVELY_NEWS = 2;
-    public const LIVELY_SHOCK = 2;
-    public const LIVELY_TREND = 2;
+    public const LIVELY_NEWS = 1.3;
+    public const LIVELY_SHOCK = 1.25;
+    public const LIVELY_TREND = 1.25;
     public const LIVELY_GROWTH_PCT = 0;
 
     public static function growth(): float { return (1 + self::GROWTH_BPS_PER_DAY / 10000) ** (MarketRules::TICK_SECONDS / 86400); }

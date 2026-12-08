@@ -137,7 +137,7 @@ final class GameService {
         foreach ($states as $symbol => $s) $this->db->run('UPDATE companies SET long_run_cents=? WHERE symbol=?', [round($s['long_run'], 4), $symbol]);
         $engine->expireDay($slot);
         $engine->marginCalls($batch, $slot);
-        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot);
+        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot, array_map(fn($s) => $s['anchor'], $states));
         foreach ($previous as $p) {
             $s = $states[$p['symbol']];
             $price = $engine->lastPrice($p['symbol']);
@@ -157,14 +157,15 @@ final class GameService {
         $growth = $lively ? PriceModel::livelyGrowth() : PriceModel::growth();
 
         $depth = CompanyProfiles::depthPct(CompanyProfiles::all($this->db), array_column($previous, 'price_cents', 'symbol'));
+        $scalePlayers = MarketBots::effectivePlayers($this->db, $slot);
         $flow = array_column($this->db->rows("SELECT symbol,SUM(IF(side IN ('buy','cover'),amount_cents,-amount_cents)) net FROM orders WHERE source='user' AND batch_id=? GROUP BY symbol", [$latest['id']]), 'net', 'symbol');
         $states = $bands = [];
         foreach ($previous as $symbol => $p) {
             $band = $bands[$symbol] = $engine->band($symbol, $slot);
             $fair = $p['fair_cents'] ?? $p['price_cents'];
             $anchor = (float)($p['anchor_cents'] ?? $fair);
-            // 玩家淨買超多少，就推高多少：投入 PLAYERS_TO_LIMIT 個人的起始資金約等於漲 10%
-            $bps = max(-900, min(900, round(($flow[$symbol] ?? 0) * 1000 / max(1, $this->limitCapital($comp['initial_cash_cents'], $depth[$symbol])))));
+            // 玩家淨買超多少，就推高多少：投入動態基準人數的起始資金約等於漲 10%
+            $bps = max(-900, min(900, round(($flow[$symbol] ?? 0) * 1000 / max(1, $this->limitCapital($comp['initial_cash_cents'], $depth[$symbol], $scalePlayers)))));
             $states[$symbol] = ['anchor' => $bps ? max($band['low'], min($band['high'], $anchor * (1 + $bps * 0.65 / 10000))) : $anchor, 'transient' => $bps ? max(-800, min(800, $p['transient_bps'] + $bps * 0.35)) : (float)$p['transient_bps'],
                 'trend' => (float)$p['trend_bps'], 'fair' => $fair, 'long_run' => (float)($p['long_run_cents'] ?? $anchor) * (1 + $bps * 0.40 / 10000), 'noise' => 0];
         }
@@ -184,15 +185,15 @@ final class GameService {
                 $shock = $shocks[$symbol] * $volatility * ($lively ? PriceModel::LIVELY_SHOCK : 1);
                 $impact = array_sum(array_column(array_filter($active, fn($e) => $e['symbol'] === $symbol), 'impact_bps'));
                 $impact = max(-MarketRules::EVENT_LIMIT_BPS, min(MarketRules::EVENT_LIMIT_BPS, $impact));
-                $states[$symbol] = PriceModel::step(['anchor' => $s['anchor'] * $growth] + $s, $impact * ($lively ? PriceModel::LIVELY_NEWS : 1), $shock, $s['long_run'] * $growth, $bands[$symbol], $trends[$symbol] * $volatility * ($lively ? PriceModel::LIVELY_TREND : 1))
+                $states[$symbol] = PriceModel::step(['anchor' => $s['anchor'] * $growth] + $s, (int)round($impact * ($lively ? PriceModel::LIVELY_NEWS : 1)), $shock, $s['long_run'] * $growth, $bands[$symbol], $trends[$symbol] * $volatility * ($lively ? PriceModel::LIVELY_TREND : 1))
                     + ['impact' => $impact, 'noise' => $s['noise'] + $shock];
             }
         }
         return $states;
     }
 
-    /** 把這檔股票推到漲停大約要多少錢。 */
-    private function limitCapital(int $initialCash, int $depthPct): int { return intdiv($initialCash * MarketBots::PLAYERS_TO_LIMIT * $depthPct, 100); }
+    /** 把這檔股票推到漲停大約要多少錢（隨近期活躍玩家人數彈性縮放）。 */
+    private function limitCapital(int $initialCash, int $depthPct, int $players = MarketBots::PLAYERS_TO_LIMIT): int { return intdiv($initialCash * $players * $depthPct, 100); }
 
     /** 競賽結束：把最後排名存成 is_final=1 的一局。 */
     private function close(): void {
@@ -228,6 +229,12 @@ final class GameService {
         $weights = CompanyProfiles::weightsBps($profiles, $last);
         $depths = CompanyProfiles::depthPct($profiles, $last);
         $initialCash = $this->db->value('SELECT initial_cash_cents FROM competitions WHERE id=1');
+        $scalePlayers = MarketBots::effectivePlayers($this->db, $now);
+        // 近 15 分鐘走勢縮圖（給熱力圖每格畫小折線與 15 分漲跌，每檔取最多 24 點）
+        $sparkRaw = [];
+        foreach ($this->db->rows('SELECT b.slot_at,p.symbol,p.price_cents FROM market_batches b JOIN prices p ON p.batch_id=b.id WHERE b.competition_id=1 AND b.slot_at>=? ORDER BY b.slot_at', [stamp(utc($batch['slot_at'])->modify('-15 minutes'))]) as $sp) {
+            $sparkRaw[$sp['symbol']][] = (int)$sp['price_cents'];
+        }
         $history = [];
         if (!$lite) foreach ($this->db->rows('SELECT b.slot_at,p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 60) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at') as $h) $history[$h['symbol']][] = ['at' => iso($h['slot_at']), 'price_cents' => $h['price_cents']];
 
@@ -237,10 +244,20 @@ final class GameService {
             [$low, $high] = MarketRules::band($ref);
             $book = $books[$symbol] ?? ['bids' => [], 'asks' => []];
             $p = $profiles[$symbol];
+            $rawPts = $sparkRaw[$symbol] ?? [$c['price_cents']];
+            $nPts = count($rawPts);
+            $spark = [];
+            if ($nPts <= 24) {
+                $spark = $rawPts;
+            } else {
+                for ($i = 0; $i < 24; $i++) $spark[] = $rawPts[(int)round($i * ($nPts - 1) / 23)];
+            }
+            $change15m = $this->bps($c['price_cents'], $rawPts[0] ?? $c['price_cents']);
             $companies[] = $c + ['reference_cents' => $ref, 'limit_down_cents' => $low, 'limit_up_cents' => $high, 'day_change_bps' => $this->bps($c['price_cents'], $ref),
+                'change_15m_bps' => $change15m, 'spark_15m' => $spark,
                 'best_bid_cents' => $book['bids'][0]['price_cents'] ?? null, 'best_ask_cents' => $book['asks'][0]['price_cents'] ?? null, 'book' => $book, 'rival_symbol' => $this->market['rivals'][$symbol]['symbol'] ?? null,
                 'shares_outstanding' => $p['shares'], 'market_cap_cents' => $p['shares'] * $c['price_cents'], 'volatility_pct' => $p['volatility_pct'], 'volatility_label' => CompanyProfiles::volatilityLabel($p['volatility_pct']),
-                'index_weight_bps' => $weights[$symbol], 'limit_capital_cents' => $this->limitCapital($initialCash, $depths[$symbol])] + ($lite ? [] : ['history' => $history[$symbol] ?? []]);
+                'index_weight_bps' => $weights[$symbol], 'limit_capital_cents' => $this->limitCapital($initialCash, $depths[$symbol], $scalePlayers)] + ($lite ? [] : ['history' => $history[$symbol] ?? []]);
         }
         $index = ['symbol' => CompanyProfiles::INDEX_SYMBOL, 'name' => CompanyProfiles::INDEX_NAME, 'value_cents' => CompanyProfiles::indexCents($profiles, $last), 'reference_cents' => CompanyProfiles::indexCents($profiles, $refs)];
         $ranking = $this->rankings();

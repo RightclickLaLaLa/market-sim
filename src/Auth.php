@@ -63,7 +63,7 @@ final class Avatars {
     public const MAX_BYTES = 200_000;
     public const MAX_DIM = 1024;
     public const PRESETS = [
-        'classic' => ['經典', 'classic.jpg'], 'firefly' => ['流螢', 'firefly.jpg'], 'aha' => ['啊哈', 'aha.jpg'], 'aha2' => ['啊哈★', 'aha2.jpg'],
+        'classic' => ['帥哥', 'classic.jpg'], 'didi' => ['弟弟', 'didi.jpg'], 'firefly' => ['流螢', 'firefly.jpg'], 'aha' => ['啊哈', 'aha.jpg'], 'aha2' => ['啊哈★', 'aha2.jpg'],
         'claude' => ['Claude', 'claude.svg'], 'bull' => ['紅盤', 'bull.svg'], 'rocket' => ['起飛', 'rocket.svg'], 'whale' => ['大戶', 'whale.svg'],
     ];
     private const TYPES = [IMAGETYPE_JPEG => 'image/jpeg', IMAGETYPE_PNG => 'image/png', IMAGETYPE_WEBP => 'image/webp'];

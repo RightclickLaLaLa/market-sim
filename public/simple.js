@@ -16,7 +16,7 @@ function renderSimple(s){
  renderSimpleHead(s);
  morph($('#related-events'),simpleNews(s.events.filter(e=>indexView||(e.affected_symbols||[]).includes(c.symbol)).slice(0,3),indexView?null:c.symbol));
  $('#home-top').hidden=!indexView;
- if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>給你 10 萬元，<br>你會買哪一家？</h2></div>'}<div class="map" role="group" aria-label="十家公司今天的漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)))}</div>`);
+ if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)))}</div>`);
  renderSimpleTrade(c,p);renderAccount();renderRanking(s);
  announceNews(s.events);cheer()}
 
@@ -121,7 +121,7 @@ function cheer(){
 /* ---- 我的、排行榜 ---- */
 function renderAccount(){
  const s=state,p=s.portfolio;if(!p){morph($('#portfolio-content'),'<p class="empty">還沒開始玩。<br><button type="button" class="simple-buy start-inline" data-start>開始玩</button></p>');return}
- const rows=longs().sort((a,b)=>b.market_value_cents-a.market_value_cents),short=shorts().sort((a,b)=>b.liability_cents-a.liability_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,own=ownBadges();
+ const rows=longs().sort((a,b)=>b.market_value_cents-a.market_value_cents),short=shorts().sort((a,b)=>b.liability_cents-a.liability_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,own=ownBadges(),recent=(s.orders||[]).slice(0,15);
  const bar=(cls,key,v)=>`<i class="${cls}" data-key="${key}" data-css="--w:${(Math.max(0,v)/Math.max(1,p.equity_cents)*100).toFixed(1)}%"></i>`;
  const row=(x,key,dot,tag,sub,value,result,side)=>`<li data-key="${key}"><button type="button" class="simple-open" data-tile="${x.symbol}"><i class="dot ${dot}"></i><span><b>${esc(x.name)}${tag}</b><small>${shares(x.quantity)}${sub}</small></span><span class="feed-sum">${dollars(value)}<small>${result}</small></span></button><button type="button" class="simple-${side}" data-position-side="${side}" data-position-symbol="${x.symbol}">${sideName[side]}</button></li>`;
  morph($('#portfolio-content'),`<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div>${heroHTML(p,lineMoment(p))}${lineHTML(p)}
@@ -129,6 +129,7 @@ function renderAccount(){
  ${waiting?`<p class="balance-note">你在進階模式還有 ${waiting} 筆未成交的委託。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
  <ul class="simple-holdings">${rows.map((x,i)=>{const total=x.unrealized_cents,day=x.day_pnl_cents??total,loan=x.loan_cents>0;
   return row(x,x.symbol,'m'+i%5,loan?`<em class="tag-lev">${x.leverage}×</em>`:'',Math.abs(day-total)<100?'':` · 累計 ${gain(total)}`,x.market_value_cents,'今天 '+gain(day,loan&&x.margin_cents||(x.day_basis_cents??x.cost_basis_cents)),'sell')}).join('')}${short.map(x=>row(x,'s-'+x.symbol,'mshort',`<em class="tag-short">放空${x.leverage>1?` ${x.leverage}×`:''}</em>`,` · 保證金 ${dollars(x.collateral_cents)}`,x.liability_cents,gain(x.unrealized_cents,x.collateral_cents),'cover')).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length||short.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
+ <details class="simple-history"><summary>最近買賣紀錄${recent.length?`（${recent.length} 筆）`:''}</summary>${recent.length?`<ul class="simple-trades">${recent.map(o=>`<li data-key="o${o.id}"><span><b class="${buying(o.side)?'up':'down'}">${sideName[o.side]}</b> ${esc(o.company_name||o.symbol)}<small>${shares(o.quantity)} @ ${price2(o.price_cents)} · ${ago(o.created_at)}</small></span><span class="feed-sum">${dollars(o.amount_cents)}</span></li>`).join('')}</ul>`:'<p class="empty">還沒有買賣紀錄。</p>'}</details>
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`)}
 /** 排行榜只顯示全部玩家（有開小型比賽局時可切換當局與全部）。沒買過任何股票（剛好 0%）的人不列入。 */
 let rankingScope=null;
@@ -158,7 +159,7 @@ $('#start-form').onsubmit=async e=>{
   if(blob)await uploadAvatar(blob).catch(()=>{});
   await refreshAfterWrite();$('#start-dialog').close();name=d.user.name},'#start-submit');
  if(name===null)return;
- if(startThen==='buy'&&!indexView)simpleOrder(selected,'buy');else notify(`${name}，給你 10 萬元。點一家公司開始買。`,{tone:'won'})};
+ if(startThen==='buy'&&!indexView&&simpleMode)simpleOrder(selected,'buy');else notify(`${name}，進場成功！點一家公司就能買賣。`,{tone:'won'})};
 
 /** 把照片裁成 256×256 的正方形再上傳，手機照片才不會太大。 */
 async function cropAvatar(file){

@@ -38,6 +38,7 @@ final class Rounds {
             $this->db->lockMarket();
             if (!$round = $this->due($wall)) return false;
             foreach ($this->live($round) as $e) $this->db->run('UPDATE round_entries SET profit_cents=?,final_rank=? WHERE round_id=? AND membership_id=?', [$e['profit_cents'], $e['place'], $round['id'], $e['membership_id']]);
+            $this->db->run('DELETE FROM round_entries WHERE round_id=? AND final_rank IS NULL', [$round['id']]);
             $this->db->run('UPDATE game_rounds SET settled_at=? WHERE id=?', [stamp($wall), $round['id']]);
             return true;
         });

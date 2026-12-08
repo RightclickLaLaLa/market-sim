@@ -14,8 +14,8 @@ final class MarketBots {
         'market_maker' => ['name' => '造市商', 'cash' => 2000000000, 'stock_value' => 300000000, 'description' => '在合理價上下掛 10 檔買賣單，提供流動性'],
         'noise' => ['name' => '散戶', 'cash' => 500000000, 'stock_value' => 50000000, 'description' => '隨機小額市價單，讓價格持續成交'],
         'momentum' => ['name' => '動能派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '近 1 分鐘漲跌達 2% 以上時順勢追買或追賣'],
-        'value' => ['name' => '價值派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '價格偏離合理價 5% 以上時反向操作，偏離越多下單越大'],
-        'panic' => ['name' => '恐慌賣壓', 'cash' => 100000000, 'stock_value' => 20000000, 'description' => '遇到重大利空、單日跌破 5% 或 1 分鐘急跌 3% 時連續拋售'],
+        'value' => ['name' => '價值派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '價格偏離基本面錨點 5% 以上時反向操作，偏離越多下單越大'],
+        'panic' => ['name' => '恐慌賣壓', 'cash' => 100000000, 'stock_value' => 20000000, 'description' => '遇到重大利空、單日跌破 6% 或 1 分鐘急跌 4% 時拋售（附 60 秒冷卻）'],
     ];
     /** 造市商每一檔離中心價多遠（百萬分之一）：0.05% 到 10%。 */
     public const LADDER_PPM = [500, 1500, 4000, 8000, 15000, 25000, 40000, 60000, 80000, 100000];
@@ -50,11 +50,20 @@ final class MarketBots {
         });
     }
 
-    /** 每次報價時執行一輪。$fair 是每檔股票的合理價。 */
-    public function run(int $batch, array $fair, DateTimeImmutable $now): void {
+    /** 依近 15 分鐘活躍玩家數動態縮放盤口深度：人少維持好拉（4 人基準），30 人以上自動加厚避免瞬間空盤。 */
+    public static function effectivePlayers(Db $db, DateTimeImmutable $now): int {
+        $since = stamp($now->modify('-15 minutes'));
+        $active = (int)$db->value("SELECT COUNT(DISTINCT u.id) FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.competition_id=1
+            WHERE u.role<>'bot' AND (u.last_seen_at>=? OR EXISTS (SELECT 1 FROM orders o WHERE o.membership_id=m.id AND o.source='user' AND o.created_at>=?))", [$since, $since]);
+        return max(self::PLAYERS_TO_LIMIT, min(20, (int)ceil($active * 0.35)));
+    }
+
+    /** 每次報價時執行一輪。$fair 是合理價，$anchors 是基本面錨點（價值派參考）。 */
+    public function run(int $batch, array $fair, DateTimeImmutable $now, array $anchors = []): void {
         $bots = array_column($this->db->rows('SELECT u.bot_kind,m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind IS NOT NULL'), 'id', 'bot_kind');
         if (count($bots) < count(self::BOTS)) return;
-        $this->perPct = max(100000, intdiv($this->db->value('SELECT initial_cash_cents FROM competitions WHERE id=1') * self::PLAYERS_TO_LIMIT, 10));
+        $scalePlayers = self::effectivePlayers($this->db, $now);
+        $this->perPct = max(100000, intdiv($this->db->value('SELECT initial_cash_cents FROM competitions WHERE id=1') * $scalePlayers, 10));
         $panicNews = $this->panicNews($now);
         $depths = CompanyProfiles::depthPct(CompanyProfiles::all($this->db), $fair); // 公司越大，掛單越厚
         foreach ($fair as $symbol => $value) {
@@ -77,13 +86,14 @@ final class MarketBots {
             if ($trend < 0 || ($trend > 0 && $this->canBuy($bots['momentum'], 'momentum', $symbol, $last))) $trade('momentum', $trend > 0 ? 'buy' : 'sell', max(1, intdiv($unit, 2)));
 
             $last = $this->engine->lastPrice($symbol);
-            $dev = abs($last - $value) / max(1, $value);
+            $anchor = max(100, (int)round($anchors[$symbol] ?? $value));
+            $dev = abs($last - $anchor) / $anchor;
             $valQty = max(1, (int)round($unit * min(1.0, max(0.5, $dev * 10))));
-            if ($last * 100 <= $value * 95 && $this->canBuy($bots['value'], 'value', $symbol, $last)) $trade('value', 'buy', $valQty);
-            elseif ($last * 100 >= $value * 105 || ($last >= $value && $this->needsCash($bots['value'], 'value', $symbol, $last))) $trade('value', 'sell', $valQty);
+            if ($last * 100 <= $anchor * 95 && $this->canBuy($bots['value'], 'value', $symbol, $last)) $trade('value', 'buy', $valQty);
+            elseif ($last * 100 >= $anchor * 105 || ($last >= $anchor && $this->needsCash($bots['value'], 'value', $symbol, $last))) $trade('value', 'sell', $valQty);
 
-            $deepDrop = $last * 100 <= $band['ref'] * 95;
-            $this->panic($bots['panic'], $symbol, isset($panicNews[$symbol]) || $deepDrop || $plunge, $last * 100 <= $band['ref'] * 97, $now, $trade, $unit);
+            $deepDrop = $last * 100 <= $band['ref'] * 94;
+            $this->panic($bots['panic'], $symbol, isset($panicNews[$symbol]), $deepDrop || $plunge, $last * 100 <= $band['ref'] * 97, $now, $trade, $unit);
         }
     }
 
@@ -120,7 +130,7 @@ final class MarketBots {
     /** 現金不夠又持股過多：不用等到貴 2% 就先賣一些。 */
     private function needsCash(int $mid, string $kind, string $symbol, int $price): bool { return !$this->hasCash($mid, $kind) && $this->stake($mid, $symbol, $price) > self::BOTS[$kind]['stock_value']; }
 
-    /** 近 1 分鐘（12 筆報價）：[動能方向（±2% 且至少 7 次同向）, 是否急跌 ≥3%]。 */
+    /** 近 1 分鐘（12 筆報價）：[動能方向（±2% 且至少 7 次同向）, 是否急跌 ≥4%]。 */
     private function window(string $symbol, int $last): array {
         if ($this->recent === null) foreach ($this->db->rows('SELECT p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 12) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at') as $r) $this->recent[$r['symbol']][] = $r['price_cents'];
         $p = [...array_slice($this->recent[$symbol] ?? [], -11), $last];
@@ -128,7 +138,7 @@ final class MarketBots {
         $up = $down = 0;
         for ($k = 1; $k < 12; $k++) { $up += $p[$k] > $p[$k - 1] ? 1 : 0; $down += $p[$k] < $p[$k - 1] ? 1 : 0; }
         $trend = match (true) { $up >= 7 && $last * 1000 >= $p[0] * 1020 => 1, $down >= 7 && $last * 1000 <= $p[0] * 980 => -1, default => 0 };
-        return [$trend, $last * 1000 <= $p[0] * 970];
+        return [$trend, $last * 1000 <= $p[0] * 960];
     }
 
     /** 最近 10 秒內有重大利空的股票。 */
@@ -137,11 +147,17 @@ final class MarketBots {
             GROUP BY i.symbol HAVING SUM(i.impact_bps)<=-60', [stamp($now->modify('-10 seconds')), stamp($now)]), 'symbol', 'symbol');
     }
 
-    private function panic(int $mid, string $symbol, bool $trigger, bool $stillWeak, DateTimeImmutable $now, callable $trade, int $unit): void {
-        if ($trigger) $this->db->run('UPDATE positions SET panic_until=? WHERE membership_id=? AND symbol=?', [stamp($now->modify('+20 seconds')), $mid, $symbol]);
-        $p = $this->db->row('SELECT quantity,panic_until>=? panicking FROM positions WHERE membership_id=? AND symbol=?', [stamp($now), $mid, $symbol]);
-        if ($p['panicking'] ?? 0) {
-            if ($p['quantity'] > 0) $trade('panic', 'sell', max(1, intdiv($p['quantity'], 10)));
+    private function panic(int $mid, string $symbol, bool $newsTrigger, bool $priceTrigger, bool $stillWeak, DateTimeImmutable $now, callable $trade, int $unit): void {
+        $p = $this->db->row('SELECT quantity,panic_until FROM positions WHERE membership_id=? AND symbol=?', [$mid, $symbol]);
+        $until = $p && $p['panic_until'] !== null ? utc($p['panic_until']) : null;
+        $panicking = $until !== null && $until >= $now;
+        $inCooldown = $until !== null && $until->modify('+60 seconds') > $now;
+        if ($newsTrigger || ($priceTrigger && !$inCooldown)) {
+            $this->db->run('UPDATE positions SET panic_until=? WHERE membership_id=? AND symbol=?', [stamp($now->modify('+20 seconds')), $mid, $symbol]);
+            $panicking = true;
+        }
+        if ($panicking) {
+            if (($p['quantity'] ?? 0) > 0) $trade('panic', 'sell', max(1, intdiv($p['quantity'], 10)));
         } elseif (!$stillWeak && $this->random->getInt(1, 100) <= 20 && $this->stake($mid, $symbol, $this->engine->lastPrice($symbol)) < self::BOTS['panic']['stock_value']) {
             $trade('panic', 'buy', max(1, intdiv($unit, 4))); // 盤勢回穩後才慢慢買回來
         }
