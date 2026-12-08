@@ -38,7 +38,7 @@ final class IntegrityAudit {
             WHERE u.role<>'bot' AND (SELECT COUNT(*) FROM orders o WHERE o.fill_id=f.id AND o.membership_id=m.id)<>1",
         'reservation_formula'=>"SELECT COUNT(*) FROM trade_instructions WHERE reserved_cash_cents<>CASE
             WHEN status='pending' AND COALESCE(limit_price_cents,protect_price_cents) IS NOT NULL AND side IN ('buy','short')
-            THEN (quantity-filled_quantity)*COALESCE(limit_price_cents,protect_price_cents)+((quantity-filled_quantity)*COALESCE(limit_price_cents,protect_price_cents)*399+999999) DIV 1000000 ELSE 0 END",
+            THEN ((quantity-filled_quantity)*COALESCE(limit_price_cents,protect_price_cents)+GREATEST(1,leverage)-1) DIV GREATEST(1,leverage)+((quantity-filled_quantity)*COALESCE(limit_price_cents,protect_price_cents)*399+999999) DIV 1000000 ELSE 0 END",
         'reservations_within_cash'=>"SELECT COUNT(*) FROM memberships m WHERE m.cash_cents<(SELECT COALESCE(SUM(reserved_cash_cents),0) FROM trade_instructions i WHERE i.membership_id=m.id AND i.status='pending')",
         'fills_inside_daily_limit'=>"SELECT COUNT(*) FROM trade_fills f JOIN daily_reference r ON r.competition_id=f.competition_id AND r.symbol=f.symbol AND r.trade_date=f.trade_date
             WHERE f.price_cents*".self::FILL_FACTOR."<GREATEST(100,CEIL(r.ref_cents*0.9)) OR f.price_cents*".self::FILL_FACTOR.">FLOOR(r.ref_cents*1.1)",

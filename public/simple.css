@@ -67,10 +67,16 @@ body[data-mode=simple] .chart-wrap{margin-top:6px;min-height:0}
 /* Buying and selling */
 .simple-state small{font-size:13px;font-weight:500;color:var(--muted);margin-left:8px}
 .simple-state{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:0 0 10px;font-size:15px}
-.simple-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}.simple-buttons.one{grid-template-columns:1fr}
-.simple-buy,.simple-sell{display:grid;place-items:center;min-height:52px;border:0;border-radius:99px;font-size:17px;font-weight:700;color:#fff;transition:scale .18s var(--ease),filter .2s}
+.simple-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}.simple-buttons.one{grid-template-columns:1fr}.simple-buttons.three{grid-template-columns:repeat(3,1fr)}.simple-buttons.four{grid-template-columns:1fr 1fr;gap:8px}
+.simple-buy,.simple-sell,.simple-short,.simple-cover{display:grid;place-items:center;min-height:50px;border:0;border-radius:99px;font-size:16px;font-weight:700;color:#fff;transition:scale .18s var(--ease),filter .2s}
 .simple-buy,.simple-buy:hover{background:var(--buy)}.simple-sell,.simple-sell:hover{background:var(--sell)}
-:is(.simple-buy,.simple-sell):active{scale:.96}:is(.simple-buy,.simple-sell):disabled{background:var(--surface-3);color:var(--muted);opacity:1}
+.simple-short,.simple-short:hover{background:var(--sell);opacity:.92}.simple-cover,.simple-cover:hover{background:var(--brand)}
+:is(.simple-buy,.simple-sell,.simple-short,.simple-cover):active{scale:.96}:is(.simple-buy,.simple-sell,.simple-short,.simple-cover):disabled{background:var(--surface-3);color:var(--muted);opacity:1}
+.lev-row{display:flex;align-items:center;gap:6px;justify-content:center}.lev-row span{font-size:13px;font-weight:600;color:var(--muted);margin-right:2px}
+.lev-row button{flex:1;max-width:68px;min-height:36px;border:1px solid var(--line-strong);border-radius:99px;background:var(--surface);color:var(--ink-2);font-size:14px;font-weight:700;padding:4px 6px}
+.lev-row button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.mshort{background:var(--sell)}.tag-short,.tag-lev{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;font-style:normal;font-size:11px;font-weight:700;vertical-align:middle}
+.tag-short{background:var(--down-soft);color:var(--down)}.tag-lev{background:var(--warn-bg);color:var(--warn-ink)}
 body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0;border-radius:24px;padding:20px 22px 22px;overflow:hidden}
 #start-name{min-height:54px;font-size:19px;border-radius:14px;margin-bottom:12px;text-align:center}.start-login{margin:10px 0 0;text-align:center;font-size:14px}.start-login a{display:inline-block;padding:8px;color:var(--muted)}
 .profile-bar{display:flex;align-items:center;gap:12px;padding:6px 0 4px}.profile-bar .face{width:44px;height:44px;font-size:18px}.profile-bar b{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -120,7 +126,7 @@ body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0
 .simple-holdings{list-style:none;margin:14px 0 0;padding:0}.simple-holdings li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;border-bottom:1px solid var(--line)}.simple-holdings li:last-child{border:0}
 .simple-open,.simple-open:hover{display:flex;align-items:center;gap:12px;min-height:66px;border:0;background:none;padding:0;text-align:left;font-weight:400;color:var(--ink)}.simple-holdings li:last-child .simple-open{grid-column:1/-1}
 .simple-open .dot{width:10px;height:10px;border-radius:50%;flex:none}.simple-open span:nth-child(2){flex:1;min-width:0}.simple-open b{font-size:16px}.simple-open small{display:block;font-size:13px;color:var(--muted)}.simple-open small b{font-size:13px}
-.simple-holdings .simple-sell{min-height:40px;padding:0 18px;font-size:15px}
+.simple-holdings .simple-sell,.simple-holdings .simple-cover{min-height:40px;padding:0 18px;font-size:15px}
 #portfolio h3{font-size:18px;margin:30px 0 14px}#portfolio h3 small{font-weight:500;font-size:14px;color:var(--muted)}
 .badges{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 8px;margin:0;padding:0;text-align:center}.badges li{display:grid;justify-items:center;gap:2px;align-content:start}
 .badges i{width:56px;height:56px;font-size:19px;margin-bottom:6px}.badges li:not(.got) i{background:var(--surface-3);color:var(--muted)}.badges li:not(.got) b{color:var(--muted)}.badges b{font-size:13.5px}.badges small{font-size:12px;line-height:1.4;color:var(--muted)}

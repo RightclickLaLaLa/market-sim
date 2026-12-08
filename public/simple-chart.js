@@ -24,7 +24,7 @@
    this.size();this.sync();
   }
   size(){const r=this.canvas.parentElement.getBoundingClientRect(),d=Math.min(3,devicePixelRatio||1);this.w=r.width;this.h=r.height;this.canvas.width=Math.round(r.width*d);this.canvas.height=Math.round(r.height*d);this.ctx=this.canvas.getContext('2d');this.ctx.setTransform(d,0,0,d,0,0)}
-  width(){return Math.max(1,this.w-14)} // room for the pulsing dot
+  width(){return Math.max(1,this.w-56)} // room for Y-axis price ticks and pulsing dot
   type(){return 'line'} rebuildSeries(){} applyTheme(){} drawPriceLines(){} setOrders(){} showLegend(){}
   sync(){this.el.dataset.historySymbol=this.symbol;this.el.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.range===this.pref.preset)));this.slidePill(true)}
   slidePill(smooth){const b=this.el.querySelector('[aria-pressed=true]');if(!b||!b.offsetWidth)return;if(!smooth)this.pill.style.transition='none';this.pill.style.width=b.offsetWidth+'px';this.pill.style.transform=`translateX(${b.offsetLeft}px)`;if(!smooth)requestAnimationFrame(()=>this.pill.style.transition='')}
@@ -46,7 +46,7 @@
    const day=this.pref.preset==='1d'&&own?.reference_cents,base=day?own.reference_cents/100:bars[0].open,high=Math.max(...v,bars[hi].high),low=Math.min(...v,bars[lo].low);
    // At least 0.8% from top to bottom, so that one tick does not look like a crash.
    const mid=(high+low)/2,half=Math.max((high-low)/2,mid*.004),y=x=>.5-(x-mid)/half*.5;
-   this.view={bars,v,y,base,last,change:(last-base)/base*100,hi:{i:hi,v:bars[hi].high},lo:{i:lo,v:bars[lo].low}};
+   this.view={bars,v,y,topVal:mid+half,botVal:mid-half,base,last,change:(last-base)/base*100,hi:{i:hi,v:bars[hi].high},lo:{i:lo,v:bars[lo].low}};
    const shape=Array.from({length:SHAPE},(_,k)=>{const p=k/(SHAPE-1)*(v.length-1),i=Math.floor(p),f=p-i;return y(v[i])*(1-f)+y(v[Math.min(i+1,v.length-1)])*f}),color=rgb(css(this.el,last>=base?'--up':'--down'));
    this.canvas.setAttribute('aria-label',`${this.name}，${spoken[this.pref.preset]}${this.view.change>=0?'漲':'跌'} ${Math.abs(this.view.change).toFixed(2)}%，最高 ${money(high)}，最低 ${money(low)}`);
    this.animateTo(shape,color);if(this.reading)this.read(this.reading.i/(v.length-1));else this.onread?.(null);
@@ -60,23 +60,33 @@
     this.shape=from?shape.map((s,i)=>from[i]+(s-from[i])*e):shape;this.color=mix(fromColor,color,e);this.baseY=baseFrom===null?baseTo:baseFrom+(baseTo-baseFrom)*e;this.reveal=from?1:e;this.settled=k===1;this.draw();if(k<1)this.frame=requestAnimationFrame(step)};
    this.frame=requestAnimationFrame(step);
   }
-  top(y){return 26+y*(this.h-52)}
+  top(y){return 24+y*(this.h-46)}
+  axisTime(sec){const d=new Date(sec*1000),pad=n=>String(n).padStart(2,'0');return this.pref.preset==='1w'||this.pref.preset==='all'?`${d.getUTCMonth()+1}/${d.getUTCDate()}`:`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`}
+  axisPrice(v){return v>=1000?v.toFixed(1):v.toFixed(2)}
   draw(){
    const {ctx,w,h,view}=this;if(!ctx)return;ctx.clearRect(0,0,w,h);if(!this.shape||!view)return;
-   const W=this.width(),pts=this.settled?view.v.map((v,i)=>[i/(view.v.length-1)*W,this.top(view.y(v))]):this.shape.map((y,i)=>[i/(SHAPE-1)*W,this.top(y)]),stale=this.drawnKey!==this.key();
-   ctx.globalAlpha=stale?.35:1;ctx.save();ctx.beginPath();ctx.rect(0,0,W*this.reveal+(this.reveal===1?14:0),h);ctx.clip();
+   const W=this.width(),B=h-22,pts=this.settled?view.v.map((v,i)=>[i/(view.v.length-1)*W,this.top(view.y(v))]):this.shape.map((y,i)=>[i/(SHAPE-1)*W,this.top(y)]),stale=this.drawnKey!==this.key();
+   const muted=css(this.el,'--muted'),grid=css(this.el,'--line'),font='500 11px '+getComputedStyle(this.el).fontFamily;
+   // Y-axis gridlines & right-side price ticks
+   ctx.save();ctx.font=font;ctx.fillStyle=muted;ctx.strokeStyle=grid;ctx.lineWidth=1;ctx.textAlign='right';ctx.textBaseline='middle';
+   for(let k=0;k<4;k++){const f=k/3,py=Math.round(this.top(f))+.5,val=view.topVal-f*(view.topVal-view.botVal);ctx.beginPath();ctx.moveTo(0,py);ctx.lineTo(W,py);ctx.stroke();ctx.fillText(this.axisPrice(val),w-2,py)}
+   // X-axis time ticks along the bottom
+   const ticks=W<300?3:4,n=view.bars.length-1;ctx.textBaseline='bottom';
+   for(let k=0;k<=ticks;k++){const idx=Math.round(k/ticks*n),tx=idx/Math.max(1,n)*W;ctx.textAlign=k===0?'left':k===ticks?'right':'center';ctx.fillText(this.axisTime(view.bars[idx].time),k===0?2:tx,h-3)}
+   ctx.restore();
+   ctx.globalAlpha=stale?.35:1;ctx.save();ctx.beginPath();ctx.rect(0,0,W*this.reveal+(this.reveal===1?6:0),B);ctx.clip();
    const by=this.top(this.baseY);ctx.strokeStyle=css(this.el,'--line-strong');ctx.lineWidth=1;ctx.setLineDash([1,5]);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,by);ctx.lineTo(W,by);ctx.stroke();ctx.setLineDash([]);
    const line=()=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))},split=this.reading?this.reading.x:W;
-   line();ctx.lineTo(W,h);ctx.lineTo(0,h);ctx.closePath();const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,ink(this.color,.16));g.addColorStop(1,ink(this.color,0));ctx.fillStyle=g;ctx.fill();
+   line();ctx.lineTo(W,B);ctx.lineTo(0,B);ctx.closePath();const g=ctx.createLinearGradient(0,24,0,B);g.addColorStop(0,ink(this.color,.16));g.addColorStop(1,ink(this.color,0));ctx.fillStyle=g;ctx.fill();
    ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.strokeStyle=ink(this.color,this.reading?.28:1);line();ctx.stroke();
-   if(this.reading){ctx.save();ctx.beginPath();ctx.rect(0,0,split,h);ctx.clip();ctx.strokeStyle=ink(this.color);line();ctx.stroke();ctx.restore()}
+   if(this.reading){ctx.save();ctx.beginPath();ctx.rect(0,0,split,B);ctx.clip();ctx.strokeStyle=ink(this.color);line();ctx.stroke();ctx.restore()}
    if((this.settled||this.steady)&&!stale&&!this.reading)for(const m of this.marks()){const y=m.buy?m.y+21:m.y-21;ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x,y);ctx.lineWidth=1;ctx.strokeStyle=ctx.fillStyle=css(this.el,m.buy?'--up':'--down');ctx.stroke();ctx.beginPath();ctx.arc(m.x,y,9.5,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='500 12px '+getComputedStyle(this.el).fontFamily;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(m.buy?'買':'賣',m.x,y+.5)}
    ctx.restore();ctx.globalAlpha=1;this.place(stale,pts);
   }
   /** The player's own trades, as dots on the line. */
   marks(){const {bars,v,y}=this.view,out=new Map();for(const t of this.trades){const s=Date.parse(t.created_at)/1000+TAIPEI;if(s<bars[0].time)continue;let i=bars.length-1;while(i>0&&bars[i].time>s)i--;out.set(i+t.side,{x:i/(v.length-1)*this.width(),y:this.top(y(v[i])),buy:['buy','cover'].includes(t.side)})}return [...out.values()]}
   place(stale,pts){
-   const {view,tags}=this,W=this.width(),n=view.v.length-1,hide=stale||!(this.settled||this.steady)||!!this.reading,all=this.pref.preset==='all',tag=(el,text,x,y,below)=>{el.hidden=hide;if(hide)return;el.textContent=text;const half=el.offsetWidth/2;el.style.transform=`translate(${Math.round(Math.max(12,Math.min(this.w-half*2-12,x-half)))}px,${Math.round(below?y+5:y-21)}px)`};
+   const {view,tags}=this,W=this.width(),n=view.v.length-1,hide=stale||!(this.settled||this.steady)||!!this.reading,all=this.pref.preset==='all',tag=(el,text,x,y,below)=>{el.hidden=hide;if(hide)return;el.textContent=text;const half=el.offsetWidth/2;el.style.transform=`translate(${Math.round(Math.max(4,Math.min(W-half*2-4,x-half)))}px,${Math.round(below?Math.min(this.h-38,y+5):Math.max(2,y-20))}px)`};
    tag(tags.high,`${all?'歷史最高':'最高'} ${money(view.hi.v)}`,view.hi.i/n*W,this.top(view.y(view.hi.v)),false);tag(tags.low,`${all?'歷史最低':'最低'} ${money(view.lo.v)}`,view.lo.i/n*W,this.top(view.y(view.lo.v)),true);
    const end=pts.at(-1);this.dot.hidden=stale||this.reveal<1||!!this.reading;if(!this.dot.hidden){this.dot.style.transform=`translate(${end[0]}px,${end[1]}px)`;this.dot.style.color=ink(this.color)}
    this.hair.hidden=!this.reading;if(this.reading){this.hair.style.transform=`translateX(${this.reading.x}px)`;this.hair.style.setProperty('--y',this.reading.y+'px');this.hair.style.color=ink(this.color)}

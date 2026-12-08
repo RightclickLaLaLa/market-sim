@@ -50,9 +50,9 @@ const assert=require('node:assert/strict');
  // 2. Phone: admin round controls, round bar, equity line, per-holding today P/L, podium modal without overlap
  round=null;
  const phone=await (await browser.newContext({viewport:{width:375,height:667},hasTouch:true,isMobile:true})).newPage();await attach(phone);
- await phone.goto(base);await phone.locator('#admin-round [data-round="3"]').waitFor();
- await phone.locator('#admin-round [data-round="3"]').tap();
- assert.deepEqual(posts.pop(),{action:'admin_set_round',minutes:3});
+ await phone.goto(base);await phone.locator('#admin-round [data-round="manual"]').waitFor();
+ await phone.locator('#admin-round [data-round="manual"]').tap();
+ assert.deepEqual(posts.pop(),{action:'admin_set_round',minutes:0});
  const smallOk=await phone.locator('#admin-round small').evaluate(e=>getComputedStyle(e).display==='block');
  assert(smallOk,'admin-round description is on its own line');
 

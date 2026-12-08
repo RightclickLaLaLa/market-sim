@@ -15,7 +15,7 @@ function draw(){
 function paintAll(r,now){
  const ix=data.market_index,v=(ix?.day_change_bps||0)/100;
  morph($('#head'),scene==='lobby'?`<h1 data-key="lobby">給你 10 萬元，<br>你會買哪一家？</h1><p data-key="how">拿出手機掃描就能玩</p>`
-  :scene==='race'?`<h1 data-key="race">第 ${r.number} 局</h1><strong data-key="clock" id="clock" data-plain="1" class="${now.phase==='running'&&now.left<=10?'last':''}" data-roll="${now.phase==='counting'?'算成績…':clockText(now.left)}"></strong><span data-key="index">大盤 ${signed(v)}</span>`
+  :scene==='race'?`<h1 data-key="race">第 ${r.number} 局</h1><strong data-key="clock" id="clock" data-plain="1" class="${now.phase==='running'&&!now.manual&&now.left<=10?'last':''}" data-roll="${now.phase==='counting'?'算成績…':clockText(now.manual?now.elapsed:now.left)}"></strong><span data-key="index">大盤 ${signed(v)}</span>`
   :`<h1 data-key="over">第 ${r.number} 局結束</h1>`);
  const box=$('#map').getBoundingClientRect();if(box.width)morph($('#map'),tilesHTML(data.companies,Math.round(box.width/unit()),Math.round(box.height/unit())));
  if(scene==='race')glide($('#race'),()=>morph($('#standings'),r.standings.length?r.standings.slice(0,9).map(row).join(''):'<li class="wait">買一家公司，名字就會出現在這裡</li>'));

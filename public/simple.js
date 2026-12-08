@@ -9,6 +9,7 @@ const dollars=c=>'$'+Math.round((c||0)/100).toLocaleString('zh-TW');
 /** 賺 / 賠 with the amount and, when the cost is known, the percentage. */
 function gain(cents,cost){const v=Math.round(cents/100),p=cost>0?cents/cost*100:null,text=p===null||Math.abs(p)<.05?'':`（${Math.abs(p).toFixed(1)}%）`;return v===0?'<b class="flat">不賺不賠</b>':`<b class="${v>0?'up':'down'}">${v>0?'賺':'賠'} ${dollars(Math.abs(cents))}${text}</b>`}
 const holding=c=>(state?.portfolio?.positions||[]).find(x=>x.symbol===c?.symbol&&x.quantity>0);
+const shorting=c=>(state?.portfolio?.short_positions||[]).find(x=>x.symbol===c?.symbol&&x.quantity>0);
 const freeCash=()=>state?.portfolio?.available_cash_cents??state?.portfolio?.cash_cents??0;
 
 const wideScreen=matchMedia('(min-width:901px)');
@@ -32,47 +33,72 @@ addEventListener('scroll',()=>document.body.toggleAttribute('data-scrolled',scro
 /** Good and bad news, one line each, from this stock's side: a rival's good news is bad news here. */
 function simpleNews(events,symbol){return events.length?`<ul class="s-news">${events.map(e=>{const fx=(e.effects||[]).find(x=>x.symbol===symbol),rival=fx?.kind==='competitor',v=rival?fx.impact_bps:({positive:1,negative:-1})[e.sentiment]||0,about=!symbol&&e.scope==='company'?(e.affected_symbols||[])[0]:null,live=!e.cancelled_at&&Date.parse(e.expires_at)>marketMs();return `<li data-key="${esc(e.id)}"><i class="${v>0?'up':v<0?'down':''}" aria-label="${v>0?'好消息':v<0?'壞消息':'消息'}">${v>0?'▲':v<0?'▼':'－'}</i><span>${about?`<button type="button" class="link" data-tile="${esc(about)}">${esc(e.title)}</button>`:esc(e.title)}<small>${rival?`對手的${v<0?'好消息':'壞消息'}，對${esc(current().name)}是${v<0?'壞事':'好事'}。`:''}${ago(e.active_at)}${live?'，影響中':''}</small></span></li>`}).join('')}</ul>`:'<p class="empty">最近沒有消息。</p>'}
 
-/** Buying and selling: a side panel on a computer, a bar at the bottom edge on a phone. */
+/** Buying, selling, shorting and covering: a side panel on a computer, a bar at the bottom edge on a phone. */
 function renderSimpleTrade(){
- const c=current(),p=state.portfolio,h=holding(c),box=$('#simple-trade');if(!c)return;box.hidden=!!p&&indexView;
+ const c=current(),p=state.portfolio,h=holding(c),sh=shorting(c),box=$('#simple-trade');if(!c)return;box.hidden=!!p&&indexView;
+ const btns=[
+  '<button type="button" class="simple-buy" data-key="buy" data-simple-side="buy">買進</button>',
+  h?'<button type="button" class="simple-sell" data-key="sell" data-simple-side="sell">賣出</button>':'',
+  '<button type="button" class="simple-short" data-key="short" data-simple-side="short">放空</button>',
+  sh?'<button type="button" class="simple-cover" data-key="cover" data-simple-side="cover">買回</button>':'',
+ ].filter(Boolean);
+ const grid=btns.length===4?'four':btns.length===3?'three':'';
+ const hLev=h?.loan_cents>0?` · ${h.leverage}×`:'',shLev=sh?.leverage>1?` · ${sh.leverage}×`:'';
  morph(box,!state.user?'<div class="simple-buttons one"><button type="button" class="simple-buy" data-start="buy">開始玩</button></div>'
   :!p?'<div class="simple-buttons one"><button type="button" class="simple-buy" data-action="join">加入競賽</button></div>'
-  :`${h?`<p class="simple-state"><b>我有 ${h.quantity.toLocaleString('zh-TW')} 股<small>買價 ${price2(h.cost_basis_cents/h.quantity)}</small></b>${gain(h.unrealized_cents,h.cost_basis_cents)}</p>`:''}<div class="simple-buttons ${h?'':'one'}"><button type="button" class="simple-buy" data-key="buy" data-simple-side="buy">買進</button>${h?'<button type="button" class="simple-sell" data-key="sell" data-simple-side="sell">賣出</button>':''}</div>`);
+  :`${h?`<p class="simple-state"><b>我有 ${h.quantity.toLocaleString('zh-TW')} 股<small>買價 ${price2(h.cost_basis_cents/h.quantity)}${hLev}</small></b>${gain(h.unrealized_cents,h.margin_cents||h.cost_basis_cents)}</p>`:''}${sh?`<p class="simple-state"><b>放空 ${sh.quantity.toLocaleString('zh-TW')} 股<small>空價 ${price2(sh.proceeds_cents/sh.quantity)}${shLev}</small></b>${gain(sh.unrealized_cents,sh.collateral_cents)}</p>`:''}<div class="simple-buttons ${grid}">${btns.join('')}</div>`);
  box.querySelectorAll('[data-simple-side]').forEach(b=>b.disabled=busy||!canTrade());
 }
-/** Shares that `budget` cents buy now, level by level through the visible book; a little is kept back for a price move. */
-const sharesFor=(c,budget)=>Math.min(1000000,maxAffordable(c,'buy','market','IOC',Math.floor(budget)));
+/** Shares that `budget` cents of margin buy or short now at `leverage`x, level by level through the visible book. */
+const sharesFor=(c,side,budget,leverage=1)=>Math.min(1000000,maxAffordable(c,side,'market','IOC',Math.floor(budget),leverage));
 
-/** Buy by amount of money, sell by shares: tap a button or drag. A market order through the same dialog, idempotency key
-    and retry as the ticket. */
+/** Buy or short by margin amount (with 1x/2x/3x/5x leverage), sell or cover by shares. */
 function simpleOrder(symbol,side){
  if(!canTrade()||busy)return;if(pendingOrder()){resumePending();return}
- const company=()=>state.companies.find(c=>c.symbol===symbol),buy=side==='buy',start=company(),cash=freeCash(),max=buy?Math.floor(cash*.995/100):start.available_quantity??start.owned_quantity??0;
- if(max<1||buy&&max*100<start.best_ask_cents){notify(buy?'現金不夠買 1 股，先賣掉一些股票吧。':'這檔股票目前沒有可以賣的股數。');return}
- const choices=buy?[...[1000,10000,50000].filter(v=>v<max).map(v=>[v,'$'+v.toLocaleString('zh-TW')]),[max,'全部']]:max>1?[[Math.max(1,Math.floor(max/2)),'一半'],[max,'全部']]:[[max,'全部']];
- // The slider moves in round steps and ends exactly at everything.
- const step=buy?max>20000?1000:100:1,ends=Math.ceil(max/step),held=holding(start),perShare=held?held.cost_basis_cents/held.quantity:0;let amount=choices[buy?Math.min(choices.length-1,1):choices.length-1][0];
- $('#trade-title').textContent=(buy?'買進 ':'賣出 ')+start.name;
- $('#trade-review').innerHTML=`<div class="simple-order"><p class="simple-amount"><strong></strong><span>${buy?'可以用 '+dollars(cash):`手上有 ${max.toLocaleString('zh-TW')} 股`}</span></p><input class="simple-slide" type="range" min="1" max="${ends}" step="1" aria-label="${buy?'要花多少錢':'要賣幾股'}" ${ends<2?'hidden':''}><div class="simple-choices">${choices.map(([,label],i)=>`<button type="button" data-choice="${i}">${label}</button>`).join('')}</div><p class="simple-result" aria-live="polite"></p></div>`;
- const box=$('#trade-review'),slide=box.querySelector('.simple-slide'),big=box.querySelector('.simple-amount strong'),plan=()=>{const c=company(),q=buy?sharesFor(c,amount*100):amount;return {c,q,w:bookWalk(c,side,q)}},
-  update=(animate=true)=>{if(!big.isConnected)return;const {c,q,w}=plan(),cost=Math.round(perShare*w.filled);roll(big,buy?'$'+amount.toLocaleString('zh-TW'):amount.toLocaleString('zh-TW')+' 股',animate);slide.value=Math.ceil(amount/step);slide.style.setProperty('--done',(slide.value-1)/Math.max(1,ends-1)*100+'%');
+ const company=()=>state.companies.find(c=>c.symbol===symbol),openSide=side==='buy'||side==='short',buy=side==='buy',isShort=side==='short',isCover=side==='cover',start=company(),cash=freeCash();
+ const max=openSide?Math.floor(cash*.995/100):isCover?(start.cover_quantity??0):(start.available_quantity??start.owned_quantity??0);
+ const bestRef=buy?start.best_ask_cents:start.best_bid_cents;
+ if(max<1||(openSide&&bestRef&&max*100*5<bestRef)){notify(openSide?'現金不夠下單，先賣掉或買回一些部位吧。':isCover?'目前沒有可以買回的空單。':'這檔股票目前沒有可以賣的股數。');return}
+ const choices=openSide?[...[1000,10000,50000].filter(v=>v<max).map(v=>[v,'$'+v.toLocaleString('zh-TW')]),[max,'全部']]:max>1?[[Math.max(1,Math.floor(max/2)),'一半'],[max,'全部']]:[[max,'全部']];
+ const step=openSide?max>20000?1000:100:1,ends=Math.ceil(max/step),held=isCover?shorting(start):holding(start),perShare=held?(isCover?held.proceeds_cents:held.cost_basis_cents)/held.quantity:0;
+ let amount=choices[openSide?Math.min(choices.length-1,1):choices.length-1][0],lev=1;
+ const verb={buy:'買進',sell:'賣出',short:'放空',cover:'買回'}[side];
+ $('#trade-title').textContent=`${verb} ${start.name}`;
+ $('#trade-review').innerHTML=`<div class="simple-order"><p class="simple-amount"><strong></strong><span>${openSide?'可以用 '+dollars(cash):`手上有 ${max.toLocaleString('zh-TW')} 股${isCover?'空單':''}`}</span></p>${openSide?`<div class="lev-row" role="group" aria-label="槓桿倍數"><span>槓桿</span>${[1,2,3,5].map(x=>`<button type="button" data-lev="${x}" aria-pressed="${x===1}">${x}×</button>`).join('')}</div>`:''}<input class="simple-slide" type="range" min="1" max="${ends}" step="1" aria-label="${openSide?'要押多少保證金':'要操作幾股'}" ${ends<2?'hidden':''}><div class="simple-choices">${choices.map(([,label],i)=>`<button type="button" data-choice="${i}">${label}</button>`).join('')}</div><p class="simple-result" aria-live="polite"></p></div>`;
+ const box=$('#trade-review'),slide=box.querySelector('.simple-slide'),big=box.querySelector('.simple-amount strong'),plan=()=>{const c=company(),q=openSide?sharesFor(c,side,amount*100,lev):amount;return {c,q,w:bookWalk(c,side,q)}},
+  update=(animate=true)=>{if(!big.isConnected)return;const {c,q,w}=plan(),cost=Math.round(perShare*w.filled);roll(big,openSide?'$'+amount.toLocaleString('zh-TW'):amount.toLocaleString('zh-TW')+' 股',animate);slide.value=Math.ceil(amount/step);slide.style.setProperty('--done',(slide.value-1)/Math.max(1,ends-1)*100+'%');
    box.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-pressed',String(choices[b.dataset.choice][0]===amount)));
-   if(!busy)$('#trade-submit').disabled=!q||!w.filled;morph(box.querySelector('.simple-result'),!q?(c.best_ask_cents?`一股要 ${dollars(c.best_ask_cents)}，錢不夠買 1 股。`:'現在沒有人在賣，等幾秒再試。'):!w.filled?'現在沒有人在買，等幾秒再試。':buy?`大約買到 <b>${q.toLocaleString('zh-TW')} 股</b>，一股 ${price2(w.avg)} 元${w.avg>c.price_cents*1.003?'<small>買得越多，價格會被推得越高</small>':''}`:`拿回大約 <b>${dollars(w.amount-w.fee)}</b>，${gain(w.amount-w.fee-cost,cost)}`)},
+   box.querySelectorAll('[data-lev]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.lev)===lev)));
+   if(!busy)$('#trade-submit').disabled=!q||!w.filled;
+   const levNote=lev>1?`<small>${lev}× 槓桿操作約 ${dollars(w.amount)}，漲跌放大 ${lev} 倍</small>`:'';
+   const pushNote=buy&&w.avg>c.price_cents*1.003?'<small>買得越多，價格會被推得越高</small>':isShort&&w.avg<c.price_cents*0.997?'<small>空得越多，價格會被壓得越低</small>':'';
+   morph(box.querySelector('.simple-result'),!q?(bestRef?`一股要 ${dollars(bestRef)}，錢不夠買 1 股。`:'現在沒有對手掛單，等幾秒再試。'):!w.filled?'現在沒有對手掛單，等幾秒再試。'
+    :buy?`大約買到 <b>${q.toLocaleString('zh-TW')} 股</b>，一股 ${price2(w.avg)} 元${levNote||pushNote}`
+    :isShort?`大約放空 <b>${q.toLocaleString('zh-TW')} 股</b>，均價 ${price2(w.avg)} 元${levNote||pushNote||'<small>看跌獲利：股價跌越多賺越多</small>'}`
+    :isCover?`買回 <b>${w.filled.toLocaleString('zh-TW')} 股</b>，${gain(cost-w.amount-w.fee,held?Math.round(held.collateral_cents*w.filled/held.quantity):cost)}`
+    :`拿回大約 <b>${dollars(w.amount-w.fee)}</b>，${gain(w.amount-w.fee-cost,cost)}`)},
   set=(v,animate)=>{amount=v;$('#trade-error').textContent='';update(animate)};
- box.onchange=null;box.oninput=e=>{if(e.target===slide&&!busy){const n=Number(slide.value);set(n===ends?max:n*step,false)}};box.onclick=e=>{const b=e.target.closest('[data-choice]');if(b&&!busy){buzz(8);set(choices[b.dataset.choice][0])}};
- trade={payload:null,live:update,before:{perShare},quick:()=>{const {q,w}=plan();if(!q||!w.filled)return buy?'這個金額現在買不到，換一個金額試試。':'現在沒有人在買，等幾秒再試。';
-  trade.payload={action:'order',symbol,side,quantity:q,order_type:'market',time_in_force:'IOC',idempotency_key:crypto.randomUUID()};trade.live=null;box.querySelectorAll('button,input').forEach(b=>b.disabled=true);return ''}};
- $('#trade-error').textContent='';$('#trade-back').disabled=false;$('#trade-back').textContent='取消';$('#trade-submit').textContent=buy?'確定買進':'確定賣出';tide.reset();$('#trade-dialog').dataset.side=side;showDialog('#trade-dialog');update(false);$('#trade-submit').focus({preventScroll:true});
+ box.onchange=null;box.oninput=e=>{if(e.target===slide&&!busy){const n=Number(slide.value);set(n===ends?max:n*step,false)}};
+ box.onclick=e=>{const b=e.target.closest('[data-choice]');if(b&&!busy){buzz(8);set(choices[b.dataset.choice][0]);return}const l=e.target.closest('[data-lev]');if(l&&!busy){buzz(8);lev=Number(l.dataset.lev);update(false)}};
+ trade={payload:null,live:update,before:{perShare,isCover},quick:()=>{const {q,w}=plan();if(!q||!w.filled)return openSide?'這個金額現在無法成交，換一個金額試試。':'現在沒有對手掛單，等幾秒再試。';
+  const payload={action:'order',symbol,side,quantity:q,order_type:'market',time_in_force:'IOC',idempotency_key:crypto.randomUUID()};if(openSide&&lev>1)payload.leverage=lev;
+  trade.payload=payload;trade.live=null;box.querySelectorAll('button,input').forEach(b=>b.disabled=true);return ''}};
+ $('#trade-error').textContent='';$('#trade-back').disabled=false;$('#trade-back').textContent='取消';$('#trade-submit').textContent=`確定${verb}`;tide.reset();$('#trade-dialog').dataset.side=buy||isCover?'buy':'sell';showDialog('#trade-dialog');update(false);$('#trade-submit').focus({preventScroll:true});
 }
-/** What happened, on the risen tide: the shares bought, or the money made. False when nothing was traded. */
+/** What happened, on the risen tide: the shares traded, or the money made. False when nothing was traded. */
 function celebrate(payload,r){
- const n=r.status==='filled'?payload.quantity:r.filled_quantity||0;if(!n||!['buy','sell'].includes(payload.side))return false;
- const name=esc(state.companies.find(x=>x.symbol===payload.symbol)?.name||payload.symbol),buy=payload.side==='buy',per=trade?.before?.perShare,shares=n.toLocaleString('zh-TW')+' 股',
-  sum=n*r.price_cents+(buy?1:-1)*(r.fee_cents||0),made=!buy&&per?Math.round((sum-per*n)/100):0;
- tide.full(`<svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><path d="M14 27l8.5 8.5L39 18"/></svg><p>${buy?'買到了':made>0?'賺到了':'賣掉了'}</p><strong>${made?'':shares}</strong><span>${buy?`${name}，花了 ${dollars(sum)}`:`${name} ${made?shares:''}，拿回 ${dollars(sum)}`}</span><span class="tide-place"></span>${newBadges().map(b=>`<div class="won"><i aria-hidden="true">${b.icon}</i><span><b>${b.name}</b>${b.how}</span></div>`).join('')}<button type="button" data-close-trade>好</button>`);
- // Red is what made money here, also when selling.
- if(made>0)$('#tide').dataset.side='buy';if(made)countTo($('#tide strong'),made,v=>(made<0?'賠 $':'+$')+Math.abs(Math.round(v)).toLocaleString('zh-TW'));
- // The place among the holders is known a moment later.
+ const n=r.status==='filled'?payload.quantity:r.filled_quantity||0;if(!n||!['buy','sell','short','cover'].includes(payload.side))return false;
+ const name=esc(state.companies.find(x=>x.symbol===payload.symbol)?.name||payload.symbol),side=payload.side,buy=side==='buy',isShort=side==='short',isCover=side==='cover',per=trade?.before?.perShare,shares=n.toLocaleString('zh-TW')+' 股',
+  lev=payload.leverage||1,sum=n*r.price_cents+(buy||isCover?1:-1)*(r.fee_cents||0),
+  made=side==='sell'&&per?Math.round((sum-per*n)/100):isCover&&per?Math.round((per*n-sum)/100):0;
+ const headline=buy?'買到了':isShort?'放空了':made>0?'賺到了':isCover?'買回了':'賣掉了';
+ const marginSpent=Math.ceil(n*r.price_cents/lev)+(r.fee_cents||0);
+ const sub=buy?`${name}${lev>1?`（${lev}×）`:''}，${lev>1?'保證金 '+dollars(marginSpent):'花了 '+dollars(sum)}`
+  :isShort?`${name}${lev>1?`（${lev}×）`:''}，保證金 ${dollars(marginSpent)}`
+  :`${name} ${made?shares:''}，${isCover?'平倉':'拿回'} ${dollars(sum)}`;
+ tide.full(`<svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><path d="M14 27l8.5 8.5L39 18"/></svg><p>${headline}</p><strong>${made?'':shares}</strong><span>${sub}</span><span class="tide-place"></span>${newBadges().map(b=>`<div class="won"><i aria-hidden="true">${b.icon}</i><span><b>${b.name}</b>${b.how}</span></div>`).join('')}<button type="button" data-close-trade>好</button>`);
+ if(made>0)$('#tide').dataset.side='buy';else if(isShort||made<0)$('#tide').dataset.side='sell';
+ if(made)countTo($('#tide strong'),made,v=>(made<0?'賠 $':'+$')+Math.abs(Math.round(v)).toLocaleString('zh-TW'));
  loadInsight(payload.symbol,true).then(()=>{const place=insights[payload.symbol]?.holders?.top.find(x=>isMe(x.name))?.place,line=$('#tide .tide-place');if(buy&&place&&line)line.textContent=`你是第 ${place} 大股東`});return true;
 }
 /** Nothing was traded: why, in one sentence. */
@@ -103,10 +129,10 @@ function cheer(){
  if(!rank||bestRank&&rank>=bestRank)return;if(bestRank&&rank<=10&&me.return_pct>0)notify(`你衝到第 ${rank} 名了`,{tone:'won',to:'#leaderboard'});bestRank=rank;
 }
 function simpleAccount(p,s){
- const rows=owned(p).sort((a,b)=>b.market_value_cents-a.market_value_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,shorts=(p.short_positions||[]).filter(x=>x.quantity>0).length,own=ownBadges(),part=v=>(v/Math.max(1,p.equity_cents)*100).toFixed(1);
- return `<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div>${heroHTML(p,lineMoment(p))}${lineHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
- ${waiting||shorts?`<p class="balance-note">你在進階模式還有${[waiting?` ${waiting} 筆未成交的委託`:'',shorts?` ${shorts} 檔空單`:''].filter(Boolean).join('和')}。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
- <ul class="simple-holdings">${rows.map((x,i)=>{const day=x.day_pnl_cents??x.unrealized_cents,dayBasis=x.day_basis_cents??x.cost_basis_cents,same=Math.abs(day-x.unrealized_cents)<100;return `<li data-key="${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot m${i%5}"></i><span><b>${esc(x.name||x.company_name)}</b><small>${x.quantity.toLocaleString('zh-TW')} 股${same?'':` · 累計 ${gain(x.unrealized_cents)}`}</small></span><span class="feed-sum">${dollars(x.market_value_cents)}<small>今天 ${gain(day,dayBasis)}</small></span></button><button type="button" class="simple-sell" data-position-side="sell" data-position-symbol="${esc(x.symbol)}">賣出</button></li>`}).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
+ const rows=owned(p).sort((a,b)=>b.market_value_cents-a.market_value_cents),shortRows=(p.short_positions||[]).filter(x=>x.quantity>0).sort((a,b)=>b.liability_cents-a.liability_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,own=ownBadges(),part=v=>(Math.max(0,v)/Math.max(1,p.equity_cents)*100).toFixed(1);
+ return `<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div>${heroHTML(p,lineMoment(p))}${lineHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents-(x.loan_cents||0))}%"></i>`).join('')}${shortRows.map(x=>`<i class="mshort" data-key="s-${esc(x.symbol)}" data-css="--w:${part(x.locked_cents-x.liability_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
+ ${waiting?`<p class="balance-note">你在進階模式還有 ${waiting} 筆未成交的委託。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
+ <ul class="simple-holdings">${rows.map((x,i)=>{const day=x.day_pnl_cents??x.unrealized_cents,dayBasis=x.loan_cents>0?(x.margin_cents||x.cost_basis_cents):(x.day_basis_cents??x.cost_basis_cents),same=Math.abs(day-x.unrealized_cents)<100;return `<li data-key="${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot m${i%5}"></i><span><b>${esc(x.name||x.company_name)}${x.loan_cents>0?`<em class="tag-lev">${x.leverage}×</em>`:''}</b><small>${x.quantity.toLocaleString('zh-TW')} 股${same?'':` · 累計 ${gain(x.unrealized_cents)}`}</small></span><span class="feed-sum">${dollars(x.market_value_cents)}<small>今天 ${gain(day,dayBasis)}</small></span></button><button type="button" class="simple-sell" data-position-side="sell" data-position-symbol="${esc(x.symbol)}">賣出</button></li>`}).join('')}${shortRows.map(x=>`<li data-key="s-${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot mshort"></i><span><b>${esc(x.name)}<em class="tag-short">放空${x.leverage>1?` ${x.leverage}×`:''}</em></b><small>${x.quantity.toLocaleString('zh-TW')} 股 · 保證金 ${dollars(x.collateral_cents)}</small></span><span class="feed-sum">${dollars(x.liability_cents)}<small>${gain(x.unrealized_cents,x.collateral_cents)}</small></span></button><button type="button" class="simple-cover" data-position-side="cover" data-position-symbol="${esc(x.symbol)}">買回</button></li>`).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length||shortRows.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`;
 }
 /** Ranking of the people who joined today, so a newcomer competes with the room and not with accounts of weeks ago.

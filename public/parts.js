@@ -25,7 +25,7 @@ function tilesHTML(companies,w,h,held=new Set()){
  return companies.map(c=>{const v=c.day_change_bps||0,[l,t,tw,th]=at[c.symbol],small=tw/100*w<84||th/100*h<70,low=th/100*h<100;return `<button type="button" class="tile ${v>0?'rose':v<0?'fell':''} ${small?'small':''} ${low?'low':''}" data-key="${esc(c.symbol)}" data-tile="${esc(c.symbol)}" data-css="left:${l.toFixed(2)}%;top:${t.toFixed(2)}%;width:${tw.toFixed(2)}%;height:${th.toFixed(2)}%;--heat:${v?Math.round(40+Math.min(1,Math.abs(v)/300)*60):0}%"><span><b>${esc(c.name)}</b><em>${v>0?'+':''}${(v/100).toFixed(2)}%</em>${held.has(c.symbol)?'<i>持有</i>':''}</span></button>`}).join('')}
 
 /** Seconds left of a round at the server's wall clock `ms`, and what is going on: running, counting (the ranks are being written) or over. */
-function roundNow(r,ms){if(!r)return null;const left=Math.max(0,Math.ceil((Date.parse(r.ends_at)-ms)/1000));return {left,phase:r.finished?'over':left?'running':'counting',part:left*1000/(Date.parse(r.ends_at)-Date.parse(r.starts_at))}}
+function roundNow(r,ms){if(!r)return null;const start=Date.parse(r.starts_at),end=Date.parse(r.ends_at),left=Math.max(0,Math.ceil((end-ms)/1000)),elapsed=Math.max(0,Math.floor((ms-start)/1000));return {left,elapsed,manual:!!r.manual,phase:r.finished?'over':left?'running':'counting',part:r.manual?1:left*1000/Math.max(1,end-start)}}
 const clockText=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 /** The first three on water: the third rises first and the winner last. */
 function podiumHTML(standings){

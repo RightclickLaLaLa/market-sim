@@ -12,20 +12,27 @@ use PDO;
  * watch the countdown; the market runs in show mode meanwhile.
  */
 final class Rounds {
-    public const MINUTES=[3,5,10];
+    /** 0 = open-ended (administrator ends manually); positive = fixed duration in minutes. */
+    public const MINUTES=[0,3,5,10,15,20,30];
+    /** Maximum duration of a manual-end round (safety cap). */
+    public const MANUAL_MAX_HOURS=12;
     /** How long a finished round stays in the snapshot. */
     public const SHOWN_MINUTES=10;
     public function __construct(private PDO $db) {}
     public static function migrate(PDO $db): void {
         foreach(preg_split('/^--;;\s*$/m',file_get_contents(dirname(__DIR__).'/database/rounds.sql')) as $sql)$db->exec($sql);
+        if(!$db->query("SHOW COLUMNS FROM game_rounds LIKE 'manual_end'")->fetch())
+            $db->exec("ALTER TABLE game_rounds ADD COLUMN manual_end TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: ends when admin clicks stop'");
     }
     /** Runs inside the caller's transaction, which holds the market lock. */
     public function start(int $userId,int $minutes,DateTimeImmutable $wall): void {
-        if(!in_array($minutes,self::MINUTES,true))throw new GameError('一局只能是 '.implode('、',self::MINUTES).' 分鐘。','invalid_round',422);
+        if(!in_array($minutes,self::MINUTES,true))throw new GameError('一局時間須為手動結束或 '.implode('、',array_filter(self::MINUTES)).' 分鐘。','invalid_round',422);
         $open=$this->open();
         if($open&&$wall<$this->date($open['ends_at']))throw new GameError('這一局還沒結束。','round_running',409);
         if($open)$this->write($open,$wall);
-        $this->run('INSERT INTO game_rounds(started_by,starts_at,ends_at,first_order_id) SELECT ?,?,?,COALESCE(MAX(id),0) FROM orders',[$userId,$this->sql($wall),$this->sql($wall->modify("+$minutes minutes"))]);
+        $manual=$minutes===0?1:0;
+        $ends=$manual?$wall->modify('+'.self::MANUAL_MAX_HOURS.' hours'):$wall->modify("+$minutes minutes");
+        $this->run('INSERT INTO game_rounds(started_by,starts_at,ends_at,manual_end,first_order_id) SELECT ?,?,?,?,COALESCE(MAX(id),0) FROM orders',[$userId,$this->sql($wall),$this->sql($ends),$manual]);
         $this->run('INSERT INTO round_entries(round_id,membership_id,start_equity_cents,start_grants_cents)
             SELECT ?,membership_id,equity_cents,grants_cents FROM v_account_equity WHERE competition_id=1 AND bot_kind IS NULL AND is_demo=0 AND username IS NOT NULL AND equity_cents>0',[(int)$this->db->lastInsertId()]);
     }
@@ -61,7 +68,7 @@ final class Rounds {
             $list[]=['place'=>(int)$e['place'],'user_id'=>(int)$p['user_id'],'name'=>$p['name'],'avatar'=>$p['avatar']??null,'profit_cents'=>(int)$e['profit_cents'],'return_pct'=>round($e['profit_cents']*100/$e['start_equity_cents'],3)];
         }
         return ['id'=>(int)$r['id'],'number'=>(int)$this->rows('SELECT COUNT(*) n FROM game_rounds WHERE id<=? AND starts_at>=?',[$r['id'],$this->sql($midnight)])[0]['n']?:1,
-            'starts_at'=>$this->date($r['starts_at'])->format(DATE_ATOM),'ends_at'=>$this->date($r['ends_at'])->format(DATE_ATOM),'finished'=>$r['settled_at']!==null,'standings'=>$list];
+            'starts_at'=>$this->date($r['starts_at'])->format(DATE_ATOM),'ends_at'=>$this->date($r['ends_at'])->format(DATE_ATOM),'manual'=>(bool)($r['manual_end']??0),'finished'=>$r['settled_at']!==null,'standings'=>$list];
     }
     /**
      * Live ranks. Someone takes part who has been on the site since the round began (their page reports every 45 seconds)
