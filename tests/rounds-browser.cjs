@@ -13,15 +13,15 @@ const assert=require('node:assert/strict');
   {place:3,name:'季軍小華',profit_cents:12395,return_pct:.124,is_me:false},
   {place:4,name:'第四阿凱',profit_cents:11681,return_pct:.117,is_me:false},
  ];
- let round=null,posts=[];
+ let round=null,posts=[],failInsight=false,failAvatar=false;
  const attach=async page=>{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/game-api.php*',async route=>{
    const r=route.request(),u=new URL(r.url()),res=u.searchParams.get('resource');
-   if(r.method()==='POST'){const body=r.postDataJSON();posts.push(body);return route.fulfill({json:{ok:true}})}
+   if(r.method()==='POST'){const body=r.postDataJSON();posts.push(body);if(body.action==='set_avatar'&&failAvatar)return route.fulfill({status:500,json:{error:'伺服器忙碌'}});return route.fulfill({json:{ok:true,avatar:body.preset?'p:'+body.preset:null}})}
    if(res==='players')return route.fulfill({json:{players:['冠軍小明','測試玩家','季軍小華','第四阿凱']}});
    if(res==='equity'){const t=Math.floor(Date.now()/1000);return route.fulfill({json:{range:u.searchParams.get('range')||'today',points:[[t-120,10000000],[t-60,10008000],[t-15,10012000]]}})}
-   if(res==='insight')return route.fulfill({json:{activity:[{id:1,name:'冠軍小明',side:'buy',company:first.name,amount_cents:500000}]}});
+   if(res==='insight'){if(failInsight)return route.fulfill({status:500,json:{error:'down'}});if(u.searchParams.get('symbol')==='TIDE')return route.fulfill({json:{symbol:'TIDE',activity:[{id:1,name:'冠軍小明',side:'buy',company:first.name,amount_cents:500000}]}});return route.continue()}
    if(res)return route.continue();
    const now=new Date();
    return route.fulfill({json:{...fixture,server_time:now.toISOString(),worker_online:true,clock:{rate:1,ahead_seconds:0},user:me,membership:{id:1,cash_cents:portfolio.cash_cents},portfolio,round,orders:[],instructions:[],funding_history:[],leaderboard:[{rank:1,name:'測試玩家',is_me:true,joined_today:false,equity_cents:10015000,grants_cents:0,return_pct:.15},{rank:2,name:'冠軍小明',is_me:false,joined_today:true,equity_cents:10030000,grants_cents:0,return_pct:.3}]}});
@@ -71,5 +71,20 @@ const assert=require('node:assert/strict');
  await phone.locator('#podium-all').tap();await phone.waitForFunction(()=>!document.querySelector('#podium-dialog').open&&location.hash==='#leaderboard');
  assert.equal(await phone.locator('#ranking li').count(),4,'round standings shown after podium');
 
- assert.deepEqual(errors,[]);console.log('PASS: rounds, big screen, equity line and today P/L');
+ // 3. Resilience: optimistic avatar rollback on error & graceful insight degradation with retry
+ await phone.locator('button[data-mobile=account]').tap();
+ await phone.locator('[data-open-avatar]').tap();await phone.locator('[data-avatar-preset="firefly"]').waitFor();
+ failAvatar=true;await phone.locator('[data-avatar-preset="firefly"]').tap();
+ await phone.waitForFunction(()=>document.querySelector('#avatar-error').textContent.includes('伺服器忙碌'));
+ assert.equal(await phone.locator('#avatar-body img.face').count(),0,'optimistic avatar rolled back cleanly on error');
+ failAvatar=false;await phone.locator('[data-close="avatar-dialog"]').tap();
+
+ failInsight=true;await phone.locator('button[data-mobile=market]').tap();
+ await phone.locator(`.tile[data-tile=${first.symbol}]`).tap();
+ await phone.locator('[data-retry-insight]').waitFor();
+ assert(await phone.locator('[data-simple-side=buy]').isVisible(),'trading remains usable when insight fails');
+ failInsight=false;await phone.locator('[data-retry-insight]').tap();
+ await phone.locator('#company-money .facts').waitFor();
+
+ assert.deepEqual(errors,[]);console.log('PASS: rounds, big screen, equity line, today P/L and resilience');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

@@ -9,7 +9,7 @@
  const traders={player:'玩家',agent:'Agent',bot:'機器人'};
  let loadedAt=0,olap=null,cube=null,expanded=new Set();
  async function get(params){
-  const r=await fetch('game-api.php?'+new URLSearchParams({resource:'analytics',...params}),{cache:'no-store'}),d=await r.json();
+  const r=await fetch('game-api.php?'+new URLSearchParams({resource:'analytics',...params}),{cache:'no-store',signal:AbortSignal.timeout(12000)}),d=await r.json();
   if(!r.ok)throw new Error(d.error||'無法讀取分析資料');return d;
  }
  function sqlBox(d){
@@ -105,7 +105,7 @@
  const signedBps=v=>`<span class="${v>0?'up':v<0?'down':'flat'}">${v>0?'+':''}${fix(v,1)} bps</span>`;
  async function loadMining(){
   await Promise.all(Object.keys(mining).map(async name=>{const box=byId('mining-'+name);if(!box)return;
-   try{const r=await fetch('game-api.php?resource=mining&report='+name,{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.error||'無法讀取');box.innerHTML=mining[name](d)+sqlBox({...d,params:[]});}
+   try{const r=await fetch('game-api.php?resource=mining&report='+name,{cache:'no-store',signal:AbortSignal.timeout(15000)}),d=await r.json();if(!r.ok)throw new Error(d.error||'無法讀取');box.innerHTML=mining[name](d)+sqlBox({...d,params:[]});}
    catch(e){box.innerHTML=`<p class="error">${esc(e.message)}</p>`;}}));
  }
  function load(force){if(location.hash!=='#analytics')return;if(!force&&Date.now()-loadedAt<30000)return;loadedAt=Date.now();loadOlap().then(loadCube);loadMining();}

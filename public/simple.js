@@ -70,9 +70,10 @@ function simpleOrder(symbol,side){
    box.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-pressed',String(choices[b.dataset.choice][0]===amount)));
    box.querySelectorAll('[data-lev]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.lev)===lev)));
    if(!busy)$('#trade-submit').disabled=!q||!w.filled;
-   const levNote=lev>1?`<small>${lev}× 槓桿操作約 ${dollars(w.amount)}，漲跌放大 ${lev} 倍</small>`:'';
+   const levNote=lev>1?`<small>${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 將自動平倉保護</small>`:'';
    const pushNote=buy&&w.avg>c.price_cents*1.003?'<small>買得越多，價格會被推得越高</small>':isShort&&w.avg<c.price_cents*0.997?'<small>空得越多，價格會被壓得越低</small>':'';
-   morph(box.querySelector('.simple-result'),!q?(bestRef?`一股要 ${dollars(bestRef)}，錢不夠買 1 股。`:'現在沒有對手掛單，等幾秒再試。'):!w.filled?'現在沒有對手掛單，等幾秒再試。'
+   const noBook=buy&&!c.best_ask_cents&&c.price_cents>=c.limit_up_cents?'已漲停鎖死，目前沒有人願意賣出。':!buy&&!c.best_bid_cents&&c.price_cents<=c.limit_down_cents?'已跌停鎖死，目前沒有人願意承接。':'現在沒有對手掛單，等幾秒再試。';
+   morph(box.querySelector('.simple-result'),!q?(bestRef?`一股要 ${dollars(bestRef)}，錢不夠買 1 股。`:noBook):!w.filled?noBook
     :buy?`大約買到 <b>${q.toLocaleString('zh-TW')} 股</b>，一股 ${price2(w.avg)} 元${levNote||pushNote}`
     :isShort?`大約放空 <b>${q.toLocaleString('zh-TW')} 股</b>，均價 ${price2(w.avg)} 元${levNote||pushNote||'<small>看跌獲利：股價跌越多賺越多</small>'}`
     :isCover?`買回 <b>${w.filled.toLocaleString('zh-TW')} 股</b>，${gain(cost-w.amount-w.fee,held?Math.round(held.collateral_cents*w.filled/held.quantity):cost)}`
@@ -189,9 +190,11 @@ function renderAvatarDialog(){
 }
 function openAvatarDialog(){if(!state?.user)return;$('#avatar-error').textContent='';renderAvatarDialog();showDialog('#avatar-dialog')}
 async function pickAvatarPreset(preset){
- if(busy||!state?.user)return;busy=true;$('#avatar-error').textContent='';renderAvatarDialog();
+ if(busy||!state?.user)return;busy=true;$('#avatar-error').textContent='';
+ // Optimistic UI: update avatar immediately with clean rollback if the server rejects or drops.
+ const prev=state.user.avatar;state.user.avatar=preset?'p:'+preset:null;render();renderAvatarDialog();
  try{await api({action:'set_avatar',preset:preset||null});await refreshAfterWrite();renderAvatarDialog();notify('頭像已更新')}
- catch(e){$('#avatar-error').textContent=e.message}finally{busy=false;renderAvatarDialog();updateConnection()}
+ catch(e){state.user.avatar=prev;render();$('#avatar-error').textContent=e.message}finally{busy=false;renderAvatarDialog();updateConnection()}
 }
 $('#avatar-file')?.addEventListener('change',async e=>{
  const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -229,7 +232,7 @@ async function publishNews(button){if(busy)return;busy=true;renderAdminNews();$(
 async function setLively(on){if(busy)return;busy=true;renderAdminNews();$('#admin-news-error').textContent='';
  try{await api({action:'admin_set_lively',on});await refreshAfterWrite();notify(on?'展示模式開始，20 分鐘後自動結束。':'展示模式已結束。')}catch(e){$('#admin-news-error').textContent=e.message}finally{busy=false;updateConnection();renderAdminNews()}}
 /** Administration page: who signed in, with what, and who is on the site now. */
-async function loadLogins(){try{const r=await fetch('game-api.php?resource=logins',{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.error||'無法讀取登入紀錄');
+async function loadLogins(){try{const r=await fetch('game-api.php?resource=logins',{cache:'no-store',signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw new Error(d.error||'無法讀取登入紀錄');
  $('#login-summary').textContent=`現在在線上 ${d.online} 人　今天登入 ${d.today} 人`;
  $('#login-log').innerHTML=d.logins.length?table(['時間','玩家','方式','裝置','最後在線'],d.logins.map(l=>`<tr><td>${esc(date(l.at))}</td><td>${esc(l.name)}</td><td>${({quick:'直接開始',register:'註冊',login:'密碼登入'})[l.kind]}</td><td>${esc(l.device)}</td><td>${l.last_seen_at?esc(date(l.last_seen_at)):'—'}</td></tr>`).join('')):'<p class="muted">還沒有登入紀錄。</p>'}catch(e){$('#login-summary').textContent=e.message}}
 

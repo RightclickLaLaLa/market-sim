@@ -16,7 +16,7 @@ final class AdminFunding {
     public function summary(int $actor, DateTimeImmutable $now): array {
         $this->db->beginTransaction();
         try {
-            $this->requireAdmin($actor);
+            $this->requireAdmin($actor, false);
             // Single set-based query via v_account_equity (eliminates per-member short_positions N+1 and includes margin loans).
             $members = $this->db->query(
                 'SELECT username, name, user_id, membership_id, cash_cents, initial_cash_cents,
@@ -61,7 +61,7 @@ final class AdminFunding {
             $comp = $this->db->query(
                 'SELECT id, status, starts_at, ends_at FROM competitions WHERE id = 1 FOR UPDATE'
             )->fetch(PDO::FETCH_ASSOC);
-            $this->requireAdmin($actor);
+            $this->requireAdmin($actor, true);
 
             $username = strtolower(trim($username));
             $reason = trim($reason);
@@ -160,9 +160,9 @@ final class AdminFunding {
         return $q->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-    private function requireAdmin(int $actor): void {
+    private function requireAdmin(int $actor, bool $lock = false): void {
         $q = $this->db->prepare(
-            "SELECT id FROM users WHERE id = ? AND role = 'admin' AND is_demo = 0 AND username IS NOT NULL FOR UPDATE"
+            "SELECT id FROM users WHERE id = ? AND role = 'admin' AND is_demo = 0 AND username IS NOT NULL" . ($lock ? ' FOR UPDATE' : '')
         );
         $q->execute([$actor]);
         if (!$q->fetch()) {

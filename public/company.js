@@ -1,10 +1,12 @@
 'use strict';
 /* The company page under the chart (2026-12-08), in both modes: what the company does, who holds and trades it, and how it
    earns. Data: game-api.php?resource=insight, the same for every visitor, asked again when quotes change. */
-const insights={},insightAsked={};let insightTab='holders',moneyTab='revenue';
+const insights={},insightAsked={},insightState={};let insightTab='holders',moneyTab='revenue';
 async function loadInsight(symbol,force=false){
- if(!symbol||!force&&Date.now()-(insightAsked[symbol]||0)<4500)return;insightAsked[symbol]=Date.now();
- try{const r=await fetch('game-api.php?'+new URLSearchParams({resource:'insight',symbol}),{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return;const d=await r.json();if(d.symbol!==symbol)return;insights[symbol]=d;renderInsight()}catch{}}
+ if(!symbol||!force&&Date.now()-(insightAsked[symbol]||0)<(insightState[symbol]==='error'?15000:4500))return;insightAsked[symbol]=Date.now();
+ if(!insights[symbol]&&(force||insightState[symbol]!=='error')){insightState[symbol]='loading';renderInsight()}
+ try{const r=await fetch('game-api.php?'+new URLSearchParams({resource:'insight',symbol}),{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)throw new Error(r.status);const d=await r.json();if(d.symbol!==symbol)return;insights[symbol]=d;insightState[symbol]='ok';renderInsight()}
+ catch{if(!insights[symbol]){insightState[symbol]='error';renderInsight()}}}
 
 /** 1234500000000 cents -> 123 億; amounts of players in 萬. */
 const inYi=c=>{const v=(c||0)/1e10,a=Math.abs(v);return a>=10000?(v/10000).toFixed(1)+' 兆':a>=100?Math.round(v)+' 億':a>=1?v.toFixed(1)+' 億':Math.round(v*10000).toLocaleString('zh-TW')+' 萬'};
@@ -32,10 +34,15 @@ function moneyHTML(c,d){const a=d.company;if(!a?.quarters.length)return '';
  <div class="quarters">${q.map((x,i)=>`<div class="${x[k]<0?'loss':''} ${i===q.length-1?'now':''}"><b>${inYi(x[k])}</b><i data-css="--h:${Math.max(.03,Math.abs(x[k])/most).toFixed(3)}"></i><small>${x.label.slice(2)}</small></div>`).join('')}</div>
  <dl class="facts">${facts.map(([n,v])=>`<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>${pe?`<p class="fine">本益比 ${pe.toFixed(1)} 倍：照現在賺錢的速度，${Math.round(pe)} 年能賺回股價。數字越小，股票越便宜。</p>`:''}<details class="statements"><summary>財務報表</summary><div class="table-wrap"><table><thead><tr><th scope="col"></th>${a.quarters.map(x=>`<th scope="col">${x.label}</th>`).join('')}</tr></thead><tbody>${lines.map(([n,f])=>`<tr><th scope="row">${n}</th>${a.quarters.map(x=>`<td>${inYi(x[f])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`}
 function renderInsight(){
- if(!state)return;const symbol=indexView?state.market_index?.symbol:selected,d=insights[symbol],c=current();
- for(const id of ['#company-about','#company-people','#company-money'])$(id).hidden=indexView||!d;$('#home-feed').hidden=!simpleMode||!indexView||!d;
- if(!d||!c)return;
- if(indexView){if(simpleMode)morph($('#home-feed'),`<h3>大家剛剛買了什麼</h3>${activityHTML(d.activity.slice(0,6),true)}`);return}
+ if(!state)return;const symbol=indexView?state.market_index?.symbol:selected,d=insights[symbol],st=insightState[symbol],c=current();
+ if(indexView){for(const id of ['#company-about','#company-people','#company-money'])$(id).hidden=true;$('#home-feed').hidden=!simpleMode||!d;if(d&&simpleMode)morph($('#home-feed'),`<h3>大家剛剛買了什麼</h3>${activityHTML(d.activity.slice(0,6),true)}`);return}
+ $('#home-feed').hidden=true;
+ if(!d){$('#company-people').hidden=true;$('#company-money').hidden=true;$('#company-about').hidden=!st;
+  if(st==='loading')morph($('#company-about'),'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
+  else if(st==='error')morph($('#company-about'),`<p class="empty">暫時無法載入公司資料。<button type="button" class="link" data-retry-insight="${esc(symbol)}">點此重試</button></p>`);
+  return}
+ for(const id of ['#company-about','#company-people','#company-money'])$(id).hidden=false;
+ if(!c)return;
  morph($('#company-about'),aboutHTML(c,d));morph($('#company-people'),peopleHTML(d));morph($('#company-money'),moneyHTML(c,d));historyChart?.setRecord?.(d.record);
 }
-document.addEventListener('click',e=>{const people=e.target.closest('[data-people]'),shown=e.target.closest('[data-money]');if(people)insightTab=people.dataset.people;else if(shown)moneyTab=shown.dataset.money;else return;renderInsight()});
+document.addEventListener('click',e=>{const retry=e.target.closest('[data-retry-insight]');if(retry){loadInsight(retry.dataset.retryInsight,true);return}const people=e.target.closest('[data-people]'),shown=e.target.closest('[data-money]');if(people)insightTab=people.dataset.people;else if(shown)moneyTab=shown.dataset.money;else return;renderInsight()});

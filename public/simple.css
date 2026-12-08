@@ -116,8 +116,8 @@ body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0
 .tide-result{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:22px;text-align:center}
 .tide-result>*{animation:float-up .5s .28s var(--ease) backwards}.tide-result>:nth-child(n+3){animation-delay:.36s}.tide-result>:nth-child(n+5){animation-delay:.6s}
 @keyframes float-up{from{opacity:0;transform:translateY(26px)}}
-.tide-result p{margin:0;font-size:18px;font-weight:600}.tide-result strong{font-size:50px;line-height:1.2;font-weight:600}.tide-result>span{font-size:15px}.tide-place:empty{display:none}.tide-place{font-weight:700}
-.tick{width:52px;height:52px;fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.tick path{stroke-dasharray:40;animation:draw .45s .45s ease-out backwards}@keyframes draw{from{stroke-dashoffset:40}}
+.tide-result p{margin:0;font-size:18px;font-weight:600}.tide-result strong{font-size:50px;line-height:1.2;font-weight:600;animation:impact-pop .42s .32s var(--ease) backwards}.tide-result>span{font-size:15px}.tide-place:empty{display:none}.tide-place{font-weight:700}
+.tick{width:52px;height:52px;fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;animation:impact-pop .4s .28s var(--ease) backwards}.tick path{stroke-dasharray:40;animation:draw .45s .42s ease-out backwards}@keyframes draw{from{stroke-dashoffset:40}}@keyframes impact-pop{0%{opacity:0;transform:scale(.82)}60%{opacity:1;transform:scale(1.06)}100%{transform:none}}
 .won{display:flex;align-items:center;gap:12px;margin-top:10px;padding:8px 18px 8px 8px;border-radius:99px;background:rgba(255,255,255,.18);text-align:left;font-size:13px}.won b{display:block;font-size:15px}
 .won i,.badges i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;font-style:normal;font-weight:700;background:#f3c14b;color:#4a3200}
 .tide-result button,.tide-result button:hover{margin-top:16px;min-width:150px;min-height:48px;border:0;border-radius:99px;background:#fff;color:#122033;font-size:16px}

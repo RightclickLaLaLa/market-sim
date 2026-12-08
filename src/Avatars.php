@@ -51,6 +51,8 @@ final class Avatars {
         $value = $preset === null ? null : 'p:' . $preset;
         $this->db->beginTransaction();
         try {
+            // Canonical lock order: always lock users(id) before user_avatars to prevent AB-BA deadlocks with saveUpload().
+            $this->db->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
             $this->db->prepare('UPDATE users SET avatar = ? WHERE id = ?')->execute([$value, $userId]);
             $this->db->prepare('DELETE FROM user_avatars WHERE user_id = ?')->execute([$userId]);
             $this->db->commit();
@@ -97,6 +99,8 @@ final class Avatars {
 
         $this->db->beginTransaction();
         try {
+            // Canonical lock order: users(id) -> user_avatars (matches setPreset()).
+            $this->db->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
             $this->db->prepare(
                 'INSERT INTO user_avatars(user_id, token, mime, bytes, updated_at)
                  VALUES (?, ?, ?, ?, ?)
