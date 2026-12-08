@@ -21,8 +21,8 @@ ok(abs($s['anchor']-10000)<0.01,'anchor does not wander without news');
 
 // 2. A news impulse: part of it stays in the anchor, the overreaction fades.
 $s=['anchor'=>10000,'transient'=>0.0,'fair'=>10000];$peak=0;
-for($i=0;$i<5;$i++){$s=$tick($s,100,0.0,10000);$peak=max($peak,$s['fair']);}
-$permanent=10000*(100*PriceModel::NEWS_SCALE_PCT/100*PriceModel::NEWS_PERMANENT_PCT/100*5)/10000;
+$s=$tick($s,100,0.0,10000);$peak=$s['fair'];
+$permanent=10000*(100*PriceModel::NEWS_SCALE_PCT/100*PriceModel::NEWS_PERMANENT_PCT/100)/10000;
 ok(abs(($s['anchor']-10000)-$permanent)<=2,'permanent share moves the anchor');
 ok($peak-10000>2*$permanent,'price overreacts beyond the permanent change');
 for($i=0;$i<PriceModel::TRANSIENT_HALF_LIFE_TICKS*10;$i++)$s=$tick($s,0,0.0,10000);
@@ -30,8 +30,8 @@ ok(abs($s['fair']-$s['anchor'])<=2,'overreaction fades to the new anchor');
 ok($s['fair']>10000+$permanent/2,'good news leaves the price higher');
 
 // 3. The anchor drifts back to the long-run value with the configured half-life.
-$s=['anchor'=>20000,'transient'=>0.0,'fair'=>20000];$days=PriceModel::LONG_RUN_HALF_LIFE_DAYS;
-for($i=0;$i<$days*86400/MarketRules::TICK_SECONDS;$i++)$s=$tick($s,0,0.0,10000);
+$s=['anchor'=>20000,'transient'=>0.0,'fair'=>20000];$mins=PriceModel::LONG_RUN_HALF_LIFE_MINUTES;
+for($i=0;$i<$mins*60/MarketRules::TICK_SECONDS;$i++)$s=$tick($s,0,0.0,10000);
 ok(abs($s['anchor']/10000-sqrt(2))<0.03,'log distance to the long-run value halves in one half-life');
 
 // 4. The daily limit band always wins, and the stored transient matches what was published.
@@ -69,12 +69,12 @@ ok($repeats<$n*0.02,'headline repeats within 12 events are rare');
 $gaps=[];$g=new Randomizer(new Mt19937(5));for($i=0;$i<5000;$i++)$gaps[]=MarketRules::nextEventGap($g);
 ok(min($gaps)>=MarketRules::EVENT_MIN_SECONDS&&max($gaps)<=MarketRules::EVENT_MAX_SECONDS,'event gaps clamped');
 ok(abs(array_sum($gaps)/count($gaps)-MarketRules::EVENT_SECONDS)<MarketRules::EVENT_SECONDS*0.15,'event gaps average near the mean');
-// 6. Long-run value (2026-12-04): news moves it by the permanent share, so the pull never undoes news.
+// 6. Long-run value: news moves it by the permanent share, so the pull never undoes news.
 $s=['anchor'=>10000,'transient'=>0.0,'trend'=>0.0,'fair'=>10000];$lr=10000.0;
-for($i=0;$i<5;$i++){$s=PriceModel::step($s,100,0.0,$lr,$wide);$lr=$s['long_run'];}
+$s=PriceModel::step($s,100,0.0,$lr,$wide);$lr=$s['long_run'];
 ok(abs($lr-$s['anchor'])<0.5&&$lr>10000+$permanent/2,'good news raises the long-run value with the anchor');
-for($i=0;$i<PriceModel::LONG_RUN_HALF_LIFE_DAYS*86400/MarketRules::TICK_SECONDS;$i++){$s=PriceModel::step($s,0,0.0,$lr,$wide);$lr=$s['long_run'];}
-ok($s['anchor']>10000+$permanent/2,'the pull keeps the news days later');
+for($i=0;$i<PriceModel::LONG_RUN_HALF_LIFE_MINUTES*60/MarketRules::TICK_SECONDS;$i++){$s=PriceModel::step($s,0,0.0,$lr,$wide);$lr=$s['long_run'];}
+ok($s['anchor']>10000+$permanent/2,'the pull keeps the news after a half-life');
 ok(PriceModel::step($s,0,0.0,$lr,$wide)['long_run']===$lr,'no news leaves the long-run value unchanged');
 ok(abs(PriceModel::growth()**(86400/MarketRules::TICK_SECONDS)-(1+PriceModel::GROWTH_BPS_PER_DAY/10000))<1e-9,'growth per tick compounds to the daily rate');
 

@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
-// 遊戲設定：公司、對手關係、新聞標題。公司與新聞都是虛構的。
-$rivals = ['RCAI' => 'YZAI', 'SUN' => 'GRID', 'MORI' => 'TASTE', 'APEX' => 'VOLT', 'BANK' => 'NEXO'];
+// 遊戲設定：公司、新聞標題。公司與新聞都是虛構的。
 return [
     'sectors' => ['tech' => '科技', 'energy' => '能源', 'consumer' => '消費', 'mobility' => '移動', 'finance' => '金融'],
     // shares：股數，決定市值和掛單厚度；volatility_pct：波動大小（100 是平均）；about：公司介紹，以及推算財報用的數字
@@ -37,8 +36,8 @@ return [
             'about' => ['tagline' => '賣保險和基金，旗下還有一家網路銀行。', 'founded' => 2001, 'city' => '台北', 'employees' => 4300, 'products' => ['保險' => 58, '基金' => 26, '網路銀行' => 16],
             'price_to_sales' => 1.9, 'margin_pct' => 17, 'growth_pct' => 8, 'debt_pct' => 90, 'assets_to_sales' => 16, 'payout_pct' => 45]],
     ],
-    // 對手公司：一家的消息會讓對手受到一半的相反影響
-    'rivals' => array_map(fn($symbol) => ['symbol' => $symbol, 'ratio_bps' => 5000], $rivals + array_flip($rivals)),
+    // 對手連動已停用，避免新聞發布後出現無風險配對套利。
+    'rivals' => [],
     // 新聞標題：依對象（大盤／產業／公司）、方向、強度挑選，標題越聳動影響越大；{pct} 的數字也跟著強度變大
     'templates' => [
         'market' => [

@@ -170,10 +170,13 @@ final class GameService {
         }
 
         $first = $slot->modify('-' . ($steps - 1) * MarketRules::TICK_SECONDS . ' seconds');
-        $news = $this->db->rows('SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at BETWEEN ? AND ? AND e.expires_at>? AND e.cancelled_at IS NULL',
-            [stamp($first->modify('-1 hour')), stamp($slot), stamp($first)]);
+        $prevSlot = utc($latest['slot_at']);
+        $news = $this->db->rows('SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at>? AND e.active_at<=? AND e.cancelled_at IS NULL',
+            [stamp($prevSlot), stamp($slot)]);
         for ($at = $first; $at <= $slot; $at = $at->modify('+' . MarketRules::TICK_SECONDS . ' seconds')) {
-            $active = array_filter($news, fn($e) => $e['active_at'] <= stamp($at) && $e['expires_at'] > stamp($at));
+            // 每則新聞只在生效當下的那一次報價打出一次性衝擊，防止看到標題後連吃多棒抄作業。
+            $windowStart = $at == $first ? $prevSlot : $at->modify('-' . MarketRules::TICK_SECONDS . ' seconds');
+            $active = array_filter($news, fn($e) => $e['active_at'] > stamp($windowStart) && $e['active_at'] <= stamp($at));
             $shocks = PriceModel::shocks($this->random, array_keys($states));
             $trends = PriceModel::trendShocks($this->random, array_keys($states));
             foreach ($states as $symbol => $s) {

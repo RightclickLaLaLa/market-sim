@@ -46,7 +46,7 @@ const assert=require('node:assert/strict');
  await page.locator('#portfolio-content [data-position-side=sell]').tap();await settle();await page.locator('[data-choice="0"]').tap();assert((await page.locator('.simple-result').innerText()).includes('賺'));await page.locator('#trade-submit').tap();
  const sold=await done();assert(sold.includes('賺到了')&&sold.includes('+$48'),sold);const sell=posts.pop();assert.equal(sell.side,'sell');assert.equal(sell.quantity,5);
  await page.locator('button[data-mobile=ranking]').tap();await settle();assert.equal(await page.locator('button[data-mobile=ranking]').getAttribute('aria-current'),'page');await fits('ranking');
- assert.equal(await page.locator('#ranking li').count(),2,'people who joined today');assert((await page.locator('#ranking li.me').innerText()).startsWith('1'));await page.locator('[data-ranking=all]').tap();assert.equal(await page.locator('#ranking li').count(),3);
+ assert.equal(await page.locator('#ranking li').count(),3,'all ranked players shown directly');assert((await page.locator('#ranking li.me').innerText()).startsWith('2'));
  // Administrators get the news buttons, which then wait for the cooldown.
  me.role='admin';await page.locator('button[data-mobile=market]').tap();await settle();await page.locator(`.tile[data-tile=${first.symbol}]`).tap();await settle();await page.locator('#admin-news').waitFor();await page.locator(`[data-news=negative][data-news-target=${first.symbol}]`).tap();await page.waitForFunction(()=>document.querySelector('#admin-news-wait').textContent.includes('秒後'));
  const news=posts.pop();assert.equal(news.action,'admin_publish_news');assert.equal(news.sentiment,'negative');assert(await page.locator('[data-news]').first().isDisabled());await fits('admin');

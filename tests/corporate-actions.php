@@ -73,10 +73,10 @@ ok((int)$val('SELECT quantity FROM short_positions WHERE membership_id='.$mid($b
 ok(array_filter(IntegrityAudit::run($db))===[],'integrity audit clean after trading in the new unit');
 
 // 5. Directional bots keep a cash floor: with almost no free cash the value bot does not buy below fair value
-//    (fair 3% above the last price: past the value bot's 2% trigger, inside the daily band so the maker still offers).
+//    (fair 7% above the last price: past the value bot's 5% trigger, inside the daily band so the maker still offers).
 $valueBot=(int)$val("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.bot_kind='value'");
 $batch=(int)$val('SELECT MAX(id) FROM market_batches');$engine=new TradingEngine($db,$market);
-$fair=[];foreach($db->query('SELECT symbol,price_cents FROM prices WHERE batch_id='.$batch)->fetchAll(PDO::FETCH_KEY_PAIR) as $s2=>$p2)$fair[$s2]=intdiv((int)$p2*103,100);
+$fair=[];foreach($db->query('SELECT symbol,price_cents FROM prices WHERE batch_id='.$batch)->fetchAll(PDO::FETCH_KEY_PAIR) as $s2=>$p2)$fair[$s2]=intdiv((int)$p2*107,100);
 $valueOrders=function(int $cash,string $side,array $fair,int $stakePct=100)use($db,$valueBot,$batch,$market,$val,$now):int{
     $db->beginTransaction();
     try{
@@ -93,7 +93,7 @@ ok($valueOrders((int)$floor-1,'buy',$fair)===0,'value bot below its cash floor d
 ok($valueOrders(MarketBots::BOTS['value']['cash'],'buy',$fair)>0,'value bot with its cash buys below fair value');
 // Fair 0.5% under the last price: not enough for an ordinary sell, but a value bot below its floor trims overweight stocks.
 $nearFair=[];foreach($fair as $s2=>$_)$nearFair[$s2]=intdiv($engine->lastPrice($s2)*995,1000);
-ok($valueOrders(MarketBots::BOTS['value']['cash'],'sell',$nearFair,300)===0,'value bot with its cash does not sell within 2% of fair value');
+ok($valueOrders(MarketBots::BOTS['value']['cash'],'sell',$nearFair,300)===0,'value bot with its cash does not sell within 5% of fair value');
 ok($valueOrders((int)$floor-1,'sell',$nearFair,300)>0,'value bot below its floor sells overweight stocks at fair value to refill its cash');
 ok($valueOrders((int)$floor-1,'sell',$nearFair,50)===0,'... but not a stock it holds less of than its starting stake');
 echo "PASS: $checks corporate action and bot cash assertions\n";

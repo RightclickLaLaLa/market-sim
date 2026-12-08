@@ -7,9 +7,9 @@ use DateTimeImmutable;
 /** 市場規則：升降單位、漲跌停 ±10%、手續費。金額單位都是「分」。 */
 final class MarketRules {
     public const TICK_SECONDS = 5;          // 每 5 秒一次報價
-    public const EVENT_SECONDS = 240;       // 平均多久一則新聞
-    public const EVENT_MIN_SECONDS = 45;
-    public const EVENT_MAX_SECONDS = 720;
+    public const EVENT_SECONDS = 90;        // 平均每 90 秒一則新聞（10–15 分鐘約 7–10 則）
+    public const EVENT_MIN_SECONDS = 30;
+    public const EVENT_MAX_SECONDS = 180;
     public const EVENT_LIMIT_BPS = 180;     // 新聞每次報價最多影響 1.8%（1 bps = 0.01%）
     public const RETURN_LIMIT_BPS = 250;    // 合理價每次最多動 2.5%
     public const STALE_QUOTE_SECONDS = 20;  // 報價超過 20 秒沒更新就不能下單
@@ -62,9 +62,9 @@ final class MarketWindow {
     }
 }
 
-/** 槓桿倍數：開 5 倍只要付五分之一的錢，其餘向系統借。 */
+/** 槓桿已停用，統一為 1×（保留工具函式相容既有帳務與舊倉位）。 */
 final class Leverage {
-    public const LEVELS = [1, 2, 3, 5];
+    public const LEVELS = [1];
     public static function margin(int $amount, int $leverage): int { return intdiv($amount + $leverage - 1, $leverage); }
     /** 委託要先圈存的錢：自付額 + 手續費。 */
     public static function reserve(int $quantity, int $price, int $leverage): int { return self::margin($quantity * $price, $leverage) + MarketRules::fee($quantity * $price); }
@@ -81,6 +81,7 @@ final class MarketCatalog {
                 $db->run('INSERT INTO prices(batch_id,symbol,price_cents,change_bps) SELECT b.id,c.symbol,c.initial_price_cents,0 FROM market_batches b JOIN companies c ON c.symbol=?
                     WHERE NOT EXISTS (SELECT 1 FROM prices p WHERE p.batch_id=b.id AND p.symbol=c.symbol)', [$symbol]);
             }
+            $db->run('UPDATE companies SET rival_symbol=NULL,rival_ratio_bps=NULL');
             foreach ($market['rivals'] as $symbol => $rival) $db->run('UPDATE companies SET rival_symbol=?,rival_ratio_bps=? WHERE symbol=?', [$rival['symbol'], $rival['ratio_bps'], $symbol]);
             CompanyProfiles::sync($db, $market);
         });

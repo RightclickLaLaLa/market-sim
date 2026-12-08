@@ -24,7 +24,7 @@ try {
     MarketSim\MarketCatalog::sync($db,$market);
     if($db->value("SELECT name FROM companies WHERE symbol='RCAI'")!==$market['companies']['RCAI']['name'])throw new RuntimeException('FAIL: a rename in config must reach the catalog');
     if((int)$db->value('SELECT COUNT(*) FROM companies')!==10)throw new RuntimeException('FAIL: ten catalog rows');
-    if((int)$db->value('SELECT COUNT(*) FROM companies WHERE rival_symbol IS NOT NULL')!==10)throw new RuntimeException('FAIL: ten directed relationships');
+    if((int)$db->value('SELECT COUNT(*) FROM companies WHERE rival_symbol IS NOT NULL')!==0)throw new RuntimeException('FAIL: rivals disabled');
     $batches=(int)$db->value('SELECT COUNT(*) FROM market_batches');
     if((int)$db->value("SELECT COUNT(*) FROM prices WHERE symbol IN ($new)")!==$batches*4)throw new RuntimeException('FAIL: all historical batches backfilled');
     if((int)$db->value("SELECT COUNT(*) FROM prices p JOIN companies c ON c.symbol=p.symbol WHERE p.symbol IN ($new) AND (p.price_cents<>c.initial_price_cents OR p.change_bps<>0 OR p.noise_bps<>0 OR p.event_bps<>0)")!==0)throw new RuntimeException('FAIL: flat baseline history');

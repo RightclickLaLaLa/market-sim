@@ -11,21 +11,21 @@ use Random\Randomizer;
  */
 final class MarketBots {
     public const BOTS = [
-        'market_maker' => ['name' => '造市商', 'cash' => 2000000000, 'stock_value' => 300000000, 'description' => '在合理價上下掛 8 檔買賣單，提供流動性'],
+        'market_maker' => ['name' => '造市商', 'cash' => 2000000000, 'stock_value' => 300000000, 'description' => '在合理價上下掛 10 檔買賣單，提供流動性'],
         'noise' => ['name' => '散戶', 'cash' => 500000000, 'stock_value' => 50000000, 'description' => '隨機小額市價單，讓價格持續成交'],
-        'momentum' => ['name' => '動能派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '最近 6 次報價多半在漲就追買，多半在跌就追賣'],
-        'value' => ['name' => '價值派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '價格偏離合理價 2% 以上就反向交易'],
-        'panic' => ['name' => '恐慌賣壓', 'cash' => 100000000, 'stock_value' => 20000000, 'description' => '重大利空後連續拋售持股 20 秒'],
+        'momentum' => ['name' => '動能派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '近 1 分鐘漲跌達 2% 以上時順勢追買或追賣'],
+        'value' => ['name' => '價值派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '價格偏離合理價 5% 以上時反向操作，偏離越多下單越大'],
+        'panic' => ['name' => '恐慌賣壓', 'cash' => 100000000, 'stock_value' => 20000000, 'description' => '遇到重大利空、單日跌破 5% 或 1 分鐘急跌 3% 時連續拋售'],
     ];
     /** 造市商每一檔離中心價多遠（百萬分之一）：0.05% 到 10%。 */
     public const LADDER_PPM = [500, 1500, 4000, 8000, 15000, 25000, 40000, 60000, 80000, 100000];
-    private const UNIT_PPM = 1500;
+    private const UNIT_PPM = 15000;         // 機器人基準單筆量（平均市值約 3 萬元，讓三派真的推得動盤）
     /** 大約幾位玩家同時把起始資金全部投入，才能把一檔股票推到漲停。數字越小，玩家越容易影響股價。 */
     public const PLAYERS_TO_LIMIT = 4;
     public const BOT_NOTIONAL_PER_PCT_CENTS = 2000000;
-    public const CENTRE_PULL_PCT = 30;      // 造市商每次把價格往合理價拉近 30%
+    public const CENTRE_PULL_PCT = 70;      // 造市商每次把價格往合理價拉近 70%，縮短套利延遲
     public const NOISE_CHANCE_PCT = 60;
-    public const INVENTORY_SKEW_BPS = 40;   // 庫存太多就報低一點，太少就報高一點
+    public const INVENTORY_SKEW_BPS = 180;  // 庫存偏離目標太多就調價（最大 ±1.8%）
     public const MAX_STAKE_MULTIPLE = 2;    // 持股超過起始的兩倍就不再買
     public const BUY_CASH_FLOOR_PCT = 25;   // 現金剩不到 25% 就不再買
 
@@ -65,21 +65,25 @@ final class MarketBots {
             $last = $this->engine->lastPrice($symbol);
             $centre = $last + intdiv(($value - $last) * self::CENTRE_PULL_PCT, 100);
             $target = self::BOTS['market_maker']['stock_value'];
-            $skew = round(max(-1, min(1, ($this->stake($bots['market_maker'], $symbol, $centre) - $target) / $target)) * self::INVENTORY_SKEW_BPS);
+            $skewScale = max(1, intdiv($this->perPct * $this->depth, 10)); // 以該股漲停盤口規模為分母，庫存變化才有感
+            $skew = round(max(-1, min(1, ($this->stake($bots['market_maker'], $symbol, $centre) - $target) / $skewScale)) * self::INVENTORY_SKEW_BPS);
             $centre = max($band['low'], min($band['high'], (int)round($centre * (1 - $skew / 10000))));
             $this->engine->requote($bots['market_maker'], $symbol, $this->ladder($bots['market_maker'], $symbol, $centre, $band), $batch, $now);
             $unit = max(1, intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS * $this->depth * self::UNIT_PPM, 1000000 * $centre));
 
-            if ($this->random->getInt(1, 100) <= self::NOISE_CHANCE_PCT) $trade('noise', $this->random->getInt(0, 1) ? 'buy' : 'sell', $this->random->getInt(1, max(1, intdiv($unit, 3))));
+            if ($this->random->getInt(1, 100) <= self::NOISE_CHANCE_PCT) $trade('noise', $this->random->getInt(0, 1) ? 'buy' : 'sell', $this->random->getInt(1, max(1, intdiv($unit, 4))));
 
-            $trend = $this->trend($symbol, $last);
-            if ($trend < 0 || ($trend > 0 && $this->canBuy($bots['momentum'], 'momentum', $symbol, $last))) $trade('momentum', $trend > 0 ? 'buy' : 'sell', intdiv($unit, 3));
+            [$trend, $plunge] = $this->window($symbol, $last);
+            if ($trend < 0 || ($trend > 0 && $this->canBuy($bots['momentum'], 'momentum', $symbol, $last))) $trade('momentum', $trend > 0 ? 'buy' : 'sell', max(1, intdiv($unit, 2)));
 
             $last = $this->engine->lastPrice($symbol);
-            if ($last * 100 < $value * 98 && $this->canBuy($bots['value'], 'value', $symbol, $last)) $trade('value', 'buy', intdiv($unit, 2));
-            elseif ($last * 100 > $value * 102 || ($last >= $value && $this->needsCash($bots['value'], 'value', $symbol, $last))) $trade('value', 'sell', intdiv($unit, 2));
+            $dev = abs($last - $value) / max(1, $value);
+            $valQty = max(1, (int)round($unit * min(1.0, max(0.5, $dev * 10))));
+            if ($last * 100 <= $value * 95 && $this->canBuy($bots['value'], 'value', $symbol, $last)) $trade('value', 'buy', $valQty);
+            elseif ($last * 100 >= $value * 105 || ($last >= $value && $this->needsCash($bots['value'], 'value', $symbol, $last))) $trade('value', 'sell', $valQty);
 
-            $this->panic($bots['panic'], $symbol, isset($panicNews[$symbol]), $now, $trade, $unit);
+            $deepDrop = $last * 100 <= $band['ref'] * 95;
+            $this->panic($bots['panic'], $symbol, isset($panicNews[$symbol]) || $deepDrop || $plunge, $last * 100 <= $band['ref'] * 97, $now, $trade, $unit);
         }
     }
 
@@ -116,14 +120,15 @@ final class MarketBots {
     /** 現金不夠又持股過多：不用等到貴 2% 就先賣一些。 */
     private function needsCash(int $mid, string $kind, string $symbol, int $price): bool { return !$this->hasCash($mid, $kind) && $this->stake($mid, $symbol, $price) > self::BOTS[$kind]['stock_value']; }
 
-    /** 最近 6 個價格：至少 4 次上漲且共漲 0.6% 回傳 1，相反回傳 -1，其他 0。 */
-    private function trend(string $symbol, int $last): int {
-        if ($this->recent === null) foreach ($this->db->rows('SELECT p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 6) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at') as $r) $this->recent[$r['symbol']][] = $r['price_cents'];
-        $p = [...array_slice($this->recent[$symbol] ?? [], -5), $last];
-        if (count($p) < 6) return 0;
+    /** 近 1 分鐘（12 筆報價）：[動能方向（±2% 且至少 7 次同向）, 是否急跌 ≥3%]。 */
+    private function window(string $symbol, int $last): array {
+        if ($this->recent === null) foreach ($this->db->rows('SELECT p.symbol,p.price_cents FROM (SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 12) b JOIN prices p ON p.batch_id=b.id ORDER BY b.slot_at') as $r) $this->recent[$r['symbol']][] = $r['price_cents'];
+        $p = [...array_slice($this->recent[$symbol] ?? [], -11), $last];
+        if (count($p) < 12) return [0, false];
         $up = $down = 0;
-        for ($k = 1; $k < 6; $k++) { $up += $p[$k] > $p[$k - 1] ? 1 : 0; $down += $p[$k] < $p[$k - 1] ? 1 : 0; }
-        return match (true) { $up >= 4 && $last * 1000 >= $p[0] * 1006 => 1, $down >= 4 && $last * 1000 <= $p[0] * 994 => -1, default => 0 };
+        for ($k = 1; $k < 12; $k++) { $up += $p[$k] > $p[$k - 1] ? 1 : 0; $down += $p[$k] < $p[$k - 1] ? 1 : 0; }
+        $trend = match (true) { $up >= 7 && $last * 1000 >= $p[0] * 1020 => 1, $down >= 7 && $last * 1000 <= $p[0] * 980 => -1, default => 0 };
+        return [$trend, $last * 1000 <= $p[0] * 970];
     }
 
     /** 最近 10 秒內有重大利空的股票。 */
@@ -132,13 +137,13 @@ final class MarketBots {
             GROUP BY i.symbol HAVING SUM(i.impact_bps)<=-60', [stamp($now->modify('-10 seconds')), stamp($now)]), 'symbol', 'symbol');
     }
 
-    private function panic(int $mid, string $symbol, bool $news, DateTimeImmutable $now, callable $trade, int $unit): void {
-        if ($news) $this->db->run('UPDATE positions SET panic_until=? WHERE membership_id=? AND symbol=?', [stamp($now->modify('+20 seconds')), $mid, $symbol]);
+    private function panic(int $mid, string $symbol, bool $trigger, bool $stillWeak, DateTimeImmutable $now, callable $trade, int $unit): void {
+        if ($trigger) $this->db->run('UPDATE positions SET panic_until=? WHERE membership_id=? AND symbol=?', [stamp($now->modify('+20 seconds')), $mid, $symbol]);
         $p = $this->db->row('SELECT quantity,panic_until>=? panicking FROM positions WHERE membership_id=? AND symbol=?', [stamp($now), $mid, $symbol]);
         if ($p['panicking'] ?? 0) {
-            if ($p['quantity'] > 0) $trade('panic', 'sell', intdiv($p['quantity'], 10));
-        } elseif ($this->random->getInt(1, 100) <= 20 && $this->stake($mid, $symbol, $this->engine->lastPrice($symbol)) < self::BOTS['panic']['stock_value']) {
-            $trade('panic', 'buy', intdiv($unit, 2)); // 平靜後慢慢買回來
+            if ($p['quantity'] > 0) $trade('panic', 'sell', max(1, intdiv($p['quantity'], 10)));
+        } elseif (!$stillWeak && $this->random->getInt(1, 100) <= 20 && $this->stake($mid, $symbol, $this->engine->lastPrice($symbol)) < self::BOTS['panic']['stock_value']) {
+            $trade('panic', 'buy', max(1, intdiv($unit, 4))); // 盤勢回穩後才慢慢買回來
         }
     }
 }

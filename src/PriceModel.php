@@ -15,23 +15,23 @@ use Random\Randomizer;
  * 部分隨機波動是全市場共用的，所以股票會一起漲跌。
  */
 final class PriceModel {
-    public const NEWS_SCALE_PCT = 30;             // 新聞強度有多少比例反映到價格
-    public const NEWS_PERMANENT_PCT = 20;
-    public const TRANSIENT_HALF_LIFE_TICKS = 36;
-    public const TRANSIENT_SD_BPS = 20;
+    public const NEWS_SCALE_PCT = 200;            // 新聞一次性衝擊倍率（低 0.2–0.5%、中 0.5–1.2%、高 1.2–2.0%）
+    public const NEWS_PERMANENT_PCT = 25;
+    public const TRANSIENT_HALF_LIFE_TICKS = 36;  // 情緒 3 分鐘消退一半
+    public const TRANSIENT_SD_BPS = 80;           // 短期情緒波動（適合 10–15 分鐘局）
     public const MARKET_VARIANCE_PCT = 30;        // 情緒波動中全市場共用的比例
-    public const TREND_HALF_LIFE_TICKS = 720;
-    public const TREND_SD_BPS = 50;
+    public const TREND_HALF_LIFE_TICKS = 120;     // 趨勢波段 10 分鐘消退一半
+    public const TREND_SD_BPS = 180;              // 中期波段震幅
     public const TREND_MARKET_VARIANCE_PCT = 40;
-    public const LONG_RUN_HALF_LIFE_DAYS = 5;
-    public const GROWTH_BPS_PER_DAY = 100;
+    public const LONG_RUN_HALF_LIFE_MINUTES = 60; // 基本面錨點 60 分鐘拉回一半（短局也有感）
+    public const GROWTH_BPS_PER_DAY = 0;          // 長期期望值中性，買多放空公平
 
-    // 展示模式：給 15 分鐘的課堂展示用，新聞更多、波動更大、15 分鐘成長 4%。
+    // 展示模式：給課堂展示用，新聞與波動再加碼，同樣不送免費多頭紅利。
     public const LIVELY_MINUTES = 20;
-    public const LIVELY_NEWS = 3;
-    public const LIVELY_SHOCK = 4;
+    public const LIVELY_NEWS = 2;
+    public const LIVELY_SHOCK = 2;
     public const LIVELY_TREND = 2;
-    public const LIVELY_GROWTH_PCT = 4;
+    public const LIVELY_GROWTH_PCT = 0;
 
     public static function growth(): float { return (1 + self::GROWTH_BPS_PER_DAY / 10000) ** (MarketRules::TICK_SECONDS / 86400); }
     public static function livelyGrowth(): float { return (1 + self::LIVELY_GROWTH_PCT / 100) ** (MarketRules::TICK_SECONDS / 900); }
@@ -51,7 +51,7 @@ final class PriceModel {
         $permanent = $news * self::NEWS_PERMANENT_PCT / 100;
         $anchor = max(100.0, (float)$state['anchor']);
         $longRun = max(100.0, $longRun * (1 + $permanent / 10000));
-        $pull = log($longRun / $anchor) * (1 - self::keep(self::LONG_RUN_HALF_LIFE_DAYS * 86400 / MarketRules::TICK_SECONDS)) * 10000;
+        $pull = log($longRun / $anchor) * (1 - self::keep(self::LONG_RUN_HALF_LIFE_MINUTES * 60 / MarketRules::TICK_SECONDS)) * 10000;
         $anchor = max(100.0, $anchor * (1 + ($permanent + $pull) / 10000));
         $transient = self::keep(self::TRANSIENT_HALF_LIFE_TICKS) * $state['transient'] + $news - $permanent + $shock;
         $trend = self::keep(self::TREND_HALF_LIFE_TICKS) * ($state['trend'] ?? 0) + $trendShock;

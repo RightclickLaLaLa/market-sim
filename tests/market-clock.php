@@ -76,7 +76,7 @@ $news=min(300,MarketRules::EVENT_LIMIT_BPS)*PriceModel::NEWS_SCALE_PCT/100*Price
 $anchor1=(float)$val("SELECT p.anchor_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE p.symbol='$other' AND b.slot_at='2026-11-17 15:51:00'");
 $quiet1=(float)$val("SELECT p.anchor_cents FROM prices p JOIN market_batches b ON b.id=p.batch_id WHERE p.symbol='$quiet' AND b.slot_at='2026-11-17 15:51:00'");
 $ratio=($anchor1/$anchor0)/($quiet1/$quiet0);
-ok(abs($ratio/((1+$news)**4)-1)<0.0005&&$ratio>(1+$news)**3,sprintf('news between batches moved the anchor %.4f%% (4 steps expected %.4f%%)',($ratio-1)*100,((1+$news)**4-1)*100));
+ok(abs($ratio/(1+$news)-1)<0.001,sprintf('news between batches moved the anchor once: %.4f%% (expected %.4f%%)',($ratio-1)*100,$news*100));
 // Taipei day boundary on market time: new reference, ROD expired, liveness scaled.
 ok((int)$val("SELECT COUNT(*) FROM daily_reference WHERE trade_date='2026-11-18'")>0,'daily reference of 2026-11-18 written at market midnight');
 $m=$db->row('SELECT status,reason,reserved_cash_cents FROM trade_instructions WHERE id='.$rod['instruction_id']);

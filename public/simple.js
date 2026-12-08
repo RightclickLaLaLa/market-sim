@@ -49,32 +49,32 @@ function renderSimpleTrade(c,p){
   :own(h,'我有',h&&'買價 '+price2(h.cost_basis_cents/h.quantity),h?.margin_cents||h?.cost_basis_cents)+own(sh,'放空',sh&&'空價 '+price2(sh.proceeds_cents/sh.quantity),sh?.collateral_cents)
   +`<div class="simple-buttons ${['','','','three','four'][sides.length]}">${sides.map(x=>`<button type="button" class="simple-${x}" data-key="${x}" data-simple-side="${x}">${sideName[x]}</button>`).join('')}</div>`);
  $$('[data-simple-side]').forEach(b=>b.disabled=busy||!canTrade())}
-/** 下單面板：買進和放空選「多少錢」（可開槓桿），賣出和買回選「幾股」。 */
+/** 下單面板：買進和放空選「多少錢」，賣出和買回選「幾股」。 */
 function simpleOrder(symbol,side){
  if(!readyToTrade())return;
  const company=()=>state.companies.find(c=>c.symbol===symbol),start=company(),open=opening(side),cover=side==='cover',cash=freeCash(),best=bestPrice(start,side),max=open?Math.floor(cash*.995/100):owns(start,side);
- if(max<1||open&&best&&max*500<best){notify(open?'現金不夠下單，先賣掉或買回一些部位吧。':cover?'目前沒有可以買回的空單。':'這檔股票目前沒有可以賣的股數。');return}
+ if(max<1||open&&best&&max*100<best){notify(open?'現金不夠下單，先賣掉或買回一些部位吧。':cover?'目前沒有可以買回的空單。':'這檔股票目前沒有可以賣的股數。');return}
  const choices=open?[...[1000,10000,50000].filter(v=>v<max).map(v=>[v,'$'+count(v)]),[max,'全部']]:[...(max>1?[[Math.floor(max/2),'一半']]:[]),[max,'全部']];
  const step=open?max>20000?1000:100:1,ends=Math.ceil(max/step),own=(cover?shorting:holding)(start),each=own?(cover?own.proceeds_cents:own.cost_basis_cents)/own.quantity:0;
- let amount=choices[open?Math.min(choices.length-1,1):choices.length-1][0],lev=1;
- const plan=()=>{const c=company(),q=open?Math.min(1e6,maxShares(c,{side},amount*100,lev)):amount;return {c,q,w:bookWalk(c,side,q)}};
- const prepare=()=>{const {q,w}=plan();if(!w.filled)return open?'這個金額現在無法成交，換一個金額試試。':'現在沒有對手掛單，等幾秒再試。';trade.payload={...orderPayload(start,{side,q,type:'market',tif:'IOC'}),...(lev>1&&{leverage:lev})};return ''};
+ let amount=choices[open?Math.min(choices.length-1,1):choices.length-1][0];
+ const plan=()=>{const c=company(),q=open?Math.min(1e6,maxShares(c,{side},amount*100,1)):amount;return {c,q,w:bookWalk(c,side,q)}};
+ const prepare=()=>{const {q,w}=plan();if(!w.filled)return open?'這個金額現在無法成交，換一個金額試試。':'現在沒有對手掛單，等幾秒再試。';trade.payload=orderPayload(start,{side,q,type:'market',tif:'IOC'});return ''};
  tide.reset();$('#trade-dialog').dataset.side=buying(side)?'buy':'sell';
- openTrade(`${sideName[side]} ${start.name}`,`<div class="simple-order"><p class="simple-amount"><strong></strong><span>${open?'可以用 '+dollars(cash):`手上有 ${shares(max)}${cover?'空單':''}`}</span></p>${open?`<div class="lev-row" role="group" aria-label="槓桿倍數"><span>槓桿</span>${[1,2,3,5].map(x=>`<button type="button" data-lev="${x}">${x}×</button>`).join('')}</div>`:''}<input class="simple-slide" type="range" min="1" max="${ends}" aria-label="${open?'要押多少保證金':'要操作幾股'}" ${ends<2?'hidden':''}><div class="simple-choices">${choices.map(([,label],i)=>`<button type="button" data-choice="${i}">${label}</button>`).join('')}</div><p class="simple-result" aria-live="polite"></p></div>`,`確定${sideName[side]}`,{prepare,each},'取消');
+ openTrade(`${sideName[side]} ${start.name}`,`<div class="simple-order"><p class="simple-amount"><strong></strong><span>${open?'可以用 '+dollars(cash):`手上有 ${shares(max)}${cover?'空單':''}`}</span></p><input class="simple-slide" type="range" min="1" max="${ends}" aria-label="${open?'要花多少錢':'要操作幾股'}" ${ends<2?'hidden':''}><div class="simple-choices">${choices.map(([,label],i)=>`<button type="button" data-choice="${i}">${label}</button>`).join('')}</div><p class="simple-result" aria-live="polite"></p></div>`,`確定${sideName[side]}`,{prepare,each},'取消');
  const box=$('#trade-review'),slide=box.querySelector('.simple-slide'),press=(b,yes)=>b.setAttribute('aria-pressed',yes);
  const update=(animate=true)=>{
   const {c,q,w}=plan(),cost=Math.round(each*w.filled),stuck=buying(side)?c.price_cents>=c.limit_up_cents&&'漲停鎖住了，現在沒人要賣。':c.price_cents<=c.limit_down_cents&&'跌停鎖住了，現在沒人要買。';
   roll(box.querySelector('strong'),open?'$'+count(amount):shares(amount),animate);
   slide.value=Math.ceil(amount/step);slide.style.setProperty('--done',(slide.value-1)/Math.max(1,ends-1)*100+'%');
-  box.querySelectorAll('[data-choice]').forEach(b=>press(b,choices[b.dataset.choice][0]===amount));box.querySelectorAll('[data-lev]').forEach(b=>press(b,Number(b.dataset.lev)===lev));
+  box.querySelectorAll('[data-choice]').forEach(b=>press(b,choices[b.dataset.choice][0]===amount));
   $('#trade-submit').disabled=!w.filled;
-  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=lev>1?`${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 會自動平倉`:side==='buy'?moved&&'買得越多，價格會被推得越高':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
+  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=side==='buy'?moved&&'買得越多，價格會被推得越高':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
   morph(box.querySelector('.simple-result'),!q&&best?`一股要 ${dollars(best)}，錢不夠買 1 股。`:!w.filled?stuck||'現在沒有對手掛單，等幾秒再試。'
    :open?`大約${side==='buy'?'買到':'放空'} <b>${shares(q)}</b>，${side==='buy'?'一股':'均價'} ${price2(w.avg)} 元${tip?`<small>${tip}</small>`:''}`
    :cover?`買回 <b>${shares(w.filled)}</b>，${gain(cost-w.amount-w.fee,Math.round(own.collateral_cents*w.filled/own.quantity))}`:`拿回大約 <b>${dollars(w.amount-w.fee)}</b>，${gain(w.amount-w.fee-cost,cost)}`)};
  const set=(v,animate)=>{amount=v;$('#trade-error').textContent='';update(animate)};
  box.oninput=()=>{const n=Number(slide.value);set(n===ends?max:n*step,false)};
- box.onclick=e=>{const b=e.target.closest('button');if(!b)return;buzz(8);if(b.dataset.lev){lev=Number(b.dataset.lev);update(false)}else set(choices[b.dataset.choice][0])};
+ box.onclick=e=>{const b=e.target.closest('button');if(!b)return;buzz(8);set(choices[b.dataset.choice][0])};
  trade.live=update;update(false);$('#trade-submit').focus({preventScroll:true})}
 /** 成交後，在升起的海水上顯示結果。沒有成交就回傳 false。 */
 function celebrate({symbol,side,quantity,leverage:lev=1},r){
@@ -130,18 +130,17 @@ function renderAccount(){
  <ul class="simple-holdings">${rows.map((x,i)=>{const total=x.unrealized_cents,day=x.day_pnl_cents??total,loan=x.loan_cents>0;
   return row(x,x.symbol,'m'+i%5,loan?`<em class="tag-lev">${x.leverage}×</em>`:'',Math.abs(day-total)<100?'':` · 累計 ${gain(total)}`,x.market_value_cents,'今天 '+gain(day,loan&&x.margin_cents||(x.day_basis_cents??x.cost_basis_cents)),'sell')}).join('')}${short.map(x=>row(x,'s-'+x.symbol,'mshort',`<em class="tag-short">放空${x.leverage>1?` ${x.leverage}×`:''}</em>`,` · 保證金 ${dollars(x.collateral_cents)}`,x.liability_cents,gain(x.unrealized_cents,x.collateral_cents),'cover')).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length||short.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`)}
-/** 排行榜預設只比今天加入的人，新玩家才不用跟玩了幾週的人比。沒買過任何股票（剛好 0%）的人不列入。 */
+/** 排行榜只顯示全部玩家（有開小型比賽局時可切換當局與全部）。沒買過任何股票（剛好 0%）的人不列入。 */
 let rankingScope=null;
-function rankingRows(s,scope=rankingScope){
- const all=s.leaderboard.filter(r=>r.return_pct!==0||r.is_me),today=all.filter(r=>r.joined_today),mine=all.find(r=>r.is_me);
- scope??=today.length>1&&(!mine||mine.joined_today)?'today':'all';
- let rank=0;const list=scope==='all'?all:today,rows=list.map((r,i)=>({...r,rank:rank=i&&r.return_pct===list[i-1].return_pct?rank:i+1}));
- return {scope,rows,today:today.length,all:all.length,me:rows.find(r=>r.is_me)}}
+function rankingRows(s){
+ const all=s.leaderboard.filter(r=>r.return_pct!==0||r.is_me);
+ let rank=0;const rows=all.map((r,i)=>({...r,rank:rank=i&&r.return_pct===all[i-1].return_pct?rank:i+1}));
+ return {scope:'all',rows,all:all.length,me:rows.find(r=>r.is_me)}}
 function renderRanking(s){
- const g=s.round,inRound=!!g&&(rankingScope??'round')==='round',r=rankingRows(s,rankingScope==='round'?null:rankingScope);
+ const g=s.round,inRound=!!g&&(rankingScope??'round')==='round',r=rankingRows(s);
  const rows=inRound?g.standings.map(x=>({...x,rank:x.place,note:(x.profit_cents<0?'賠 ':'賺 ')+dollars(Math.abs(x.profit_cents))})):r.rows.map(x=>({...x,note:dollars(x.equity_cents)}));
- morph($('#ranking-tabs'),segments('ranking',inRound?'round':r.scope,[...(g?[['round',`第 ${g.number} 局`]]:[]),['today',`今天加入 ${r.today} 人`],['all',`全部 ${r.all} 人`]]));
- glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name,x.avatar)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'今天還沒有人加入。'}</p>`))}
+ morph($('#ranking-tabs'),g?segments('ranking',inRound?'round':'all',[['round',`第 ${g.number} 局`],['all',`全部 ${r.all} 人`]]):'');
+ glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name,x.avatar)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'目前還沒有人交易，買一家公司就會出現在這裡。'}</p>`))}
 
 /* ---- 開始玩：只要名字（也可以不填），選頭像後直接開始。換頭像也在這裡 ---- */
 let startThen=null,startAvatar={},avatarFor='profile'; // startAvatar：{preset} 或 {blob,url}
