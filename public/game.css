@@ -1,4 +1,4 @@
-/* 潮汐市場 — trading terminal design system (light + dark via prefers-color-scheme). */
+/* 整個網站共用的樣式和進階模式。顏色都寫成變數，深色模式只換變數。 */
 :root{
   --bg:#eef1f5;--surface:#ffffff;--surface-2:#f6f8fb;--surface-3:#edf1f6;
   --ink:#122033;--ink-2:#33475d;--muted:#5f6f82;--line:#e1e6ed;--line-strong:#cdd5df;
@@ -10,7 +10,6 @@
   --font:"Segoe UI","Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;
   --mono:"Cascadia Mono",Consolas,"SFMono-Regular",ui-monospace,monospace;
   --topbar-h:56px;color-scheme:light;
-  --border:var(--line);--primary:var(--brand);
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#0b1119;--surface:#121a25;--surface-2:#172131;--surface-3:#1d2939;
@@ -28,7 +27,6 @@ button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--brand);text-underline-offset:2px}a:hover{text-decoration:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:absolute;left:-9999px;top:8px;z-index:100;background:var(--surface);padding:8px 12px;border-radius:var(--radius-sm)}.skip:focus{left:8px}
 h1,h2,h3{margin:0;line-height:1.3;letter-spacing:.01em}h2{font-size:16px}h3{font-size:14px}
 p{margin:0 0 10px}
@@ -37,7 +35,7 @@ p{margin:0 0 10px}
 .empty{color:var(--muted);text-align:center;padding:22px 8px;margin:0;font-size:13px}
 .error{color:var(--danger);font-size:13px;margin:6px 0}.error:empty{display:none}
 
-/* Buttons and fields */
+/* 按鈕和輸入框 */
 button{cursor:pointer;border:1px solid var(--line-strong);background:var(--surface);border-radius:var(--radius-sm);padding:7px 12px;min-height:36px;font-weight:600;color:var(--ink-2);transition:background .12s,border-color .12s,color .12s}
 button:hover{background:var(--surface-3)}
 button:disabled{opacity:.45;cursor:not-allowed}
@@ -51,7 +49,7 @@ input[type=number]{font-family:var(--mono)}
 code{font-family:var(--mono);font-size:12px;background:var(--surface-3);padding:1px 5px;border-radius:4px}
 .badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand);margin-left:6px;vertical-align:middle}
 
-/* Top bar */
+/* 上方導覽 */
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:18px;height:var(--topbar-h);padding:0 20px;background:var(--top);color:var(--top-ink);border-bottom:1px solid var(--top-line)}
 .brand{display:flex;align-items:center;gap:9px;color:var(--top-ink);text-decoration:none;font-weight:800;font-size:16px;letter-spacing:.04em;white-space:nowrap}
 .brand-mark{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#3f8cff 0%,#1d4f86 55%,#d1303d 56%,#ff6b76 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
@@ -73,7 +71,7 @@ body.is-stale .live-dot{background:#e2a63c;box-shadow:0 0 0 3px rgba(226,166,60,
 #account button:hover{color:var(--top-ink);background:rgba(255,255,255,.06)}
 @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(39,196,134,0)}}
 
-/* Page frame */
+/* 頁面 */
 main{max-width:1680px;margin:0 auto;padding:16px 20px 32px}
 .page-heading{display:flex;align-items:baseline;gap:12px;margin:2px 2px 14px}
 .page-heading h1{font-size:20px}
@@ -85,18 +83,18 @@ body[data-view=market] .page-heading{position:absolute;width:1px;height:1px;over
 .view>.panel,.view.panel{max-width:1120px;margin-inline:auto}
 footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:12px;padding:22px 2px 0}
 
-/* Notices */
+/* 提醒 */
 .pending-order,#notice,#network,.competition-closed,#onboarding{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:13px;background:var(--brand-soft);border:1px solid var(--line);color:var(--ink)}
 #network,.pending-order,.competition-closed{background:var(--warn-bg);color:var(--warn-ink);border-color:transparent}
 .pending-order p{margin:0;flex:1}
 
-/* Account strip */
+/* 資產摘要 */
 .market-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-bottom:14px}
 .market-summary>div{background:var(--surface);padding:10px 14px}
-.market-summary small,.stat small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.03em}
+:is(.market-summary,.summary) small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.03em}
 .market-summary strong{font-family:var(--mono);font-size:16px}
 
-/* Workspace grid */
+/* 交易工作台的排版 */
 .market-layout{display:grid;grid-template-columns:260px minmax(0,1fr) 340px;grid-template-areas:"list detail ticket" "list activity ticket";grid-template-rows:auto 1fr;gap:14px;align-items:start}
 .company-panel{grid-area:list;position:sticky;top:calc(var(--topbar-h) + 14px);max-height:calc(100vh - var(--topbar-h) - 28px);display:flex;flex-direction:column;padding:12px 0 6px}
 .company-panel .panel-heading,.company-panel input,.company-panel .list-labels{margin-inline:12px}
@@ -111,35 +109,23 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .quote{display:flex;flex-direction:column;align-items:flex-end;gap:1px}
 .quote b{font-family:var(--mono);font-size:14px;font-weight:600;padding:0 3px;border-radius:4px}
 .quote span{font-size:11px;white-space:nowrap}
-.company-row.flash-up .quote b{animation:flashUp 1s ease-out}
-.company-row.flash-down .quote b{animation:flashDown 1s ease-out}
-@keyframes flashUp{from{background:var(--up-soft);color:var(--up)}}
-@keyframes flashDown{from{background:var(--down-soft);color:var(--down)}}
 
-/* Detail column */
+/* 中間：股票和圖表 */
 .detail{grid-area:detail;padding:16px 18px}
 .detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
 .detail-head small{color:var(--muted);font-size:12px;letter-spacing:.03em}
 .detail-head h2{font-size:22px;margin-top:2px}
-.detail-head .quote{align-items:flex-end}
 .detail-price{font-family:var(--mono);font-size:34px;font-weight:700;line-height:1.05;letter-spacing:-.01em}
 .detail .quote>span{font-size:13px;font-weight:600}
 .detail .quote>small{color:var(--muted);font-size:11px}
 .rival-note{color:var(--muted);font-size:13px;margin:12px 0;max-width:46em}
 .breadth{display:block;margin-top:4px}
 .chart-wrap{margin-top:8px;min-height:240px}
-.chart-wrap svg{display:block;width:100%}
-/* Chart palette follows the theme */
-.chart-wrap.mh-chart{--mh-ink:var(--ink);--mh-blue:var(--brand);--mh-muted:var(--muted);--mh-border:var(--line)}
-.chart-wrap.mh-chart button,.chart-wrap.mh-chart input,.chart-wrap.mh-chart select{background:var(--surface);min-height:34px;border-radius:var(--radius-sm)}
-.chart-wrap.mh-chart button:hover{background:var(--surface-3)}
-.chart-wrap.mh-chart .mh-presets button{min-height:30px;border-radius:999px;color:var(--muted)}
-.chart-wrap.mh-chart .mh-presets button[aria-pressed=true]{background:var(--brand);color:var(--brand-ink)}
 
-/* Order book (or index constituents) and news under the chart */
+/* 五檔、成分股、消息 */
 .below-chart{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;border-top:1px solid var(--line);padding-top:14px;margin-top:12px}
-.book{width:100%;border-collapse:collapse;font-size:13px;font-family:var(--mono);table-layout:auto;white-space:nowrap}
-.book th{font:600 11px var(--font);color:var(--muted);text-align:left;padding:3px 8px;border-bottom:1px solid var(--line)}
+.book{font-family:var(--mono);white-space:nowrap}
+.book th{font:600 11px var(--font);padding:3px 8px}
 .book th:last-child{text-align:right}
 .book td{padding:1px 8px;position:relative;border:0}
 .book td.empty{font-family:var(--font);padding:8px}
@@ -151,7 +137,7 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .book tr.ask .depth{background:var(--up-soft)}.book tr.bid .depth{background:var(--down-soft)}
 .book-mid td{text-align:center;font:600 12px var(--font);color:var(--ink-2);background:var(--surface-2);padding:5px;border-block:1px solid var(--line)}
 .book-hint{font-size:11px;margin:6px 0 0}
-#trade-tape table{min-width:0;width:100%;font-size:12px;table-layout:auto;white-space:nowrap}
+#trade-tape table{font-size:12px;white-space:nowrap}
 #trade-tape th,#trade-tape td{padding:4px 6px}
 #trade-tape td:nth-child(3){font-family:var(--mono);font-weight:700}
 #trade-tape .parties{white-space:normal}#trade-tape .parties b{font-weight:600}
@@ -163,7 +149,7 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .more{border-top:1px solid var(--line);margin-top:10px}.more summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:600;color:var(--ink-2)}.more+.more{margin-top:0}
 .profile{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:2px 0 0}.profile>div{display:block}
 
-/* Events */
+/* 消息 */
 .event{padding:11px 0;border-bottom:1px solid var(--line)}.event:last-child{border-bottom:0}
 .event p{margin:4px 0;font-weight:600;color:var(--ink)}
 .event small{display:block;color:var(--muted);font-size:12px}
@@ -171,15 +157,14 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .sentiment.up{background:var(--up-soft);color:var(--up)}.sentiment.down{background:var(--down-soft);color:var(--down)}
 .event-effects{font-size:12px;font-weight:400!important;color:var(--muted)!important}
 
-/* Order ticket */
+/* 下單表單 */
 .order-ticket{grid-area:ticket;position:sticky;top:calc(var(--topbar-h) + 14px);max-height:calc(100vh - var(--topbar-h) - 28px);overflow-y:auto;padding:14px 16px}
 #ticket-pending{display:none}
 #ticket-symbol{font-weight:700;color:var(--ink-2);font-size:13px}
-#ticket-stock{min-height:38px}
 .ticket-stock{display:none}
 .ticket-kinds{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
 .ticket-kinds select{padding-inline:8px 4px}
-.ticket-price,#ticket-price{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin:10px 0 2px;font-size:12px;color:var(--muted)}
+#ticket-price{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin:10px 0 2px;font-size:12px;color:var(--muted)}
 #ticket-price b{font-family:var(--mono);font-size:15px}
 #ticket-price small{flex-basis:100%;font-family:var(--mono)}
 .login-prompt{background:var(--brand-soft);border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;margin:10px 0}
@@ -187,9 +172,9 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .direction-control legend{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:5px;padding:0}
 .direction-buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:0;background:var(--surface-3);padding:3px;border-radius:9px}
 .direction-buttons button{border:0;background:none;min-height:36px;border-radius:7px;color:var(--muted);padding:6px 4px}
-.direction-buttons button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
-.direction-buttons [data-ticket-side=buy][aria-pressed=true],.direction-buttons [data-ticket-side=cover][aria-pressed=true]{background:var(--up);color:#fff}
-.direction-buttons [data-ticket-side=sell][aria-pressed=true],.direction-buttons [data-ticket-side=short][aria-pressed=true]{background:var(--down);color:#fff}
+.direction-buttons button[aria-pressed=true]{color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.direction-buttons :is([data-ticket-side=buy],[data-ticket-side=cover])[aria-pressed=true]{background:var(--up)}
+.direction-buttons :is([data-ticket-side=sell],[data-ticket-side=short])[aria-pressed=true]{background:var(--down)}
 .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
 .presets button{min-height:32px;font-size:12px;color:var(--muted)}
 dl{margin:12px 0 0;display:grid;gap:4px}
@@ -202,13 +187,13 @@ dt{color:var(--muted);font-size:12px}dd{margin:0;font-family:var(--mono);font-si
 .estimate strong{display:block;font-family:var(--mono);font-size:20px;margin:2px 0}
 .estimate small{display:block;color:var(--muted);font-size:11px;line-height:1.55}
 #ticket-submit{min-height:44px;font-size:15px}
-#ticket-form[data-side=buy] #ticket-submit,#ticket-form[data-side=cover] #ticket-submit{background:var(--up);border-color:var(--up);color:#fff}
-#ticket-form[data-side=sell] #ticket-submit,#ticket-form[data-side=short] #ticket-submit{background:var(--down);border-color:var(--down);color:#fff}
+#ticket-form #ticket-submit{background:var(--up);border-color:var(--up);color:#fff}
+#ticket-form:is([data-side=sell],[data-side=short]) #ticket-submit{background:var(--down);border-color:var(--down)}
 .trading-rules{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:12px;color:var(--muted)}
 .trading-rules summary{cursor:pointer;font-weight:600;color:var(--ink-2)}
 .trading-rules p{margin:8px 0 0;line-height:1.65}
 
-/* Activity */
+/* 委託、成交、庫存 */
 .activity{grid-area:activity;padding:0 0 6px;scroll-margin-top:calc(var(--topbar-h) + 8px)}
 .activity-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 12px}
 .activity-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:12px 12px 10px;color:var(--muted);min-height:44px}
@@ -218,7 +203,7 @@ dt{color:var(--muted);font-size:12px}dd{margin:0;font-family:var(--mono);font-si
 .instruction-filter-label select{width:auto;min-height:32px;padding:4px 8px}
 .csv-link{margin:0 0 8px;font-size:13px}
 
-/* Tables */
+/* 表格 */
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
 th{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.03em;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -229,10 +214,10 @@ td small{color:var(--muted)}
 tr.me td{background:var(--brand-soft);font-weight:600}
 td button{min-height:30px;padding:3px 10px;font-size:12px}
 
-/* Portfolio and other views */
+/* 帳戶和其他頁 */
 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0 18px}
-.stat{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px}
-.stat strong{display:block;font-family:var(--mono);font-size:18px;margin-top:2px}
+.summary>div{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px}
+.summary strong{display:block;font-family:var(--mono);font-size:18px;margin-top:2px}
 #portfolio h3,.key-list-heading{margin:22px 0 10px}
 .view>h2,.view.panel>h2{margin-bottom:10px}
 .key-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -244,12 +229,11 @@ td button{min-height:30px;padding:3px 10px;font-size:12px}
 #api-activity{margin-top:22px}
 #market-event-list td{vertical-align:top}#market-event-list small{display:block;color:var(--muted)}
 
-/* Dialogs */
+/* 彈出視窗 */
 dialog{border:1px solid var(--line);border-radius:14px;padding:20px;width:min(460px,calc(100vw - 24px));background:var(--surface);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.25)}
 dialog::backdrop{background:rgba(8,14,22,.55);backdrop-filter:blur(2px)}
 .dialog-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .dialog-heading button{border:0;background:none;min-height:32px;padding:4px 8px;font-size:16px}
-dialog label small{display:block;font-weight:400;margin-top:3px}
 #trade-review h3{font-size:17px;margin-bottom:8px}
 #trade-review dl{background:var(--surface-2);border-radius:var(--radius-sm);padding:10px 12px;margin:0 0 10px}
 #trade-review p{font-size:12px;color:var(--muted)}
@@ -257,13 +241,12 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
 #trade-submit{min-width:140px}
 #market-event-dialog{width:min(520px,calc(100vw - 24px))}
 
-/* Mobile navigation (hidden on desktop) */
+/* 手機下方導覽（電腦隱藏） */
 .mobile-nav{display:none}
 
-/* Medium: chart + ticket, stock picker instead of the list */
+/* 中等寬度：股票清單變成可以左右滑的一列 */
 @media (max-width:1279px){
   .market-layout{grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"list list" "detail ticket" "activity ticket";grid-template-rows:auto auto 1fr}
-  /* The stock list becomes one row to swipe, the index first */
   .company-panel.panel{position:static;max-height:none;padding:0;overflow:hidden}
   .company-panel .panel-heading,.company-panel #stock-filter,.company-panel .list-labels{display:none}
   #companies{display:flex;overflow-x:auto;padding:0;scrollbar-width:thin;overscroll-behavior-x:contain}
@@ -271,7 +254,7 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
   .company-row[aria-pressed=true]{border-bottom-color:var(--brand)}
   .company-row small{display:none}
   .company-row .quote{align-items:flex-start}.company-row .quote b{padding:0}
-  /* Instructions as cards: seven columns do not fit, and 撤單 was cut off */
+  /* 七欄放不下，委託改成卡片 */
   #instructions-content thead{display:none}
   #instructions-content table,#instructions-content tbody{display:block}
   #instructions-content tr{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"side stock status action" "price price price action" "filled filled filled action" "time time time action";gap:3px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -290,7 +273,7 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
 }
 @media (max-width:1100px){.topbar{gap:10px;padding:0 14px}.topbar nav a{padding:8px 8px}}
 
-/* Phone and small tablet: one column, bottom tab bar switches 行情 / 交易 / 帳戶 */
+/* 手機：一欄，下方切換行情／交易／帳戶 */
 @media (max-width:900px){
   :root{--topbar-h:52px}
   body{padding-bottom:68px}
@@ -322,7 +305,6 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
   .brand-name{display:none}
   .topbar{padding:0 10px}
   .topbar nav{flex:1}
-  .live strong{padding:2px 6px;font-size:11px}
   #account span{max-width:6em;overflow:hidden;text-overflow:ellipsis}
   #account a{padding:5px 8px}
   .page-heading{display:block}.page-heading h1{font-size:18px}
@@ -341,36 +323,31 @@ dialog label small{display:block;font-weight:400;margin-top:3px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 body:not([data-view=market]) .page-heading,body:not([data-view=market]) footer{max-width:1120px;margin-inline:auto}
-/* Market-cap index card, company size stats and index weights (2026-12-04). */
+/* 大盤 */
 .index-row{background:color-mix(in srgb,var(--brand) 7%,transparent);border-bottom:1px solid var(--line)}.index-row small{color:var(--muted)}
-.index-weights{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.index-weights th,.index-weights td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}.index-weights th{color:var(--muted);font-weight:500;font-size:12px}
-@media(max-width:600px){.index-weights td,.index-weights th{padding:5px 4px}}
-/* Quick order sheet opened from 帳戶／庫存 (2026-12-04). */
-.quick-order{display:grid;gap:12px;min-width:min(420px,80vw)}.quick-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:0}.quick-facts dt{font-size:12px;color:var(--muted)}.quick-facts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+/* 從庫存直接買賣的小視窗 */
+.quick-order{display:grid;gap:12px;min-width:min(420px,80vw)}.quick-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
 .quick-order fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.quick-order legend{font-size:12px;color:var(--muted);margin-bottom:4px;padding:0}
 .quick-presets{display:flex;gap:6px}.quick-presets button{min-width:56px}.quick-presets button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
 .quick-order input[type=number],.quick-order input[type=text]{width:130px}.quick-type label{display:flex;align-items:center;gap:4px;margin:0}
-.quick-estimate{margin:0;min-height:1.5em}.quick-note{margin:0;font-size:12px;color:var(--muted)}
+.quick-estimate{margin:0;min-height:1.5em}.quick-note{margin:0}
 .quick-type label{white-space:nowrap}.quick-order input[type=radio]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--brand)}
-/* Phones (2026-12-06): wide tables scroll sideways inside their frame instead of squeezing every column into a
-   one-word-per-line stack; long text columns still wrap at a readable width. The top navigation fades at the right
-   edge to show it scrolls. */
+/* 手機上太寬的表格在自己的框裡左右捲；上方導覽右邊淡出，表示可以滑 */
 @media (max-width:600px){
-  #bot-list table,.mining-table,.olap,.cube{width:max-content;min-width:100%}
-  #bot-list td,.mining-table td,.olap td,.cube td{white-space:nowrap}
-  .mining-table td.wrap{white-space:normal;min-width:13em;max-width:18em}
+  :is(#bot-list,#olap-table,#cube-table,.mining) table{width:max-content;min-width:100%}
+  :is(#bot-list,#olap-table,#cube-table,.mining) td{white-space:nowrap}
   #bot-list th:nth-child(2),#bot-list td:nth-child(2){display:none}
   .topbar nav{-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent)}
 }
 
-/* Links that look like buttons, field help and the floating result notice. */
+/* 像按鈕的連結、欄位說明、浮在上面的結果 */
 a.button{display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;border-radius:var(--radius-sm);text-decoration:none;font-weight:600;border:1px solid var(--brand)}
 .field-help{margin:4px 0 10px;font-size:12px;color:var(--muted);line-height:1.5}
 #notice{position:fixed;z-index:60;top:68px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 24px));margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);border-color:var(--brand);cursor:pointer;font-weight:600}
 @media (max-width:900px){#notice{top:auto;bottom:84px}body[data-mobile=trade] #notice{top:64px;bottom:auto}}
 .clock-rate{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--brand);color:var(--brand-ink);white-space:nowrap}
 
-/* Simple mode (2026-12-08): body[data-mode] shows one of the two variants of a page part. Its looks are in simple.css. */
+/* 兩種模式：只顯示其中一種的東西（簡單模式的樣子在 simple.css） */
 body[data-mode=simple] .advanced-only,body[data-mode=advanced] .simple-only{display:none!important}
 .mode-switch{background:transparent;border-color:var(--top-line);color:var(--top-muted);min-height:32px;padding:4px 10px;font-size:13px;white-space:nowrap}
 .mode-switch:hover{color:var(--top-ink);background:rgba(255,255,255,.06)}
