@@ -2,6 +2,8 @@
 
 # 潮汐市場：公開行情與帳號制模擬投資競賽
 
+**要上台報告的人先看 [docs/31 報告導覽](docs/31-report-guide.md)**：先讀哪 6 個檔案、8 張主要的表、下單流程、可以現場打的查詢、老師可能會問的問題。
+
 2026-12-01 AI Agent 接入已完善：[公開入口](https://rightclickhohoho.dpdns.org/agent.php)、機器指南／能力清單、bootstrap、零成交預檢、依識別碼查回、標準函式庫Python客戶端及本人活動紀錄。獨立陌生Agent已依公開文件完成隔離市場預檢→掛單→查回→撤單；操作與證據見 [docs/24-agent-onboarding-verification.md](docs/24-agent-onboarding-verification.md)。
 
 2026-12-01：歷史圖表已支援快捷時長、自訂日期／最近 N 時長、獨立資料間隔、折線／報價 K 線、縮放拖曳與回到即時；手機直接選股、固定確認區及庫存快捷賣出／買回同步上線。操作、API 與驗收見 [docs/20-history-ux-verification.md](docs/20-history-ux-verification.md)。
@@ -12,11 +14,11 @@
 
 **課程期末報告素材**：[docs/29 資料庫期末專題報告](docs/29-database-course-report.md)（需求、ER、正規化、交易與並行控制、復原、查詢最佳化實驗、1 分鐘 K 線彙總表、負載測試）、[ER 圖](docs/er-diagram.md)。
 
-**市場分析頁與課程示範**（報告 5.1、6.1、7.2、7.3、9.1.1、9.4、9.5 節）：網頁「市場分析」（`#analytics`，未登入可看）以星狀綱要事實表 `fact_trading_daily`（`database/warehouse.sql`、`src/Warehouse.php`，`trade_fills` 觸發器維護）提供 ROLLUP 上捲／下鑽與 CUBE 交叉表，下半部是資料探勘（迴歸、異常偵測、相關分群、k-means、關聯規則；`src/MarketMining.php`，結果快取 60 秒）。委託表的 `channel` 欄區分網頁與 API（Agent）下單。命令列示範：`bin/transaction-demo.php`（兩階段鎖、死結、隔離等級，僅測試庫）、`bin/pitr-drill.php`（備份＋binlog 時間點還原，僅測試庫）、`bin/nosql-demo.php`（JSON_TABLE 與遞迴 CTE 圖形查詢，唯讀）。
+**市場分析頁與課程示範**（報告 5.1、6.1、7.2、7.3、9.1.1、9.4、9.5 節）：網頁「市場分析」（`#analytics`，未登入可看）以星狀綱要事實表 `fact_trading_daily`（`src/Analytics.php` 的 `Warehouse`，`trade_fills` 觸發器維護）提供 ROLLUP 上捲／下鑽與 CUBE 交叉表，下半部是資料探勘（迴歸、異常偵測、相關分群、k-means、關聯規則；同檔的 `MarketMining`，結果快取 60 秒）。委託表的 `channel` 欄區分網頁與 API（Agent）下單。命令列示範：`bin/transaction-demo.php`（兩階段鎖、死結、隔離等級，僅測試庫）、`bin/pitr-drill.php`（備份＋binlog 時間點還原，僅測試庫）、`bin/nosql-demo.php`（JSON_TABLE 與遞迴 CTE 圖形查詢，唯讀）。
 
-**委託簿市場（2026-12-02，整合組員 Tim 版本的優點）**：價格改由委託簿撮合決定（價格→時間優先、可部分成交、不與自己成交），每筆成交買賣雙方各收 0.0399% 手續費，漲跌停為台北日期參考價 ±10%。5 個市場機器人（造市商、散戶、動能派、價值派、恐慌賣壓）提供流動性，和玩家走同一套撮合與手續費、不列入排名；原本的事件與雜訊改為推動機器人參考的隱藏合理價。行情頁有五檔委託簿（點價格帶入限價）與公開成交明細，成交頁可下載 CSV。資料庫層另有 5 個防護觸發器（`database/orderbook-guards.sql`）與 14 項一致性稽核（`src/IntegrityAudit.php`）。Agent API 升為 3.0.0。設計與量測見報告 9.2 節。
+**委託簿市場（2026-12-02，整合組員 Tim 版本的優點）**：價格改由委託簿撮合決定（價格→時間優先、可部分成交、不與自己成交），每筆成交買賣雙方各收 0.0399% 手續費，漲跌停為台北日期參考價 ±10%。5 個市場機器人（造市商、散戶、動能派、價值派、恐慌賣壓）提供流動性，和玩家走同一套撮合與手續費、不列入排名；原本的事件與雜訊改為推動機器人參考的隱藏合理價。行情頁有五檔委託簿（點價格帶入限價）與公開成交明細，成交頁可下載 CSV。資料庫層另有 6 個防護觸發器（`database/triggers.sql`）與 16 項一致性稽核（`src/IntegrityAudit.php`）。Agent API 升為 3.0.0。設計與量測見報告 9.2 節。
 
-**1 分鐘 K 線彙總表**：`price_bars_1m` 由 `prices` 上的觸發器在同一筆交易中維護（`database/history-bars.sql`、`src/HistoryBars.php`）。走勢圖的間隔是 60 秒以上時改讀這張表，完整歷史查詢約從 330 ms 降到 50 ms；`tests/history-bars.php` 會確認它和原始報價逐筆一致（唯讀，正式庫也可以跑）。整小時倍數的間隔再改讀 `price_bars_1h`（全部歷史約 235 → 25 ms），成交量讀每分鐘成交量表 `fill_volume_1m`（由 `trade_fills` 的觸發器維護），首頁快照的查詢從 97 個合併成 33 個；量測見 `docs/29-database-course-report.md` 第 7.1 節。建立觸發器需要 MySQL 的 `log_bin_trust_function_creators=1`，`scripts/setup-local.ps1` 產生的設定檔已經包含這一項。
+**1 分鐘 K 線彙總表**：`price_bars` 由 `prices` 和 `trade_fills` 上的觸發器在同一筆交易中維護（`database/triggers.sql`），一列同時有開高低收與成交量。走勢圖的間隔是 60 秒以上時讀這張表，不用掃全部的 5 秒報價；`tests/history-bars.php` 會確認它和原始報價逐筆一致（唯讀，正式庫也可以跑）。建立觸發器需要 MySQL 的 `log_bin_trust_function_creators=1`，`scripts/setup-local.ps1` 產生的設定檔已經包含這一項。
 
 網站：**https://rightclickhohoho.dpdns.org/**  
 本機：http://127.0.0.1:8080  
@@ -45,15 +47,15 @@
 - **下單**：滑桿選保證金金額或股數，支援 **1×／2×／3×／5× 槓桿**（多空皆可）與放空／買回，用市價 IOC，走同一套撮合、手續費與重送保護。成交後有浪潮動畫、持股名次和成就。
 - **我的、排行榜**：總資產走勢線（滑動看各時間點）、每檔持股今天賺賠、成就、一局制與今日排行、再賺多少就超過前一名。
 
-程式：`public/parts.js`（共用熱力圖與頒獎台）、`public/simple.js`（首頁、公司頁、下單）、`public/company.js`（公司資料、財報、誰在買賣）、`public/simple-chart.js`（走勢線）、`public/round.js`／`public/round.css`（手機倒數條、頒獎台、總資產線）、`public/screen.php`／`public/screen.js`／`public/screen.css`（課堂投影大螢幕）、`public/motion.js`（數字滾動、浪潮、局部更新）、`public/simple.css`、`public/company.css`。數字字型是 Barlow（OFL 授權，`public/vendor/barlow/`）；QR code 是 qrcode-generator（MIT 授權，`public/vendor/qrcode/`）。
+程式：`public/game.js`（每秒更新、換頁、送單）、`public/parts.js`（共用的格式、表格、熱力圖、頒獎台）、`public/advanced.js`（進階模式）、`public/admin.js`（管理）、`public/simple.js`（首頁、公司頁、下單）、`public/company.js`（公司資料、財報、誰在買賣）、`public/simple-chart.js`（走勢線）、`public/round.js`／`public/round.css`（手機倒數條、頒獎台、總資產線）、`public/screen.php`／`public/screen.js`／`public/screen.css`（課堂投影大螢幕）、`public/motion.js`（數字滾動、浪潮、局部更新）、`public/simple.css`、`public/company.css`。數字字型是 Barlow（OFL 授權，`public/vendor/barlow/`）；QR code 是 qrcode-generator（MIT 授權，`public/vendor/qrcode/`）。
 
-**公司資料與誰在買賣**：`GET game-api.php?resource=insight&symbol=RCAI`（公開，快取 3 秒，`src/MarketInsight.php`），讀 `trade_fills`、`orders`、`positions` 和 `price_bars_1h`，只顯示排行榜上本來就公開的名字。代號給 `TIDE` 會回全市場的最新交易和最多人持有的股票。
+**公司資料與誰在買賣**：`GET game-api.php?resource=insight&symbol=RCAI`（公開，快取 3 秒，`src/CompanyInfo.php` 的 `MarketInsight`），讀 `trade_fills`、`orders`、`positions` 和 `price_bars`，只顯示排行榜上本來就公開的名字。代號給 `TIDE` 會回全市場的最新交易和最多人持有的股票。
 
-**財務報表**：`database/fundamentals.sql` 的四張表 `company_details`、`company_products`、`company_financials`、`company_dividends` 和檢視表 `v_company_financials`（用視窗函數算年增率與近四季合計）。數字是虛構的，由 `config/market.php` 的 `about` 經 `src/CompanyFundamentals.php` 產生，`bin/setup.php` 重跑結果相同。財報不影響股價。
+**財務報表**：存在 `companies.profile_json`。數字是虛構的，由 `config/market.php` 的 `about` 經 `src/CompanyInfo.php` 的 `CompanyFundamentals` 產生，`bin/setup.php` 重跑結果相同。財報不影響股價。
 
-**直接開始玩**：訪客按「開始玩」，填一個名字（可留空）就有帳號和 10 萬元，不用註冊和密碼（`Users::quick`、動作 `quick_start`）。登入狀態存在瀏覽器 30 天；清除瀏覽資料、用無痕視窗或換手機就回不到原帳號。名字重複會自動加數字。要密碼或 API 金鑰的人仍可用 `?auth=register` 註冊。
+**直接開始玩**：訪客按「開始玩」，填一個名字（可留空）就有帳號和 10 萬元，不用註冊和密碼（`src/Auth.php` 的 `Users::quick`、動作 `quick_start`）。登入狀態存在瀏覽器 30 天；清除瀏覽資料、用無痕視窗或換手機就回不到原帳號。名字重複會自動加數字。要密碼或 API 金鑰的人仍可用 `?auth=register` 註冊。
 
-**登入紀錄**：管理員的「管理」頁顯示目前在線人數、今天登入人數和最近 100 筆登入（時間、玩家、方式、裝置種類、最後在線），存在 `login_log`（`src/LoginLog.php`），不存 IP。
+**登入紀錄**：管理員的「管理」頁顯示目前在線人數、今天登入人數和最近 100 筆登入（時間、玩家、方式、裝置種類、最後在線），存在 `audit_log`（`src/Auth.php` 的 `LoginLog`），不存 IP。
 
 **排行榜**：簡單模式預設只比「今天加入」的人，可切到全部。還沒交易過的人不列入。
 
@@ -61,23 +63,23 @@
 
 **發布消息按鈕**：管理員在首頁或公司頁的走勢圖下方可以對目前的公司或全市場發布「好消息」「壞消息」。每則是 60 秒的高強度事件（展示模式中 30 秒），本機實測約 70 秒漲 2%，對手反向約 1%；兩則間隔 30 秒、同時最多 3 則，紀錄在「事件管理」。展示流程見 [docs/30](docs/30-demo-runbook.md)。
 
-**課堂大螢幕與一局制**：`/screen.php` 給投影機用（免登入），顯示加入 QR code、海浪玩家大廳、比賽計時、十家公司色塊與即時前 9 名，結束自動揭曉前三名頒獎台。管理員在手機「展示控制」可選 **手動結束**（不限時，隨時按「結束這一局」公布名次）或 **5 分鐘／10 分鐘**，所有人從開局當下 0% 算起並同步開展示模式；時間到或手動結束後由 worker 結算名次並保留顯示 10 分鐘（`database/rounds.sql`、`src/Rounds.php`）。
+**課堂大螢幕與一局制**：`/screen.php` 給投影機用（免登入），顯示加入 QR code、海浪玩家大廳、比賽計時、十家公司色塊與即時前 9 名，結束自動揭曉前三名頒獎台。管理員在手機「展示控制」可選 **手動結束**（不限時，隨時按「結束這一局」公布名次）或 **5 分鐘／10 分鐘**，所有人從開局當下 0% 算起並同步開展示模式；時間到或手動結束後由 worker 結算名次並保留顯示 10 分鐘（`game_rounds`、`round_entries`，`src/Rounds.php`）。
 
-**槓桿與玩家盤口深度**：多單與空單皆支援 **1×／2×／3×／5× 槓桿**（`src/Leverage.php`、`positions.loan_cents`、`trade_instructions.leverage`、`short_positions.leverage`），融資借款不計入總資產，虧損達維持線時由 worker 自動平倉，維持所有 14 項帳務稽核為 0 違規。造市商盤口深度依 `competitions.initial_cash_cents` 縮放（平均約 4–5 位玩家滿倉即可推到 ±10% 漲跌停），且真實玩家買賣流會帶動合理價，讓全班合力拉抬或砸盤真正留得住。
+**槓桿與玩家盤口深度**：多單與空單皆支援 **1×／2×／3×／5× 槓桿**（`src/TradingEngine.php`、`positions.loan_cents`、`trade_instructions.leverage`、`short_positions.leverage`），融資借款不計入總資產，虧損達維持線時由 worker 自動平倉，維持所有 16 項帳務稽核為 0 違規。造市商盤口深度依 `competitions.initial_cash_cents` 縮放（平均約 4–5 位玩家滿倉即可推到 ±10% 漲跌停），且真實玩家買賣流會帶動合理價，讓全班合力拉抬或砸盤真正留得住。
 
-**總資產走勢線與持股今日賺賠**：worker 每 15 秒記錄在線玩家的總資產、每小時記錄所有玩家（`equity_points`、`src/EquityHistory.php`），供「我的」頁透過 `GET game-api.php?resource=equity` 畫出今天／全部的總資產曲線；每檔持股亦依今日參考價與當日買賣計算今日損益（`day_pnl_cents`）。
+**總資產走勢線與持股今日賺賠**：worker 每 15 秒記錄在線玩家的總資產、每小時記錄所有玩家（`equity_points`、`src/Analytics.php` 的 `EquityHistory`），供「我的」頁透過 `GET game-api.php?resource=equity` 畫出今天／全部的總資產曲線；每檔持股亦依今日參考價與當日買賣計算今日損益（`day_pnl_cents`）。
 
-**玩家大頭貼**：開始玩或到「我的 → 換頭像」可挑選內建預設頭像（`public/avatars/presets/`）或上傳自己的圖片；前端先在瀏覽器裁切壓縮成 256×256 JPEG 後上傳到 `public/avatar.php`，後端驗證真實圖檔並存進 MySQL `user_avatars`（`src/Avatars.php`），以不透明權杖與長期快取標頭提供，同步顯示在頂欄、排行榜、大股東、最新交易與大螢幕。
+**玩家大頭貼**：開始玩或到「我的 → 換頭像」可挑選內建預設頭像（`public/avatars/presets/`）或上傳自己的圖片；前端先在瀏覽器裁切壓縮成 256×256 JPEG 後上傳到 `public/avatar.php`，後端驗證真實圖檔並存進 MySQL 的 `users`（`src/Auth.php` 的 `Avatars`），以不透明權杖與長期快取標頭提供，同步顯示在頂欄、排行榜、大股東、最新交易與大螢幕。
 
-**股票代號**：2026-12-08 起 NOVA 改為 **RCAI**（右鍵AI）、CHIP 改為 **YZAI**（元智AI）。`bin/setup.php` 讀 `config/market.php` 的 `renamed_symbols`，用 `src/SymbolRename.php` 在一筆交易內改掉所有資料表，改完跑一致性稽核，有差異就全部退回。
+**股票代號**：2026-12-08 起 NOVA 改為 **RCAI**（右鍵AI）、CHIP 改為 **YZAI**（元智AI）。
 
 ## 市場速度與波動
 
 報價每 **5 秒**記錄一次最後成交價，前景畫面每 **1 秒**同步；單次變動上限 **±2.5%**，每日漲跌停 **±10%**。價格採台股**升降單位**（10 元以下 0.01、50 元以下 0.05、100 元以下 0.1、500 元以下 0.5、1000 元以下 1、以上 5 元）：限價不在格點上會被拒絕（`invalid_tick_size`），漲跌停價也取到格點內，資料庫觸發器擋下任何不在格點上的成交。
 
-**價格模型 v4（2026-12-02）**：機器人報價圍繞一個隱藏的合理價，合理價＝基本面價值 ×（1＋趨勢＋短期情緒）。新聞的 60% 影響價格，其中四分之一永久改變基本面、其餘是會在約 3 分鐘內消退一半的過度反應；短期情緒另有隨機波動（約 1%，部分全市場同步）；基本面以 5 天半衰期緩慢回到公司的長期價值，避免股價長期漂移到接近 0。新聞改為隨機間隔、平均約 4 分鐘一則，公司消息最多、全市場消息最少，強度多為小幅；標題依強度挑選（共 84 句，數字隨強度放大），最近 12 則用過的標題會避開。模擬比較：舊模型每小時振幅約 20%、每天都碰到漲跌停；v4 每小時約 5%、每天約 10–11%，約 5–10% 的日子碰到漲跌停（2026-12-03 由最初的「約 2.5%／小時」調為中等波動，散戶機器人每 5 秒下單機率也由 25% 提高到 60%，讓最後成交價更常更新）。2026-12-04 再加入「數小時級趨勢」：約 1 小時消退一半、幅度約 2% 的慢波動（40% 全市場同步），一天會有幾波明顯的漲跌，平均日振幅約 14%。可用 `php bin/price-model-sim.php` 重跑比較。**2026-12-04 第二次調整（更接近真實）**：正式資料顯示日振幅 13–17%、一天常有一半股票碰到漲跌停，遠高於台股大型股的 2–4%。因此新聞影響價格的比例由 60% 降為 30%（永久部分 20%）、短期情緒由約 1% 降為 0.2%、數小時趨勢由約 2% 降為 0.5%；長期價值也會隨新聞的永久部分移動，並以每年約 8% 的速度每日成長，不再被固定在某個數字（以前好消息或壞消息幾天後就被拉回去）。造市商最近一檔改為一個升降單位寬，買賣價差由 0.3% 縮到一格。模擬結果：平均日振幅 14.3% → 4.8%、日報酬標準差 4.0% → 1.4%、碰到漲跌停的日子 36% → 0%；含機器人的 1 小時實跑：價差 31 → 19 bps、每小時區間 6.2% → 3.4%（詳見報告 9.3.4 節）。**長期成長（2026-12-08）**：改為每 5 秒一點一點成長，平均每天約 1%（原本每年 8%，看不出來）。離線模擬 40 次、每次 7 天，39 次結束時高於起點，平均約 +6.6%；單日仍可能下跌。舊的快速市場規則見 [docs/12-fast-market.md](docs/12-fast-market.md)。
+**價格模型 v4（2026-12-02）**：機器人報價圍繞一個隱藏的合理價，合理價＝基本面價值 ×（1＋趨勢＋短期情緒）。新聞的 60% 影響價格，其中四分之一永久改變基本面、其餘是會在約 3 分鐘內消退一半的過度反應；短期情緒另有隨機波動（約 1%，部分全市場同步）；基本面以 5 天半衰期緩慢回到公司的長期價值，避免股價長期漂移到接近 0。新聞改為隨機間隔、平均約 4 分鐘一則，公司消息最多、全市場消息最少，強度多為小幅；標題依強度挑選（共 84 句，數字隨強度放大），最近 12 則用過的標題會避開。模擬比較：舊模型每小時振幅約 20%、每天都碰到漲跌停；v4 每小時約 5%、每天約 10–11%，約 5–10% 的日子碰到漲跌停（2026-12-03 由最初的「約 2.5%／小時」調為中等波動，散戶機器人每 5 秒下單機率也由 25% 提高到 60%，讓最後成交價更常更新）。2026-12-04 再加入「數小時級趨勢」：約 1 小時消退一半、幅度約 2% 的慢波動（40% 全市場同步），一天會有幾波明顯的漲跌，平均日振幅約 14%。**2026-12-04 第二次調整（更接近真實）**：正式資料顯示日振幅 13–17%、一天常有一半股票碰到漲跌停，遠高於台股大型股的 2–4%。因此新聞影響價格的比例由 60% 降為 30%（永久部分 20%）、短期情緒由約 1% 降為 0.2%、數小時趨勢由約 2% 降為 0.5%；長期價值也會隨新聞的永久部分移動，並以每年約 8% 的速度每日成長，不再被固定在某個數字（以前好消息或壞消息幾天後就被拉回去）。造市商最近一檔改為一個升降單位寬，買賣價差由 0.3% 縮到一格。模擬結果：平均日振幅 14.3% → 4.8%、日報酬標準差 4.0% → 1.4%、碰到漲跌停的日子 36% → 0%；含機器人的 1 小時實跑：價差 31 → 19 bps、每小時區間 6.2% → 3.4%（詳見報告 9.3.4 節）。**長期成長（2026-12-08）**：改為每 5 秒一點一點成長，平均每天約 1%（原本每年 8%，看不出來）。離線模擬 40 次、每次 7 天，39 次結束時高於起點，平均約 +6.6%；單日仍可能下跌。舊的快速市場規則見 [docs/12-fast-market.md](docs/12-fast-market.md)。
 
-**停機空白補資料**：主機關機期間沒有報價，圖表會出現空白。`php bin/backfill-gaps.php` 先列出超過 10 秒的空白（乾跑；最早期每 30 秒出價的時段只算超過 30 秒的），加 `--apply` 才寫入：每段空白從關機前最後一筆報價畫到開機後第一筆，中間以價格模型 v4 的中等波動模擬（短期情緒、新聞衝擊、每 5 秒 ±2.5% 與每日 ±10% 限制），只寫 `market_batches`／`prices`（K 線由觸發器同步），不產生任何成交、委託或現金變動。每段補過的空白記錄在 `history_backfills`，可分辨哪些是模擬資料。模型改變後可用 `--redo --apply` 刪掉先前補的模擬資料（真實報價不受影響）並重畫。
+**停機空白**：主機關機期間沒有報價，圖表會往前補到滿，不會只剩幾根。
 
 ## 10 間公司與競爭連動
 
@@ -139,7 +141,7 @@ curl 'https://rightclickhohoho.dpdns.org/agent-api.php?resource=market' \
 
 read 可讀市場、本人資產、訂單、事件與排行；trade 另可加入及下單。即使擁有人是管理員，trade 金鑰也不能發放資金。新訂單用新 idempotency_key；重試原筆沿用原 key，網頁與 agent 共用帳本與去重。
 
-金鑰只存 SHA-256 雜湊，每把每分鐘 60 次，超過回 429／Retry-After；agent_audit 不記錄密碼或 Bearer 原文。金鑰不可放到公開文件或版本庫。
+金鑰只存 SHA-256 雜湊，每把每分鐘 60 次，超過回 429／Retry-After；audit_log 不記錄密碼或 Bearer 原文。金鑰不可放到公開文件或版本庫。
 
 ## 啟停與部署
 
@@ -225,13 +227,14 @@ python tests/trading-concurrency.py $php
 & $php tests/warehouse.php
 & $php tests/mining.php
 & $php tests/snapshot-cache.php
-& $php tests/symbol-rename.php
 & $php tests/quick-start.php
 & $php tests/insight.php
 Remove-Item Env:MARKET_DB_CONFIG
 ```
 
 瀏覽器測試（需 Chrome，API 以模擬資料回應）：`node tests/history-chart-browser.cjs`、`$env:MARKET_URL='http://127.0.0.1:8080'; node tests/trading-ux-browser.cjs`、`node tests/simple-mode-browser.cjs`（手機簡單模式）。
+
+其餘較完整的測試：`rounds`、`avatars`、`leverage-and-impact`、`invariants-property`、`throttle`、`views`、`corporate-actions`、`market-clock`、`oauth-http`、`mcp-http`、`market-rod-edges`（同樣用 `& $php tests/名稱.php`）。Python 客戶端：`python tests/test_agent_client.py`。共用工具在 `tests/common.php`。
 
 game.php 重建測試資料；market／linked-market 使用測試時鐘，最後執行。已驗證雙欄中文名稱註冊、權限、一次性本金、並行買賣、管理員發放、重送與斷線、競爭影響、10 公司歷史遷移及桌面／手機實際操作。
 
