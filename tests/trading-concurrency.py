@@ -9,7 +9,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 php = str(Path(sys.argv[1]).resolve())
 env = dict(os.environ, MARKET_DB_CONFIG=str(root / 'storage/db.test.php'))
-prefix = """require $argv[1]; require dirname($argv[1]).'/../tests/book-fixture.php'; $cfg=require getenv('MARKET_DB_CONFIG');
+prefix = """require $argv[1]; require dirname($argv[1]).'/../tests/common.php'; $cfg=require getenv('MARKET_DB_CONFIG');
 if(!str_ends_with($cfg['database'],'_test'))exit(1); $db=gameDb();$g=gameService($db);
 """
 

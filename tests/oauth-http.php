@@ -3,28 +3,18 @@ declare(strict_types=1);
 // OAuth for MCP (src/OAuth.php, public/oauth-*.php) over real HTTP: discovery from a bare /mcp.php URL, dynamic
 // registration, sign-in and consent, code + PKCE exchange, the token working on MCP with the chosen scope, and the
 // security checks (redirect URI, PKCE, single-use codes, CSRF, expiry, scope, resource, registration limits).
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
-putenv('MARKET_DB_CONFIG='.realpath(getenv('MARKET_DB_CONFIG')));
 require __DIR__.'/game.php';
 use MarketSim\{OAuth,ApiKeys};
 $db->exec("UPDATE competitions SET status='active',ends_at=NULL WHERE id=1");
 $wallNow=utcNow();$game->tick($wallNow);$db->exec("UPDATE competitions SET worker_heartbeat_at=UTC_TIMESTAMP() WHERE id=1");
 $user=$game->register('oauth_user','oauth_user','oauth-password-1',$wallNow);$game->join($user['id'],$wallNow);
-$port=random_int(27001,28000);$base="http://127.0.0.1:$port";
-$server=proc_open([PHP_BINARY,'-S','127.0.0.1:'.$port,'-t',dirname(__DIR__).'/public',__DIR__.'/oauth-router.php'],[['pipe','r'],['file','NUL','a'],['file','NUL','a']],$pipes,dirname(__DIR__));
-try{
-for($i=0;$i<30;$i++){$s=@fsockopen('127.0.0.1',$port,$a,$b,.1);if($s){fclose($s);break;}usleep(100000);}
+$base=webServer(__DIR__.'/oauth-router.php');
 // A tiny browser: cookies, no automatic redirects.
 $jar=[];
-$http=static function(string $method,string $url,?string $body=null,array $headers=[])use(&$jar,$base):array{
-    if(str_starts_with($url,'/'))$url=$base.$url;
+$http=function(string $method,string $url,?string $body=null,array $headers=[])use(&$jar,$base):array{
     if($jar)$headers['Cookie']=implode('; ',array_map(fn($k,$v)=>"$k=$v",array_keys($jar),$jar));
-    $h='';foreach($headers as $k=>$v)$h.="$k: $v\r\n";
-    $ctx=stream_context_create(['http'=>['method'=>$method,'header'=>$h,'content'=>$body??'','ignore_errors'=>true,'follow_location'=>0,'timeout'=>10]]);
-    $text=file_get_contents($url,false,$ctx);preg_match('/HTTP\/\S+ (\d+)/',$http_response_header[0],$m);
-    $out=[];foreach($http_response_header as $line){if(stripos($line,'Set-Cookie:')===0&&preg_match('/^Set-Cookie:\s*([^=]+)=([^;]*)/i',$line,$c))$jar[$c[1]]=$c[2];if(preg_match('/^([^:]+):\s*(.*)$/',$line,$hm))$out[strtolower($hm[1])]=$hm[2];}
-    return [(int)$m[1],$text,$out];
+    [$code,,$out,$text,$cookies]=http($method,$base.$url,$body,$headers);$jar=$cookies+$jar;
+    return [$code,$text,$out];
 };
 $json=static fn(array $r)=>json_decode($r[1],true);
 $form=static fn(array $fields)=>http_build_query($fields,'','&');
@@ -106,16 +96,15 @@ $r=$http('GET',$auth(['client_id'=>str_repeat('0',32)]));ok($r[0]===400&&!isset(
 ok($json($token(['code'=>$q['code'],'redirect_uri'=>'http://127.0.0.1:50999/callback']+$exchange))['scope']==='read','and exchanges with the same redirect_uri');
 
 // 9. Expired code; codes of another client.
-[,$q]=$flow([],'read');$db->exec("UPDATE oauth_codes SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE code_hash='".hash('sha256',$q['code'])."'");
+[,$q]=$flow([],'read');$db->exec("UPDATE oauth_store SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE kind='code' AND id='".hash('sha256',$q['code'])."'");
 ok($json($token(['code'=>$q['code']]+$exchange))['error']==='invalid_grant','expired code refused');
 $other=$json($reg(['client_name'=>'Other','redirect_uris'=>[$cb]]));[,$q]=$flow([],'read');
 ok($json($token(['code'=>$q['code'],'client_id'=>$other['client_id']]+$exchange))['error']==='invalid_grant','code of another client refused');
 ok($json($token(['grant_type'=>'password']+$exchange))['error']==='unsupported_grant_type','other grant types refused');
 
 // 10. Registration rate limit per source.
-$db->exec("UPDATE oauth_clients SET source='203.0.113.9'");
-$db->exec("INSERT INTO oauth_clients(client_id,client_name,redirect_uris,source) SELECT LPAD(HEX(seq),32,'0'),'x','[\"http://127.0.0.1/cb\"]','127.0.0.1' FROM (WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM n WHERE seq<".OAuth::REGISTRATIONS_PER_HOUR.") SELECT seq FROM n) t");
+$db->exec("UPDATE oauth_store SET source='203.0.113.9' WHERE kind='client'");
+$db->exec("INSERT INTO oauth_store(id,kind,client_id,source,payload) SELECT LPAD(HEX(seq),32,'0'),'client',LPAD(HEX(seq),32,'0'),'127.0.0.1','{\"client_name\":\"x\",\"redirect_uris\":[\"http://127.0.0.1/cb\"]}' FROM (WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM n WHERE seq<".OAuth::REGISTRATIONS_PER_HOUR.") SELECT seq FROM n) t");
 ok($reg(['redirect_uris'=>[$cb]])[0]===429,'registration rate limited per address');
 ok(array_filter(MarketSim\IntegrityAudit::run($db))===[],'integrity audit clean');
 echo "PASS: $checks OAuth assertions\n";
-}finally{proc_terminate($server);proc_close($server);}

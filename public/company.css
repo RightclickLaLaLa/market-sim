@@ -1,4 +1,4 @@
-/* Parts shared by both modes (2026-12-08): the company page under the chart (company.js), rolling numbers and sheets (motion.js). */
+/* 兩種模式都用的東西：圖表下面的公司資料（company.js）、滾動的數字和彈出視窗（motion.js）、股票地圖。 */
 @font-face{font-family:Barlow;src:url(vendor/barlow/barlow-Medium.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+24-25,U+2B-3A}
 @font-face{font-family:Barlow;src:url(vendor/barlow/barlow-SemiBold.woff2) format("woff2");font-weight:600 900;font-display:swap;unicode-range:U+24-25,U+2B-3A}
 :root{
@@ -9,14 +9,14 @@
 .digit,.mark{display:inline-block;position:relative;white-space:pre}
 .digit>i,.mark>i{position:absolute;inset:0;font-style:normal;text-align:center}
 
-/* One of several, with a pill that slides */
+/* 多選一，底色會滑過去 */
 .seg{position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding:3px;border-radius:12px;background:var(--surface-3);isolation:isolate}
 .seg::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/var(--n));border-radius:9px;background:var(--surface);box-shadow:0 1px 3px rgba(16,32,51,.16);transform:translateX(calc(100%*var(--at)));transition:transform .32s var(--ease)}
 .seg button,.seg button:hover{border:0;background:none;min-height:38px;padding:4px;color:var(--muted);transition:color .2s}
 .seg button[aria-pressed=true]{color:var(--ink)}
 @media (prefers-color-scheme:dark){.seg::before{background:#31435c}}
 
-/* The map */
+/* 股票地圖 */
 .map{position:relative;height:400px;margin:0 -1.5px;--calm:#66758a}
 .tile,.tile:hover{--hue:var(--calm);position:absolute;border:0;background:none;padding:1.5px;border-radius:0;min-height:0;color:#fff;transition:transform .22s var(--ease)}
 .tile.rose{--hue:var(--buy)}.tile.fell{--hue:var(--sell)}
@@ -36,14 +36,14 @@
 .fine{margin:12px 0 0;font-size:13px;line-height:1.6;color:var(--muted);max-width:50em}
 button.link,button.link:hover{display:inline;border:0;background:none;padding:0;min-height:0;font-weight:600;color:var(--brand);text-align:inherit}
 
-/* Parts of a whole: sales by product, or the player's money by company */
+/* 一條分成幾段：產品占比，或自己的錢放在哪裡 */
 .mix{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden}
 .mix i{width:var(--w);min-width:2px;transition:width .5s var(--ease)}
 .m0{background:var(--m0)}.m1{background:var(--m1)}.m2{background:var(--m2)}.m3{background:var(--m3)}.m4{background:var(--m4)}.mcash{background:var(--line-strong)}
 .mix-key{list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0;font-size:13px;color:var(--ink-2)}
 .mix-key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
 
-/* People: holders, recent trades, ranking */
+/* 人：股東、最近的交易、排行榜 */
 .feed,.holders,.flow{list-style:none;margin:6px 0 0;padding:0}
 .feed li,.holders li{display:flex;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 :is(.feed,.holders,.flow) li:last-child{border-bottom:0}
@@ -61,22 +61,21 @@ img.face{display:block;object-fit:cover;background:var(--surface-3)}
 .flow-bars i{width:var(--w);border-radius:3px;transition:width .5s var(--ease)}
 .flow-sold{background:var(--down);justify-self:end}.flow-bought{background:var(--up)}
 
-/* Five quarters, then the numbers */
+/* 五季的營收和財報 */
 .quarters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;height:170px;margin:16px 0 6px;text-align:center}
 .quarters>div{display:flex;flex-direction:column;justify-content:flex-end;gap:5px;min-width:0}
 .quarters i{height:calc(118px*var(--h));flex:none;border-radius:6px 6px 2px 2px;background:var(--m0);opacity:.38;transition:height .45s var(--ease),background .3s}
 .quarters .now i{opacity:1}
-/* Losses hang from the zero line. */
+/* 虧損從零線往下掛 */
 .quarters .loss{justify-content:flex-start;border-top:2px solid var(--line-strong)}.quarters .loss i{order:-1;border-radius:2px 2px 6px 6px;background:var(--down)}.quarters .loss small{margin-top:auto}.quarters:has(.loss){gap:0}.quarters .loss i{margin-inline:5px}
 .quarters b{font-size:12.5px;white-space:nowrap}.quarters small{font-size:12px;color:var(--muted)}
 .facts{grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:0 24px;margin-top:10px}
 .facts>div{align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
 .facts dt{font-size:13px;white-space:nowrap}.facts dd{font-family:inherit;font-size:14px;white-space:nowrap}
 .statements{margin-top:10px}.statements summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--brand)}
-.statements td,.statements thead th{text-align:right;white-space:nowrap}.statements tbody th{position:sticky;left:0;background:var(--surface)}
-.statements table{font-size:13px}
+.statements :is(td,th):not(:first-child){text-align:right}.statements td{white-space:nowrap}.statements td:first-child{position:sticky;left:0;background:var(--surface);font-size:11px;font-weight:700;color:var(--muted)}
 
-/* Sheets slide in and out, and the page behind dims */
+/* 彈出視窗滑進滑出，後面變暗 */
 dialog.sheet{transition:translate .34s var(--ease),opacity .2s,display .34s allow-discrete,overlay .34s allow-discrete;opacity:0;translate:0 24px}
 dialog.sheet[open]{opacity:1;translate:none}
 @starting-style{dialog.sheet[open]{opacity:0;translate:0 24px}}

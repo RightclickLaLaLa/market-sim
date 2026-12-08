@@ -2,15 +2,12 @@
 declare(strict_types=1);
 // Views (database/views.sql): each one returns the same rows as the query it names, MySQL merges the join-only views
 // into the caller's query (so their indexes still apply), and the fill-party audit catches a tampered fill.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{IntegrityAudit,MarketRules};
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
+openMarket($db);
 $db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));$db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
 $now=new DateTimeImmutable('2026-11-17T00:00:00Z');
-$val=fn(string $sql)=>$db->query($sql)->fetchColumn();
+$val=fn(string $sql)=>$db->value($sql);
 $c=$game->snapshot(null,$now)['companies'][1];$symbol=$c['symbol'];$P=$c['reference_cents'];$T=MarketRules::tick($P);
 $alice=$game->register('vw_alice','vw_alice','test-password',$now)['id'];$bob=$game->register('vw_bob','vw_bob','test-password',$now)['id'];
 bookAt($db,$symbol,$P-$T,$P,$now);
@@ -33,7 +30,7 @@ $view=$db->query('SELECT name,equity_cents FROM v_account_equity WHERE competiti
 ok($board&&array_map('intval',$view)==$board,'v_account_equity matches the leaderboard for every player');
 ok((int)$val("SELECT short_liability_cents FROM v_account_equity e JOIN users u ON u.id=e.user_id WHERE u.username='vw_bob'")===3*(int)$val("SELECT price_cents FROM v_latest_quotes WHERE symbol='$symbol'"),'short liability valued at the latest quote');
 $bots=$game->bots();
-$direct=$db->query("SELECT b.kind,m.cash_cents+COALESCE(SUM(p.quantity*q.price_cents),0) FROM market_bots b JOIN memberships m ON m.user_id=b.user_id LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN v_latest_quotes q ON q.symbol=p.symbol GROUP BY b.kind,m.cash_cents")->fetchAll(PDO::FETCH_KEY_PAIR);
+$direct=$db->query("SELECT u.bot_kind,m.cash_cents+COALESCE(SUM(p.quantity*q.price_cents),0) FROM users u JOIN memberships m ON m.user_id=u.id LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN v_latest_quotes q ON q.symbol=p.symbol WHERE u.bot_kind IS NOT NULL GROUP BY u.bot_kind,m.cash_cents")->fetchAll(PDO::FETCH_KEY_PAIR);
 ok(count($bots)===5&&array_combine(array_column($bots,'kind'),array_column($bots,'equity_cents'))==array_map('intval',$direct),'bots() read through the view equal cash + holdings');
 
 // v_public_tape: same rows as the original join, and merged (the plan reads trade_fills by index, no derived table).

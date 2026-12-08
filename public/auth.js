@@ -1,7 +1,13 @@
 'use strict';
-const $=s=>document.querySelector(s);let mode='login',busy=false;
-function switchMode(next){if(busy)return;mode=next;const reg=mode==='register';$('#login-tab').setAttribute('aria-pressed',String(!reg));$('#register-tab').setAttribute('aria-pressed',String(reg));$('#auth-heading').textContent=reg?'建立你的投資帳號':'歡迎回來';$('#auth-description').textContent=reg?'只要名稱和密碼，註冊就送 10 萬虛擬本金。':'登入後繼續玩。';$('#password').autocomplete=reg?'new-password':'current-password';$('#wall-submit').textContent=reg?'建立帳號並登入':'登入市場';$('#wall-error').textContent=''}
+/* 登入和註冊頁：同一張表單，按上面的按鈕切換。 */
+let mode='login';
+function switchMode(next){
+ mode=next;const reg=mode==='register',text=(id,s)=>$(id).textContent=s;
+ $('#login-tab').setAttribute('aria-pressed',!reg);$('#register-tab').setAttribute('aria-pressed',reg);$('#password').autocomplete=reg?'new-password':'current-password';
+ text('#auth-heading',reg?'建立你的投資帳號':'歡迎回來');text('#auth-description',reg?'只要名稱和密碼，註冊就送 10 萬虛擬本金。':'登入後繼續玩。');text('#wall-submit',reg?'建立帳號並登入':'登入市場');text('#wall-error','')}
 $('#login-tab').onclick=()=>switchMode('login');$('#register-tab').onclick=()=>switchMode('register');
-$('#wall-form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('#wall-submit').disabled=true;$('#wall-error').textContent='';const data=Object.fromEntries(new FormData(e.target));data.name=data.name.trim();data.action=mode;try{const r=await fetch('game-api.php',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':$('meta[name="csrf-token"]').content},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||'現在登入不了，等一下再試。');location.assign('./')}catch(err){$('#wall-error').textContent=err.name==='TimeoutError'||err.name==='TypeError'?'連線中斷了，檢查網路後再試一次。':err.message}finally{busy=false;$('#wall-submit').disabled=false}};
-
+$('#wall-form').onsubmit=async e=>{
+ e.preventDefault();const button=$('#wall-submit');button.disabled=true;$('#wall-error').textContent='';
+ try{await post({action:mode,name:$('#name').value.trim(),password:$('#password').value});location.assign('./')}
+ catch(err){$('#wall-error').textContent=err.message;button.disabled=false}};
 if(new URLSearchParams(location.search).get('auth')==='register')switchMode('register');

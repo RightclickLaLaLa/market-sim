@@ -1,13 +1,10 @@
 <?php
 declare(strict_types=1);
 // Player avatars (presets + custom uploads in MySQL) on the isolated test database.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
 use MarketSim\{Avatars,GameError,LoginLog,MarketInsight};
 
-Avatars::migrate($db);
-Avatars::migrate($db); // idempotent
+MarketSim\Schema::migrate($db);
 $db->exec("UPDATE competitions SET status='active',ends_at=NULL WHERE id=1");
 $now=new DateTimeImmutable('2026-11-17T00:00:00Z');
 $wall=utcNow();

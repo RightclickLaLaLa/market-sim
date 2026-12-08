@@ -1,13 +1,7 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__).'/src/game-bootstrap.php';
-$config=require getenv('MARKET_DB_CONFIG');
-if(!str_ends_with($config['database'],'_test'))throw new RuntimeException('Use isolated _test database.');
-if(!class_exists(MarketSim\HistoryService::class)){fwrite(STDERR,"FAIL: bounded history service is not implemented\n");exit(1);}
-$db=gameDb();$checks=0;
-function ok(bool $condition,string $label):void{global $checks;if(!$condition)throw new RuntimeException('FAIL: '.$label);$checks++;}
-function denied(callable $call,string $tag):void{try{$call();}catch(MarketSim\GameError|MarketSim\HistoryIntervalError $e){ok($e->tag===$tag,'reject '.$tag);return;}throw new RuntimeException('Expected '.$tag);}
-$now=new DateTimeImmutable('2000-01-01T00:01:02+08:00');
+require_once __DIR__.'/common.php';
+$db=testDb();$now=new DateTimeImmutable('2000-01-01T00:01:02+08:00');
 $full=gameService($db)->snapshot(null,$now);$lite=gameService($db)->snapshot(null,$now,true);
 ok(isset($full['companies'][0]['history'])&&!isset($lite['companies'][0]['history']),'lite omits histories, legacy preserved');
 ok(count($lite['events'])<=20,'lite events bounded');

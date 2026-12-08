@@ -1,48 +1,62 @@
-/* Simple mode (2026-12-08): one calm white page, the map as the one loud thing, and water when a trade goes through. */
-body[data-mode=simple]{--font:Barlow,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--mono:var(--font);--bg:var(--surface);--top:var(--surface);--top-ink:var(--ink);--top-muted:var(--muted);--top-line:transparent;--buy:#d1303d;--sell:#0d8250;font-family:var(--font);font-size:15px;-webkit-tap-highlight-color:transparent}
-body[data-mode=simple] main{max-width:1120px;padding-top:8px}
-body[data-mode=simple] .panel{border:0;background:none;box-shadow:none;padding:0}
-body[data-mode=simple]:not([data-page=portfolio]) footer{display:none}
-body[data-mode=simple] .page-heading{margin-block:14px 18px}body[data-mode=simple] .page-heading h1{font-size:26px}
-body[data-mode=simple][data-page=portfolio] .page-heading{display:none}
-body[data-mode=simple] .view:not(#market){max-width:640px;margin-inline:auto}body[data-mode=simple]:not([data-view=market]) :is(.page-heading,footer){max-width:640px}
-body[data-mode=simple] :is(#admin,#analytics).view{max-width:1000px}
-body[data-mode=simple] .live{margin-left:auto}
-body[data-mode=simple] button{touch-action:manipulation}
-
-/* Top bar: the brand at home, a way back and the price on a company page */
-body[data-mode=simple] .topbar{gap:14px;padding-inline:max(20px,calc((100% - 1080px)/2));border-bottom-color:transparent;transition:border-color .2s}
-body[data-mode=simple][data-scrolled] .topbar{border-bottom-color:var(--line)}
-body[data-mode=simple] .topbar nav a:hover{background:var(--surface-3)}body[data-mode=simple] .topbar nav a[aria-current]{background:none;color:var(--ink)}
-body[data-mode=simple] .topbar nav a{font-size:15px}
+body[data-mode=simple]{
+  /* 簡單模式：白底，只有股票地圖是彩色的；成交時水會漲上來。 */
+  --font:Barlow,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--mono:var(--font);--bg:var(--surface);--top:var(--surface);--top-ink:var(--ink);--top-muted:var(--muted);--top-line:transparent;--buy:#d1303d;--sell:#0d8250;font-family:var(--font);font-size:15px;-webkit-tap-highlight-color:transparent;
+  main{max-width:1120px;padding-top:8px}
+  .panel{border:0;background:none;box-shadow:none;padding:0}
+  &:not([data-page=portfolio]) footer{display:none}
+  .page-heading{margin-block:14px 18px}
+  .page-heading h1{font-size:26px}
+  &[data-page=portfolio] .page-heading{display:none}
+  .view:not(#market){max-width:640px;margin-inline:auto}
+  &:not([data-view=market]) :is(.page-heading,footer){max-width:640px}
+  :is(#admin,#analytics).view{max-width:1000px}
+  button{touch-action:manipulation}
+  /* 上方：首頁是名稱，公司頁是返回和股價 */
+  .topbar{gap:14px;padding-inline:max(20px,calc((100% - 1080px)/2));border-bottom-color:transparent;transition:border-color .2s}
+  &[data-scrolled] .topbar{border-bottom-color:var(--line)}
+  .topbar nav a:hover{background:var(--surface-3)}
+  .topbar nav a[aria-current]{background:none;color:var(--ink)}
+  .topbar nav a{font-size:15px}
+  #account{margin-left:auto}
+  #account a{display:flex;align-items:center;gap:8px;background:none;border:0;padding:6px 0;color:var(--ink)}
+  /* 一欄；螢幕夠寬時，右邊再放買賣和別人的交易 */
+  .market-layout{grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"top side" "detail side";grid-template-rows:auto 1fr;gap:0 56px}
+  .company-panel{display:none}
+  .detail{padding:0;min-width:0}
+  .below-chart{display:block;margin-top:18px;padding-top:18px}
+  .panel-heading span{font-size:inherit;color:inherit}
+  .chart-wrap{margin-top:6px;min-height:0}
+  dialog.sheet{width:min(420px,calc(100vw - 24px));border:0;border-radius:24px;padding:20px 22px 22px;overflow:hidden}
+  /* 浮在上面的訊息 */
+  #notice{top:5px;bottom:auto;border:0;border-radius:99px;padding:12px 22px;background:var(--ink);color:var(--surface);box-shadow:0 8px 28px rgba(10,20,35,.28);transition:opacity .25s,translate .4s var(--ease),display .4s allow-discrete}
+  #notice[hidden]{opacity:0;translate:0 -24px}
+  #notice[data-tone=up]{background:var(--buy);color:#fff}
+  #notice[data-tone=down]{background:var(--sell);color:#fff}
+  #notice[data-tone=won]{background:#f3c14b;color:#3a2800}
+  /* 換頁動畫：上下的列不動，格子長大變成公司頁 */
+  .topbar{view-transition-name:top}
+  .mobile-nav{view-transition-name:nav}
+  #simple-trade{view-transition-name:trade}
+}
 #back{border:0;background:none;display:none;place-items:center;width:44px;height:44px;margin-left:-12px;padding:0;border-radius:50%}body[data-page=stock] #back{display:grid}
 #back svg,.mobile-nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-body[data-mode=simple] #account{margin-left:auto}body[data-mode=simple] #account a{display:flex;align-items:center;gap:8px;background:none;border:0;padding:6px 0;color:var(--ink)}
 #account .face{width:30px;height:30px;font-size:13px}
 #mini,#mini:hover{border:0;background:none;display:flex;gap:10px;align-items:baseline;padding:8px 0;font-size:16px;color:var(--ink);opacity:0;translate:0 10px;transition:opacity .2s,translate .3s var(--ease);pointer-events:none}
-body[data-page=stock][data-scrolled] #mini{opacity:1;translate:none;pointer-events:auto}body:not([data-page=stock]) #mini{display:none}
-
-/* Layout: one column, and a second for buying and for what others do when there is room */
-body[data-mode=simple] .market-layout{grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"top side" "detail side";grid-template-rows:auto 1fr;gap:0 56px}
-body[data-mode=simple] .company-panel{display:none}
-body[data-mode=simple] .detail{padding:0;min-width:0}#home-top{grid-area:top;min-width:0;margin-bottom:28px}
+body[data-page=stock][data-scrolled] #mini{opacity:1;translate:none;pointer-events:auto}body:not([data-page=stock]) #mini{display:none}#home-top{grid-area:top;min-width:0;margin-bottom:28px}
 .side{grid-area:side;position:sticky;top:calc(var(--topbar-h) + 20px);min-width:0}
 .side .company-part{border:0;margin:0;padding-top:20px}
-body[data-mode=simple] .below-chart{display:block;margin-top:18px;padding-top:18px}
-body[data-mode=simple] .panel-heading span{font-size:inherit;color:inherit}
 
-/* The player's total */
+/* 自己的總資產 */
 .hero{padding:14px 0 20px}.hero h2{font-size:30px;line-height:1.35;letter-spacing:.02em}
 .hero small{display:block;font-size:14px;color:var(--muted)}
 .hero strong{display:block;font-size:46px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
 .hero p{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0 0;font-size:16px}.hero p a{color:var(--ink-2);font-weight:600}
 
-/* Price, change and line */
+/* 股價和折線圖 */
 .s-head h2{font-size:24px}.s-head h2 small{font-size:14px;font-weight:500;color:var(--muted);margin-left:4px}
 .s-price{display:block;font-size:46px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
 .s-change{margin:2px 0 0;font-size:15px;color:var(--muted)}
 body[data-page=home] .s-head h2{font-size:18px}body[data-page=home] .s-price{font-size:30px}
-body[data-mode=simple] .chart-wrap{margin-top:6px;min-height:0}
 .sc-stage{position:relative;height:300px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}body[data-page=home] .sc-stage{height:210px}
 .sc-canvas{position:absolute;inset:0;width:100%;height:100%}
 .sc-tag{transition:transform .35s var(--ease);position:absolute;top:0;left:0;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap;pointer-events:none}
@@ -58,13 +72,13 @@ body[data-mode=simple] .chart-wrap{margin-top:6px;min-height:0}
 .sc-pill{position:absolute;z-index:-1;top:4px;left:0;height:32px;border-radius:99px;background:var(--surface-3);transition:transform .32s var(--ease),width .32s var(--ease)}
 .sc .mh-status:not(:has(button)){display:none}
 
-/* News */
+/* 消息 */
 .s-news{list-style:none;margin:0;padding:0}.s-news li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:11px 0;border-bottom:1px solid var(--line);line-height:1.5}.s-news li:last-child{border-bottom:0}
 .s-news i{font-style:normal;font-size:13px;line-height:1.75}.s-news small{display:block;font-size:13px;color:var(--muted)}.s-news button.link,.s-news button.link:hover{color:var(--ink);font-weight:400;white-space:normal}
 .arrived{animation:arrive .5s var(--ease)}@keyframes arrive{from{opacity:0;transform:translateY(-14px)}}
 .seg-body{animation:show .28s}@keyframes show{from{opacity:0}}
 
-/* Buying and selling */
+/* 買賣 */
 .simple-state small{font-size:13px;font-weight:500;color:var(--muted);margin-left:8px}
 .simple-state{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:0 0 10px;font-size:15px}
 .simple-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}.simple-buttons.one{grid-template-columns:1fr}.simple-buttons.three{grid-template-columns:repeat(3,1fr)}.simple-buttons.four{grid-template-columns:1fr 1fr;gap:8px}
@@ -77,7 +91,6 @@ body[data-mode=simple] .chart-wrap{margin-top:6px;min-height:0}
 .lev-row button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
 .mshort{background:var(--sell)}.tag-short,.tag-lev{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;font-style:normal;font-size:11px;font-weight:700;vertical-align:middle}
 .tag-short{background:var(--down-soft);color:var(--down)}.tag-lev{background:var(--warn-bg);color:var(--warn-ink)}
-body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0;border-radius:24px;padding:20px 22px 22px;overflow:hidden}
 #start-name{min-height:54px;font-size:19px;border-radius:14px;margin-bottom:12px;text-align:center}.start-login{margin:10px 0 0;text-align:center;font-size:14px}.start-login a{display:inline-block;padding:8px;color:var(--muted)}
 .profile-bar{display:flex;align-items:center;gap:12px;padding:6px 0 4px}.profile-bar .face{width:44px;height:44px;font-size:18px}.profile-bar b{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .avatar-edit,.avatar-edit:hover{border:1px solid var(--line-strong);border-radius:99px;background:var(--surface);padding:6px 14px;min-height:36px;font-size:13.5px;color:var(--ink-2)}
@@ -104,7 +117,7 @@ body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0
 #trade-dialog[data-side]{--side:var(--buy)}#trade-dialog[data-side=sell]{--side:var(--sell)}
 #trade-dialog[data-side] #trade-submit{width:100%;min-height:54px;margin-top:16px;border:0;border-radius:99px;background:var(--side);color:#fff;font-size:17px}#trade-dialog[data-side] #trade-back{display:none}
 
-/* The tide. Two waves as a mask on the top edge of the water. */
+/* 成交的潮水：水面用兩層波浪圖當遮罩 */
 #tide{position:absolute;inset:0;z-index:2;overflow:hidden;pointer-events:none;color:#fff;--water:var(--buy)}#tide[data-side=sell]{--water:var(--sell)}
 #tide::before,#tide::after{content:"";position:absolute;left:0;width:200%;top:-22px;bottom:0;background:var(--water);translate:0 calc(100% + 22px);transition:translate .75s cubic-bezier(.3,.7,.2,1),background .4s;
  -webkit-mask:url("wave.svg") 0 0/280px 22px repeat-x,linear-gradient(#000 0 0) 0 21px/100% 100% no-repeat;mask:url("wave.svg") 0 0/280px 22px repeat-x,linear-gradient(#000 0 0) 0 21px/100% 100% no-repeat;animation:drift 2.6s linear infinite}
@@ -122,7 +135,7 @@ body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0
 .won i,.badges i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;font-style:normal;font-weight:700;background:#f3c14b;color:#4a3200}
 .tide-result button,.tide-result button:hover{margin-top:16px;min-width:150px;min-height:48px;border:0;border-radius:99px;background:#fff;color:#122033;font-size:16px}
 
-/* 我的 and 排行榜 */
+/* 我的、排行榜 */
 .simple-holdings{list-style:none;margin:14px 0 0;padding:0}.simple-holdings li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;border-bottom:1px solid var(--line)}.simple-holdings li:last-child{border:0}
 .simple-open,.simple-open:hover{display:flex;align-items:center;gap:12px;min-height:66px;border:0;background:none;padding:0;text-align:left;font-weight:400;color:var(--ink)}.simple-holdings li:last-child .simple-open{grid-column:1/-1}
 .simple-open .dot{width:10px;height:10px;border-radius:50%;flex:none}.simple-open span:nth-child(2){flex:1;min-width:0}.simple-open b{font-size:16px}.simple-open small{display:block;font-size:13px;color:var(--muted)}.simple-open small b{font-size:13px}
@@ -131,20 +144,12 @@ body[data-mode=simple] dialog.sheet{width:min(420px,calc(100vw - 24px));border:0
 .badges{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 8px;margin:0;padding:0;text-align:center}.badges li{display:grid;justify-items:center;gap:2px;align-content:start}
 .badges i{width:56px;height:56px;font-size:19px;margin-bottom:6px}.badges li:not(.got) i{background:var(--surface-3);color:var(--muted)}.badges li:not(.got) b{color:var(--muted)}.badges b{font-size:13.5px}.badges small{font-size:12px;line-height:1.4;color:var(--muted)}
 .sign-out{margin:26px 0 0}.empty .button{min-height:48px;border-radius:99px;padding:8px 26px}.start-inline{margin:14px auto 0;padding:0 40px}
-/* The player's own row stays on screen while the list scrolls. */
+/* 捲動時自己那一列留在畫面上 */
 .ranking-list .me{position:sticky;z-index:1;top:calc(var(--topbar-h) + 4px);bottom:calc(72px + env(safe-area-inset-bottom))}
-#ranking-tabs{margin-bottom:8px}.ranking-list .place{width:28px}.ranking-list>li>b:last-child{font-size:16px}
-
-/* Toast */
-body[data-mode=simple] #notice{top:5px;bottom:auto;border:0;border-radius:99px;padding:12px 22px;background:var(--ink);color:var(--surface);box-shadow:0 8px 28px rgba(10,20,35,.28);transition:opacity .25s,translate .4s var(--ease),display .4s allow-discrete}
-body[data-mode=simple] #notice[hidden]{opacity:0;translate:0 -24px}@starting-style{body[data-mode=simple] #notice:not([hidden]){opacity:0;translate:0 -24px}}
-body[data-mode=simple] #notice[data-tone=up]{background:var(--buy);color:#fff}body[data-mode=simple] #notice[data-tone=down]{background:var(--sell);color:#fff}body[data-mode=simple] #notice[data-tone=won]{background:#f3c14b;color:#3a2800}
-
-/* From page to page. The bars stay; a tile opens into its company and closes again. */
-body[data-mode=simple] .topbar{view-transition-name:top}body[data-mode=simple] .mobile-nav{view-transition-name:nav}body[data-mode=simple] #simple-trade{view-transition-name:trade}
+#ranking-tabs{margin-bottom:8px}.ranking-list .place{width:28px}.ranking-list>li>b:last-child{font-size:16px}@starting-style{body[data-mode=simple] #notice:not([hidden]){opacity:0;translate:0 -24px}}
 ::view-transition-group(*){animation-duration:.36s;animation-timing-function:var(--ease)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s}
-/* The panel between tile and company is solid: it starts in the colour of the tile and becomes the page. */
+/* 從格子的顏色變成頁面的顏色 */
 :root:is([data-way=open],[data-way=shut]) .detail{max-height:var(--screen);overflow:clip}
 ::view-transition-group(opened){overflow:clip;border-radius:12px;animation-duration:.44s;background:var(--opened-page)}
 ::view-transition-image-pair(opened){isolation:auto}
@@ -163,31 +168,43 @@ body[data-mode=simple] .topbar{view-transition-name:top}body[data-mode=simple] .
 :is(::view-transition-new(trade),::view-transition-new(nav)):only-child{animation:.36s var(--ease) both from-below}
 @keyframes from-below{from{transform:translateY(100%)}}
 
-@media (max-height:560px){
-  body[data-mode=simple] dialog.sheet{max-height:100dvh;overflow-y:auto}.simple-order{gap:4px}.simple-amount strong{font-size:32px}#trade-review .simple-amount{margin:0}#trade-dialog[data-side] #trade-submit{margin-top:6px;min-height:44px}.tide-result{padding:10px;gap:0}.tide-result strong{font-size:34px}.tick{width:34px;height:34px}.tide-result button,.tide-result button:hover{margin-top:8px;min-height:44px}
+@media (max-height:560px){.simple-order{gap:4px}.simple-amount strong{font-size:32px}#trade-review .simple-amount{margin:0}#trade-dialog[data-side] #trade-submit{margin-top:6px;min-height:44px}.tide-result{padding:10px;gap:0}.tide-result strong{font-size:34px}.tick{width:34px;height:34px}.tide-result button,.tide-result button:hover{margin-top:8px;min-height:44px}
+  body[data-mode=simple]{
+    dialog.sheet{max-height:100dvh;overflow-y:auto}
+  }
 }
-@media (max-width:900px){
-  body[data-mode=simple]{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-  body[data-mode=simple] main{padding:4px 16px 16px}body[data-mode=simple] .topbar{padding:0 16px}
-  body[data-mode=simple] .topbar nav{display:none}body[data-mode=simple][data-admin][data-page=home] .topbar nav{display:flex;margin-left:auto}body[data-mode=simple][data-admin] .topbar nav a:not(#admin-nav){display:none}
-  body[data-mode=simple][data-admin][data-page=home] #account{margin-left:0}
-  body[data-mode=simple][data-page=stock] .brand{display:none}body[data-mode=simple] .brand-name{display:inline}
-  body[data-mode=simple] .market-layout{display:flex;flex-direction:column;align-items:stretch;gap:26px}#home-top{margin:0}.side{position:static}.side .company-part{padding:0}
-  body[data-mode=simple] .sc-stage{margin-inline:-16px 0}
-  /* The panel reaches the edges of the screen, so a tile opens into all of it. */
-  body[data-mode=simple] .detail{margin-inline:-16px;padding-inline:16px}
+@media (max-width:900px){#home-top{margin:0}.side{position:static}.side .company-part{padding:0}
   .hero{padding:8px 0 16px}.hero h2{font-size:28px}
-  /* Buying is always in reach of the thumb. */
+  /* 買賣按鈕固定在拇指旁邊 */
   .simple-trade{position:fixed;left:0;right:0;bottom:calc(63px + env(safe-area-inset-bottom));z-index:39;padding:10px 16px;background:var(--surface);border-top:1px solid var(--line)}
-  body[data-mode=simple][data-page=home]:has(#simple-trade:not([hidden])){padding-bottom:calc(150px + env(safe-area-inset-bottom))}
   body[data-page=home] .simple-trade{border:0;background:linear-gradient(transparent,var(--surface) 35%);padding-top:22px;pointer-events:none}body[data-page=home] .simple-trade button{pointer-events:auto}
-  body[data-page=stock] .simple-trade{bottom:0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}body[data-mode=simple][data-page=stock]{padding-bottom:calc(130px + env(safe-area-inset-bottom))}body[data-mode=simple][data-page=stock] .mobile-nav{display:none}
-  body[data-mode=simple] .mobile-nav{padding:5px 8px calc(5px + env(safe-area-inset-bottom))}
-  body[data-mode=simple] .mobile-nav button,body[data-mode=simple] .mobile-nav button:hover{display:grid;justify-items:center;gap:1px;min-height:52px;padding:3px;background:none;font-size:12px;transition:color .2s,scale .18s var(--ease)}body[data-mode=simple] .mobile-nav button[aria-current]{color:var(--ink)}.mobile-nav button:active{scale:.94}
-  body[data-mode=simple] .mobile-nav button:not([aria-current]){color:var(--muted)}
-  /* Sheets come up from the bottom edge and can be pulled down. */
-  body[data-mode=simple] dialog.sheet{width:100%;max-width:none;margin:auto 0 0;border-radius:24px 24px 0 0;padding:14px 20px calc(18px + env(safe-area-inset-bottom));opacity:1;translate:0 100%}body[data-mode=simple] dialog.sheet[open]{translate:none}
-  @starting-style{body[data-mode=simple] dialog.sheet[open]{translate:0 100%}}
-  body[data-mode=simple] .sheet .dialog-heading{position:relative;margin:0;padding-top:12px;touch-action:none}.sheet .dialog-heading::before{content:"";position:absolute;top:0;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--line-strong)}
+  body[data-page=stock] .simple-trade{bottom:0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}.mobile-nav button:active{scale:.94}
+  @starting-style{body[data-mode=simple] dialog.sheet[open]{translate:0 100%}}.sheet .dialog-heading::before{content:"";position:absolute;top:0;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--line-strong)}
+  body[data-mode=simple]{
+    padding-bottom:calc(76px + env(safe-area-inset-bottom));
+    main{padding:4px 16px 16px}
+    .topbar{padding:0 16px}
+    .topbar nav{display:none}
+    &[data-admin][data-page=home] .topbar nav{display:flex;margin-left:auto}
+    &[data-admin] .topbar nav a:not(#admin-nav){display:none}
+    &[data-admin][data-page=home] #account{margin-left:0}
+    &[data-page=stock] .brand{display:none}
+    .brand-name{display:inline}
+    .market-layout{display:flex;flex-direction:column;align-items:stretch;gap:26px}
+    .sc-stage{margin-inline:-16px 0}
+    /* 貼到螢幕邊緣，格子才會放大到整個畫面 */
+    .detail{margin-inline:-16px;padding-inline:16px}
+    &[data-page=home]:has(#simple-trade:not([hidden])){padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+    &[data-page=stock]{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+    &[data-page=stock] .mobile-nav{display:none}
+    .mobile-nav{padding:5px 8px calc(5px + env(safe-area-inset-bottom))}
+    .mobile-nav button,.mobile-nav button:hover{display:grid;justify-items:center;gap:1px;min-height:52px;padding:3px;background:none;font-size:12px;transition:color .2s,scale .18s var(--ease)}
+    .mobile-nav button[aria-current]{color:var(--ink)}
+    .mobile-nav button:not([aria-current]){color:var(--muted)}
+    /* 視窗從下面升起，可以往下拉關掉 */
+    dialog.sheet{width:100%;max-width:none;margin:auto 0 0;border-radius:24px 24px 0 0;padding:14px 20px calc(18px + env(safe-area-inset-bottom));opacity:1;translate:0 100%}
+    dialog.sheet[open]{translate:none}
+    .sheet .dialog-heading{position:relative;margin:0;padding-top:12px;touch-action:none}
+  }
 }
 @media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}

@@ -4,24 +4,40 @@
 
 ## 0. 摘要
 
+> **2026-12-08 資料庫簡化**：資料表由 44 張合併成 26 張，觸發器由 13 個減為 8 個，功能不變。第 3、4 節已經是新的結構。第 8 節以後的效能數字與附錄是當時舊結構的量測，文中的舊表名請對照下表。想快速看懂系統，先讀 [31 報告導覽](31-report-guide.md)。
+>
+> | 舊的表 | 現在放在哪裡 |
+> |---|---|
+> | price_bars_1m、price_bars_1h、fill_volume_1m | 合併成 `price_bars`（每分鐘一列，含成交量） |
+> | login_log、agent_audit、admin_role_audit、market_clock_changes | 合併成 `audit_log`，用 `category` 區分 |
+> | market_interventions | 併入 `game_events`（管理員發布的事件才有 `actor_user_id`） |
+> | market_bots、user_avatars | 併入 `users` 的欄位 |
+> | company_relationships、company_details、company_products、company_financials、company_dividends | 併入 `companies`（對手是 `rival_symbol`，財報是 `profile_json`） |
+> | oauth_clients、oauth_codes | 合併成 `oauth_store` |
+> | bot_state | 併入 `positions.panic_until` |
+> | final_results | 併入 `game_rounds`、`round_entries`（`is_final=1`） |
+> | auth_limits | 改用快取檔，不放資料庫 |
+> | dim_date | 不再需要，日期直接用 SQL 函數算 |
+> | history_backfills | 一次性工具的紀錄，工具和表都刪掉了 |
+
 潮汐市場是一個多人模擬股票投資競賽網站，以 **MySQL 8.4（InnoDB）＋ PHP 8.4 ＋ Apache 2.4** 開發，已透過 Cloudflare Tunnel 公開上線（https://rightclickhohoho.dpdns.org/）。系統有 10 間虛構公司，價格由**委託簿撮合**決定：玩家、外部 AI Agent 與 5 個市場機器人的買賣單依「價格優先、時間優先」成交，可部分成交，並有手續費、±10% 漲跌停與台股升降單位。市場事件（新聞）透過機器人參考的「合理價」影響股價。
 
 **題目定位**：真實股市的變因（新聞、其他參與者、時間）研究者無法介入，也無法事後拆解，AI Agent 在真實市場練習交易既有風險、也看不出「是哪個變因造成這次的結果」。潮汐市場是給 Agent 練習交易的**可介入、可觀察的模擬市場**：規則全部公開、只用虛擬資金；研究者可以**指定**新聞事件（對象、利多利空、強度、持續時間）與市場時間流速；每一筆報價的變動都分解成雜訊、事件、趨勢等成分存進資料庫，每一個 Agent 動作都有審計紀錄，所以事後可以用 SQL 追溯「這次漲跌和 Agent 的這筆交易，跟哪個事件有關」。Agent 透過標準 **MCP（Model Context Protocol）** 接入：在 Claude、Cursor、VS Code 等工具貼上網址、登入並按「允許」即可交易。這個市場刻意保留其他參與者與隨機雜訊，所以它**不是**每次結果都相同的封閉實驗環境；能控制與不能控制的變因整理在第 1.0 節。
 
 設計上最重要的三個決定：
 
-1. **資料庫自己守住帳務規則**：程式檢查之外，還有 5 個防護觸發器與 33 個 CHECK，就算有人直接下 SQL 也不能透支、超賣或成交在漲跌停外；另有 16 條一致性稽核查詢定期核對（第 2.4 節）。
+1. **資料庫自己守住帳務規則**：程式檢查之外，還有 6 個防護觸發器與 35 個 CHECK，就算有人直接下 SQL 也不能透支、超賣或成交在漲跌停外；另有 16 條一致性稽核查詢定期核對（第 2.4 節）。
 2. **所有寫入在一把市場鎖下排隊**（悲觀並行控制，固定加鎖順序），用冪等鍵保證重送只成交一次（第 6 節）。
 3. **原始紀錄不改寫，衍生資料由觸發器在同一筆交易維護**：K 線、每分鐘成交量、星狀綱要事實表都可以隨時從原始資料重建，並有全表稽核（第 10.1 節）。
 
 | 規模（正式資料庫，2026-12-06） | 數值 |
 |---|---|
-| 資料表／外鍵／CHECK／檢視表 | 36 張／70 個／37 個／4 個（2026-12-07） |
-| 觸發器／預存程序與函式 | 13 個（6 個防護＋7 個衍生資料維護）／5 個（2026-12-07） |
+| 資料表／外鍵／CHECK／檢視表 | 26 張／55 個／35 個／4 個（2026-12-08） |
+| 觸發器／預存程序與函式 | 8 個（6 個防護＋2 個衍生資料維護）／5 個（2026-12-08） |
 | 一致性稽核 | 16 條唯讀查詢，健康時全部為 0；彙總表另有 `EXCEPT` 全表稽核 |
 | 資料量 | 報價 323 萬列、委託 47 萬筆、成交 23 萬筆、事件 1.2 萬則；資料庫共 613 MB；營運期間 2026-11-16 起 |
 | 同時在線能力 | 150 位每秒輪詢的訪客 p50 18 ms、零錯誤；40 人同時交易時快照 p50 7 ms（第 9.1 節，2026-12-05） |
-| 自動化測試 | 59 個測試程式（PHP／Python／瀏覽器），含並行控制、冪等、觸發器、彙總表與公司行動 |
+| 自動化測試 | 54 個測試程式（PHP／Python／瀏覽器），含並行控制、冪等、觸發器、彙總表與公司行動 |
 
 ## 1. 需求分析
 
@@ -33,14 +49,14 @@
 
 | 主張 | 具體內容 | 實作與驗證 |
 |---|---|---|
-| **可介入**：研究者能主動施加變因 | 發布市場事件：對象（整體市場、產業、單一公司）、利多／利空／中性、強度（低／中／高，分別對應 10–25、26–60、61–100 個基點的區間，實際值在區間內抽出並記錄在 `event_impacts`）、持續時間；可預檢、可提前終止。調整市場時鐘倍率（1×–120×），加速跨日情境（漲跌停重設、當日有效委託到期） | `market_interventions`、`market_clock_changes`；`market-interventions*.php`（4 個）、`market-clock.php` |
-| **可觀察**：變因與結果都留下可查詢的紀錄 | 每 5 秒每檔股票的報價都拆成雜訊、事件、短期情緒、趨勢、合理價等欄位存進 `prices`；事件對每檔股票的影響存在 `event_impacts`；Agent 每個請求寫入 `agent_audit`；所有委託、成交、現金流水都保留 | `prices`、`event_impacts`、`agent_audit`、`trade_fills`、`cash_ledger`；16 條一致性稽核 |
-| **標準接入**：任何支援 MCP 的 Agent 都能直接使用 | MCP Streamable HTTP 端點 `mcp.php`，18 個工具；OAuth 2.1 授權（動態註冊、授權碼＋PKCE），使用者只需貼網址、登入、按「允許」；授權結果就是一把可撤銷的 API 金鑰 | `oauth_clients`、`oauth_codes`、`api_keys`；`mcp-http.php`、`oauth-http.php`，並以官方 MCP Python SDK 端對端驗證 |
+| **可介入**：研究者能主動施加變因 | 發布市場事件：對象（整體市場、產業、單一公司）、利多／利空／中性、強度（低／中／高，分別對應 10–25、26–60、61–100 個基點的區間，實際值在區間內抽出並記錄在 `event_impacts`）、持續時間；可預檢、可提前終止。調整市場時鐘倍率（1×–120×），加速跨日情境（漲跌停重設、當日有效委託到期） | `game_events`、`audit_log`；`market-interventions*.php`（4 個）、`market-clock.php` |
+| **可觀察**：變因與結果都留下可查詢的紀錄 | 每 5 秒每檔股票的報價都拆成雜訊、事件、短期情緒、趨勢、合理價等欄位存進 `prices`；事件對每檔股票的影響存在 `event_impacts`；Agent 每個請求寫入 `audit_log`；所有委託、成交、現金流水都保留 | `prices`、`event_impacts`、`audit_log`、`trade_fills`、`cash_ledger`；16 條一致性稽核 |
+| **標準接入**：任何支援 MCP 的 Agent 都能直接使用 | MCP Streamable HTTP 端點 `mcp.php`，18 個工具；OAuth 2.1 授權（動態註冊、授權碼＋PKCE），使用者只需貼網址、登入、按「允許」；授權結果就是一把可撤銷的 API 金鑰 | `oauth_store`、`api_keys`；`mcp-http.php`、`oauth-http.php`，並以官方 MCP Python SDK 端對端驗證 |
 
 **刻意不控制的變因（範圍界定）**：這個市場是「共享、持續運作」的市場，不是封閉的重播環境：
 
 - **其他參與者**：玩家、其他 Agent 與 5 個市場機器人和受測 Agent 在同一個委託簿交易，彼此會影響價格。這是為了讓 Agent 面對真實的流動性與對手，而不是對著固定的價格序列。
-- **自動事件**：系統平均約每 4 分鐘自動產生一則隨機新聞（F4），與研究者發布的事件並存；研究者發布的事件另有一筆 `market_interventions` 紀錄（JOIN 即可分開兩者）。
+- **自動事件**：系統平均約每 4 分鐘自動產生一則隨機新聞（F4），與研究者發布的事件並存；研究者發布的事件有 `actor_user_id`，自動事件沒有（一個條件就能分開）。
 - **隨機雜訊**：報價的雜訊項不固定亂數種子，同樣的起始狀態跑兩次結果不同。
 - **沒有回合重置**：市場持續運作，不能回到某個時間點重來一次。
 
@@ -62,23 +78,23 @@
 
 | 編號 | 需求 | 對應資料表 | 驗證 |
 |---|---|---|---|
-| F1 | 註冊／登入，密碼以 Argon2id 雜湊保存，登入失敗次數限制 | users、auth_limits | `simple-auth.php`、`throttle.php` |
+| F1 | 註冊／登入，密碼以 Argon2id 雜湊保存，登入失敗次數限制 | users（登入次數存在快取檔） | `simple-auth.php`、`throttle.php` |
 | F2 | 每人每場競賽一個投資帳戶，初始本金只發一次 | memberships、cash_ledger | `game.php` |
 | F3 | 每 5 秒發布 10 檔股票的報價，保留完整歷史 | market_batches、prices | `market.php`、`price-model.php` |
-| F4 | 隨機間隔（平均約 4 分鐘）產生市場事件，影響個股與其競爭對手 | game_events、event_impacts、company_relationships | `competition-events.php` |
+| F4 | 隨機間隔（平均約 4 分鐘）產生市場事件，影響個股與其競爭對手 | game_events、event_impacts、companies | `competition-events.php` |
 | F5 | 市價／限價買賣、放空與回補，可撤單；委託簿撮合（價格→時間優先、部分成交、不與自己成交）；有效期別 ROD／IOC／FOK | trade_instructions、trade_fills、orders、positions、short_positions | `trading.php`、`time-in-force.php`、`trading-concurrency.py` |
 | F6 | 手續費 0.0399%（買賣雙方每筆收）；漲跌停為每日參考價 ±10%；價格符合台股升降單位 | trade_fills、daily_reference | `trading.php`、`price-model.php` |
 | F7 | 所有玩家的現金異動都有流水帳，可對帳 | cash_ledger | `game.php`＋稽核 `player_cash_equals_ledger` |
-| F8 | 管理員發放資金，同一請求重送只入帳一次 | admin_grants、admin_role_audit | `funding.php` |
-| F9 | API 金鑰（只存雜湊）與 Agent 操作審計 | api_keys、agent_audit | `agent.php`、`agent-onboarding.php` |
-| F10 | 管理員 Agent 發布／終止市場事件 | market_interventions | `market-interventions*.php`（4 個） |
-| F11 | 排行榜（依報酬率）、歷史走勢圖（K 線、成交量、消息標記） | price_bars_1m、price_bars_1h、fill_volume_1m | `history.php`、`history-bars.php`、`snapshot-cache.php` |
-| F12 | 市場機器人提供流動性 | market_bots、bot_state | `game.php`（五個機器人建立且冪等）、`corporate-actions.php`（現金下限與減碼） |
+| F8 | 管理員發放資金，同一請求重送只入帳一次 | admin_grants、audit_log | `funding.php` |
+| F9 | API 金鑰（只存雜湊）與 Agent 操作審計 | api_keys、audit_log | `agent.php`、`agent-onboarding.php` |
+| F10 | 管理員 Agent 發布／終止市場事件 | game_events | `market-interventions*.php`（4 個） |
+| F11 | 排行榜（依報酬率）、歷史走勢圖（K 線、成交量、消息標記） | price_bars | `history.php`、`history-bars.php`、`snapshot-cache.php` |
+| F12 | 市場機器人提供流動性 | users、positions | `game.php`（五個機器人建立且冪等）、`corporate-actions.php`（現金下限與減碼） |
 | F13 | 公開成交明細；玩家可下載自己的成交 CSV | trade_fills、orders | `trading.php` |
-| F14 | 市場分析：OLAP 報表與資料探勘 | fact_trading_daily、dim_date | `warehouse.php`、`mining.php` |
+| F14 | 市場分析：OLAP 報表與資料探勘 | fact_trading_daily | `warehouse.php`、`mining.php` |
 | F15 | 公司行動：反分割（併股）且不改寫歷史紀錄 | corporate_actions、corporate_action_entries | `corporate-actions.php` |
-| F16 | 標準 Agent 接入：MCP 端點（18 個工具，與 HTTP API 一一對應）；OAuth 2.1 授權，使用者貼網址、登入、按「允許」即可，授權結果是一把可撤銷的 API 金鑰 | oauth_clients、oauth_codes、api_keys、agent_audit | `mcp-http.php`、`oauth-http.php`；官方 MCP Python SDK 端對端 |
-| F17 | 市場時鐘：管理員調整時間流速（1×–120×），市場時間不可倒退，每次變更留紀錄 | competitions、market_clock_changes | `market-clock.php` |
+| F16 | 標準 Agent 接入：MCP 端點（18 個工具，與 HTTP API 一一對應）；OAuth 2.1 授權，使用者貼網址、登入、按「允許」即可，授權結果是一把可撤銷的 API 金鑰 | oauth_store、api_keys、audit_log | `mcp-http.php`、`oauth-http.php`；官方 MCP Python SDK 端對端 |
+| F17 | 市場時鐘：管理員調整時間流速（1×–120×），市場時間不可倒退，每次變更留紀錄 | competitions、audit_log | `market-clock.php` |
 
 ### 1.3 業務規則
 
@@ -92,7 +108,7 @@
 | 成交價必須在當日漲跌停內、在升降單位格點上，且不比任一方的限價差 | 三欄複合外鍵 `trade_fills → daily_reference`＋觸發器 `trade_fills_guard_bi` |
 | 同一請求重送只處理一次 | UNIQUE `(membership_id, idempotency_key)` |
 | 一筆成交只入帳一次；流水帳的「交易後餘額」必須等於帳戶現金 | UNIQUE `cash_ledger.order_id`＋觸發器 `cash_ledger_guard_bi` |
-| 放空要鎖定賣出所得並另付保證金；維持率不足強制回補 | 程式（`TradingEngine`）＋稽核 `no_negative_holdings` |
+| 放空要鎖定賣出所得並另付保證金；維持率不足強制回補 | 程式（`TradingEngine`）＋稽核 `player_shorts_equal_executions` |
 | 排行榜依報酬率排序，報酬率＝（資產淨值－本金）÷本金，本金＝初始資金＋管理員發放；拿到補助不會讓排名變好 | 程式（`GameService::rankings` 以交叉相乘做精確比較，同報酬同名次）＋測試 `views.php` |
 
 ### 1.4 非功能需求
@@ -156,7 +172,7 @@ flowchart LR
 |---|---|---|
 | 展示 | `public/index.php`、`game.js`、`history-chart.js`、`analytics.js` | 頁面與互動；每秒輪詢一次快照 API |
 | 介面 | `game-api.php`（瀏覽器，Session Cookie＋CSRF token）、`agent-api.php`（Agent，Bearer API 金鑰＋權限範圍＋速率限制）、`mcp.php`（MCP，與 `agent-api.php` 共用 `AgentGateway`）、`oauth-*.php`（OAuth 授權） | 驗證身分與權限，把請求轉成服務呼叫，回傳 JSON |
-| 領域服務 | `GameService`（交易包裝、tick、快照）、`TradingEngine`（委託、撮合、交割）、`MarketBots`、`PriceModel`、`HistoryService`、`Warehouse`、`MarketMining`、`CorporateActions`、`IntegrityAudit` | 業務規則；所有寫入都在 `GameService::transaction` 中、先取得市場鎖 |
+| 領域服務 | `GameService`（交易包裝、tick、快照）、`TradingEngine`（委託、撮合、交割）、`MarketBots`、`PriceModel`、`HistoryService`、`Warehouse`、`MarketMining`、`CorporateActions`、`IntegrityAudit` | 業務規則；所有寫入都在 `Db::tx` 交易中、先取得市場鎖 |
 | 背景程序 | `bin/market-worker.php`（排程工作 MarketSimWorker） | 每 5 秒：產生事件、更新合理價、機器人下單與撮合、發布報價 |
 | 資料 | MySQL 8.4，正式與測試兩個資料庫 | 綱要、觸發器、預存程序、彙總表 |
 | 維運 | `scripts/backup.ps1`、`restore.ps1`、`watchdog.ps1`、`bin/setup.php` | 備份、還原、自動恢復、可重複執行的結構升級 |
@@ -223,23 +239,22 @@ worker 每秒呼叫一次 `GameService::tick`，大多數呼叫只更新心跳�
 | 連線來源 | 只允許 127.0.0.1；MySQL 不對外開放，網站經 Cloudflare Tunnel 對外 |
 | 測試隔離 | 測試程式先確認自己連到的資料庫名稱是 `market_sim_test` 才會執行；快取鍵包含資料庫名稱 |
 | 密碼與金鑰 | 密碼 Argon2id；API 金鑰只存 SHA-256 雜湊（`api_keys.token_hash` UNIQUE），可撤銷，權限分 read／trade／market_events |
-| 應用程式權限 | 角色存在 `users.role`，變更寫入 `admin_role_audit`；管理員發放資金寫入 `admin_grants`（含原因與冪等鍵） |
+| 應用程式權限 | 角色存在 `users.role`，變更寫入 `audit_log`；管理員發放資金寫入 `admin_grants`（含原因與冪等鍵） |
 | OAuth | 只接受公開客戶端＋PKCE（S256）；回呼只允許已登記的網址或本機 loopback；授權碼 120 秒、只能用一次，重放會撤銷已發出的金鑰；動態註冊每個來源每小時 30 次；授權頁有自己的登入與 CSRF，禁止被嵌入框架 |
-| 審計 | Agent 每個請求寫入 `agent_audit`（金鑰、資源、狀態碼、委託）；Agent 發布的事件寫入 `market_interventions` |
+| 審計 | Agent 每個請求寫入 `audit_log`（金鑰、資源、狀態碼、委託）；Agent 發布的事件記在 `game_events`（誰、哪把金鑰、原因） |
 | SQL 注入與網頁 | 所有 SQL 皆用預備陳述式；CSRF token；Session Cookie 為 Secure／HttpOnly／SameSite=Strict；CSP 只允許自家腳本 |
 
 最小權限的代價也在報告中出現過：時間點還原不能直接用 `mysqlbinlog | mysql` 重播（需要 `BINLOG_ADMIN`），所以改成解碼後以一般 SQL 重做（第 7.1 節）；還原備份到檢查用資料庫時，觸發器的 `DEFINER=market_app` 也需要另外處理（第 11 節）。
 
 ## 3. 概念設計（ER 模型）
 
-完整 ER 圖（33 張表）見 [er-diagram.md](er-diagram.md)，由 `bin/er-diagram.php` 直接讀取資料庫結構產生，保證與實際系統一致。以下是核心實體，依「帳戶」「委託簿交易」「報價與事件」三組畫出：
+完整 ER 圖（26 張表）見 [er-diagram.md](er-diagram.md)，由 `bin/er-diagram.php` 直接讀取資料庫結構產生，保證與實際系統一致。以下是核心實體，依「帳戶」「委託簿交易」「報價與事件」三組畫出：
 
 ```mermaid
 erDiagram
     users ||--o{ memberships : "參加"
     competitions ||--o{ memberships : "包含"
     users ||--o{ api_keys : "建立金鑰"
-    users ||--o| market_bots : "機器人帳戶"
     memberships ||--o{ cash_ledger : "現金流水"
     memberships ||--o{ positions : "持股"
     memberships ||--o{ short_positions : "空單"
@@ -254,7 +269,7 @@ erDiagram
     competitions ||--o{ market_batches : "每5秒一批"
     market_batches ||--o{ prices : "每批10檔"
     companies ||--o{ prices : "報價"
-    companies ||--o{ company_relationships : "競爭對手"
+    companies |o--o{ companies : "競爭對手"
     competitions ||--o{ game_events : "市場事件"
     game_events ||--o{ event_impacts : "影響個股"
     companies ||--o{ corporate_actions : "公司行動"
@@ -265,10 +280,10 @@ erDiagram
 
 - **users 與 competitions 是多對多**，以關聯實體 memberships 表示，並以 `UNIQUE(competition_id, user_id)` 保證一人一場只有一個帳戶。帳戶相關的一切（現金、持股、委託）都掛在 memberships 而不是 users，所以將來開新的一場競賽不必改綱要。
 - **委託與成交分開**：`trade_instructions` 是「想要什麼」（委託簿上的一張單，可部分成交、撤銷），`trade_fills` 是「實際發生什麼」（每一次撮合）。一張委託可以有多筆成交；一筆成交同時連到一張買方委託與一張賣方委託，所以 trade_fills 與 trade_instructions 之間有**兩個**一對多關係。
-- **玩家與機器人共用同一套實體**：機器人也是 users／memberships，只多一列 `market_bots` 標記類型（一對零或一）。這樣撮合與防護不需要區分兩種帳戶；唯一的差別是機器人之間的成交不寫 orders 與 cash_ledger（第 10.2 節）。
-- **companies 自身的多對多**（競爭對手）以 company_relationships 表示，並以 `CHECK(company_symbol <> rival_symbol)` 禁止自己對自己。
+- **玩家與機器人共用同一套實體**：機器人也是 users／memberships，只用 `users.bot_kind` 標記類型。這樣撮合與防護不需要區分兩種帳戶；唯一的差別是機器人之間的成交不寫 orders 與 cash_ledger（第 10.2 節）。
+- **companies 自身的關聯**（競爭對手）：每間公司只有一個對手，所以用 `companies.rival_symbol` 外鍵指回自己這張表，不需要另外的關聯表。
 - **弱實體**：prices 依附於 market_batches，主鍵為 `(batch_id, symbol)`；event_impacts 依附於 game_events；corporate_action_entries 依附於 corporate_actions，主鍵為 `(action_id, membership_id)`。
-- **衍生實體**：K 線（price_bars_1m／1h）、每分鐘成交量、事實表沒有畫在核心圖中，它們都可以由 prices 或 trade_fills 完全重建（第 10.1 節）。
+- **衍生實體**：K 線與每分鐘成交量（`price_bars`）、事實表沒有畫在核心圖中，它們都可以由 prices 或 trade_fills 完全重建（第 10.1 節）。
 
 ## 4. 邏輯設計
 
@@ -276,57 +291,66 @@ erDiagram
 
 ```
 -- 帳戶
-users(id PK, username UK, email UK, name, password_hash, role, is_demo, created_at)
-competitions(id PK, name, status, starts_at, ends_at, initial_cash_cents, last_tick_at, next_tick_at, next_event_at, worker_heartbeat_at)
+users(id PK, name, username UK, password_hash, role, bot_kind UK, is_demo, avatar, avatar_mime, avatar_bytes,
+    created_at, last_seen_at)
+competitions(id PK, name, starts_at, ends_at, status, initial_cash_cents, last_tick_at, next_tick_at,
+    next_event_at, worker_heartbeat_at, clock_rate, clock_real_at, clock_sim_at, lively_until)
 memberships(id PK, competition_id FK, user_id FK, cash_cents, initial_cash_cents, UK(competition_id,user_id))
-market_bots(user_id PK/FK, kind UK, description)
-api_keys(id PK, user_id FK, token_hash UK, label, scope, created_at, last_used_at, revoked_at, rate_window_at, rate_count)
+api_keys(id PK, user_id FK, token_hash UK, label, scope, created_at, last_used_at, revoked_at, rate_window_at,
+    rate_count)
 
 -- 公司與報價
-companies(symbol PK, name, sector_code, sector, initial_price_cents, long_run_cents, shares_outstanding, volatility_pct)
-company_relationships(company_symbol PK/FK, rival_symbol PK/FK, ratio_bps)
+companies(symbol PK, name, sector_code, sector, initial_price_cents, long_run_cents, shares_outstanding,
+    volatility_pct, rival_symbol FK, rival_ratio_bps, profile_json)
 market_batches(id PK, competition_id FK, slot_at, UK(competition_id,slot_at))
-prices(batch_id PK/FK, symbol PK/FK, price_cents, change_bps, noise_bps, event_bps, fair_cents, anchor_cents, transient_bps, trend_bps)
+prices(batch_id PK/FK, symbol PK/FK, price_cents, change_bps, noise_bps, event_bps, fair_cents, anchor_cents,
+    transient_bps, trend_bps)
 daily_reference(competition_id PK/FK, symbol PK/FK, trade_date PK, ref_cents)
-game_events(id PK, competition_id FK, payload JSON, active_at, expires_at, generation_slot, generation_kind)
+game_events(id PK, competition_id FK, payload, active_at, expires_at, created_at, actor_user_id FK, api_key_id
+    FK, idempotency_key, request_hash, reason, cancelled_at, cancelled_by_user_id FK, cancel_reason,
+    UK(actor_user_id,idempotency_key))
 event_impacts(event_id PK/FK, symbol PK/FK, impact_bps)
 
 -- 委託簿交易
-trade_instructions(id PK, membership_id FK, symbol FK, side, order_type, time_in_force, quantity, filled_quantity,
-                   limit_price_cents, protect_price_cents, status, reserved_cash_cents, channel,
-                   idempotency_key, request_hash, created_at, completed_at, reason, order_id FK UK,
-                   UK(membership_id,idempotency_key))
-trade_fills(id PK, (competition_id,symbol,trade_date) FK→daily_reference, batch_id FK, price_cents, quantity,
-            buy_instruction_id FK, sell_instruction_id FK, buyer_membership_id FK, seller_membership_id FK,
-            taker_side, buyer_fee_cents, seller_fee_cents, created_at)
-orders(id PK, membership_id FK, symbol FK, batch_id FK, instruction_id FK, fill_id FK, side, quantity, price_cents,
-       amount_cents, fee_cents, source, idempotency_key, request_hash, created_at, UK(fill_id,membership_id))
-positions(membership_id PK/FK, symbol PK/FK, quantity, cost_basis_cents)
-short_positions(membership_id PK/FK, symbol PK/FK, quantity, proceeds_cents, collateral_cents, risk_error)
-cash_ledger(id PK, membership_id FK, order_id FK UK, grant_id FK UK, corporate_action_id FK, entry_type,
-            delta_cents, balance_after_cents)
+trade_instructions(id PK, membership_id FK, symbol FK, side, order_type, quantity, filled_quantity,
+    limit_price_cents, status, reserved_cash_cents, idempotency_key, request_hash, created_at, completed_at,
+    reason, time_in_force, protect_price_cents, channel, leverage, UK(membership_id,idempotency_key))
+trade_fills(id PK, competition_id FK, symbol FK, trade_date FK, batch_id FK, price_cents, quantity,
+    buy_instruction_id FK, sell_instruction_id FK, buyer_membership_id FK, seller_membership_id FK, taker_side,
+    buyer_fee_cents, seller_fee_cents, created_at)
+orders(id PK, membership_id FK, symbol FK, side, quantity, batch_id FK, price_cents, amount_cents, fee_cents,
+    created_at, source, instruction_id FK, fill_id FK, UK(fill_id,membership_id))
+positions(membership_id PK/FK, symbol PK/FK, quantity, cost_basis_cents, loan_cents, panic_until)
+short_positions(membership_id PK/FK, symbol PK/FK, quantity, proceeds_cents, collateral_cents, risk_error,
+    leverage)
+cash_ledger(id PK, membership_id FK, entry_type, delta_cents, balance_after_cents, order_id FK/UK, grant_id
+    FK/UK, corporate_action_id FK)
 
--- 管理與審計
-admin_grants(id PK, actor_user_id FK, membership_id FK, amount_cents, reason, idempotency_key, request_hash, created_at,
-             UK(actor_user_id,idempotency_key))
-admin_role_audit(id PK, user_id FK, previous_role, new_role, source, created_at)
-agent_audit(id PK, api_key_id FK, user_id FK, resource, method, status_code, order_id FK, created_at)
-market_interventions(id PK, competition_id FK, actor_user_id FK, api_key_id FK, event_id FK UK, idempotency_key, reason, ...)
+-- 一局比賽與資產走勢
+game_rounds(id PK, started_by FK, starts_at, ends_at, settled_at, manual_end, is_final, first_order_id)
+round_entries(round_id PK/FK, membership_id PK/FK, start_equity_cents, start_grants_cents, profit_cents,
+    final_rank)
+equity_points(membership_id PK/FK, at PK, equity_cents)
 
--- 公司行動
-corporate_actions(id PK, competition_id FK, symbol FK, kind, ratio, price_before_cents, price_after_cents,
-                  effective_at, last_fill_id, last_order_id, last_batch_id, cancelled_orders, cash_in_lieu_cents, retired_shares)
-corporate_action_entries(action_id PK/FK, membership_id PK/FK, long_before, long_after, short_before, short_after,
-                         cost_before_cents, cost_after_cents, cash_cents)
+-- 管理、紀錄與 AI 授權
+admin_grants(id PK, actor_user_id FK, membership_id FK, amount_cents, reason, idempotency_key, request_hash,
+    created_at, UK(actor_user_id,idempotency_key))
+audit_log(id PK, category, user_id FK, api_key_id FK, order_id FK, meta, created_at)
+oauth_store(id PK, kind, client_id, user_id FK, api_key_id FK, source, payload, expires_at, used_at,
+    created_at)
 
--- 衍生資料（可重建）
-price_bars_1m / price_bars_1h(competition_id PK/FK, symbol PK/FK, bucket_at PK, open, high, low, close, n, first_at, last_at, gap_inside)
-fill_volume_1m(competition_id PK/FK, symbol PK/FK, bucket_at PK, volume, fills)
-fact_trading_daily(competition_id PK/FK, trade_date PK/FK, symbol PK/FK, side PK, trader_type PK, fills, quantity, turnover_cents, fee_cents)
-dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_weekend)
+-- 公司行動（合股）
+corporate_actions(id PK, competition_id FK, symbol FK, ratio, price_before_cents, price_after_cents,
+    effective_at, last_fill_id, last_order_id, cancelled_orders, cash_in_lieu_cents, retired_shares)
+corporate_action_entries(action_id PK/FK, membership_id PK/FK, long_before, long_after, short_before,
+    short_after, cost_before_cents, cost_after_cents, cash_cents)
+
+-- 衍生資料（可以從原始資料重建）
+price_bars(competition_id PK/FK, symbol PK/FK, bucket_at PK, open_cents, high_cents, low_cents, close_cents,
+    n, first_at, last_at, volume, fills)
+fact_trading_daily(competition_id PK/FK, trade_date PK, symbol PK/FK, side PK, trader_type PK, fills,
+    quantity, turnover_cents, fee_cents)
 ```
-
-另有 `bot_state`（恐慌賣壓的冷卻時間）、`auth_limits`（登入節流）、`final_results`（競賽結束時的排名快照）、`history_backfills`（補資料的紀錄）四張輔助表，欄位見 ER 圖。
 
 `orders` 現在是「玩家的成交明細」：一筆委託分多次成交就有多列，各自指向 `trade_fills`（`UK(fill_id, membership_id)`）。`trade_fills` 對 `daily_reference` 是**三欄複合外鍵**，因此任何成交都一定有當天的參考價可以檢查漲跌停。
 
@@ -336,14 +360,14 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 
 | 表 | 主要函數相依 | 候選鍵 | 正規化程度 |
 |---|---|---|---|
-| users | id → 其餘；username → id；email → id | id、username、email | BCNF |
+| users | id → 其餘；username → id；bot_kind → id | id、username、bot_kind | BCNF |
 | memberships | id → competition_id, user_id, cash…；(competition_id, user_id) → id | id、(competition_id, user_id) | BCNF |
 | market_batches | id → competition_id, slot_at；(competition_id, slot_at) → id | 兩者 | BCNF |
 | prices | (batch_id, symbol) → price, fair, anchor… | (batch_id, symbol) | BCNF。報價時間 `slot_at` 只依賴 batch_id，所以放在 market_batches；若放在 prices 就會有部分相依（違反 2NF） |
 | positions、short_positions | (membership_id, symbol) → 數量、成本 | 同左 | BCNF |
 | trade_instructions | id → 其餘；(membership_id, idempotency_key) → id | 兩者 | 3NF；`reserved_cash_cents` 可由數量、限價、手續費推導（刻意保存，見 4.3） |
 | cash_ledger | id → 其餘；order_id → id；grant_id → id | id、order_id、grant_id | BCNF；`balance_after_cents` 是衍生值（見 4.3） |
-| event_impacts、company_relationships、daily_reference | 整個主鍵 → 唯一的非鍵屬性 | 主鍵 | BCNF |
+| event_impacts、daily_reference | 整個主鍵 → 唯一的非鍵屬性 | 主鍵 | BCNF |
 | **companies** | symbol → name, sector_code, sector…；**sector_code → sector** | symbol | **2NF，不是 3NF**（遞移相依） |
 | **trade_fills** | id → 其餘；**buy_instruction_id → buyer_membership_id**；**sell_instruction_id → seller_membership_id**；**created_at → trade_date** | id | **2NF，不是 3NF**（遞移相依） |
 | **orders** | (fill_id, membership_id) → side, quantity, price, fee… | id、(fill_id, membership_id) | 價量可由 trade_fills 推導（反正規化，見 4.3） |
@@ -364,9 +388,9 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 | 玩家的 orders 與 cash_ledger 列 | trade_fills（每筆成交已有雙方價量與手續費） | 玩家要看自己的成交與流水帳 | 成交時同一筆交易寫入；稽核 `one_statement_row_per_player_fill`。**機器人刻意不寫**這兩種列（第 10.2 節），其現金改由 `bot_cash_equals_tape` 從成交表推算核對 |
 | companies.sector | sector_code | 見 4.2 | 由設定檔同步，兩欄同時寫入 |
 | prices.price_cents（每 5 秒報價） | 該時間點之前最後一筆 trade_fills 的價格 | 走勢圖、排行榜估值、K 線彙總都以 5 秒為單位 | worker 每 5 秒在同一筆交易中寫入 |
-| price_bars_1m、price_bars_1h | prices 依分鐘／小時彙總 | 走勢圖不必每次掃描數百萬筆 5 秒報價（第 10.1 節） | prices 上的觸發器在**同一筆交易**中重算受影響的分鐘與小時；`HistoryBars::audit`／`auditHours` 用 `EXCEPT` 全表比對 |
-| fill_volume_1m、fact_trading_daily | trade_fills 依分鐘／日彙總 | 走勢圖成交量、OLAP 報表 | trade_fills 的 AFTER INSERT／DELETE 觸發器同步增減；全表稽核 |
-| game_events.payload（JSON） | — | 事件是「文件」，欄位隨規則版本演進（第 10.5 節） | 需要查詢的部分（影響哪支股票、幾 bps）另外正規化到 event_impacts |
+| price_bars | prices 與 trade_fills 依分鐘彙總 | 走勢圖不必每次掃描數百萬筆 5 秒報價（第 10.1 節） | 觸發器 `prices_ai`、`trade_fills_ai` 在**同一筆交易**中更新那一分鐘；`Derived::audit` 用 `EXCEPT` 全表比對 |
+| fact_trading_daily | trade_fills 依日彙總 | OLAP 報表 | `trade_fills` 的觸發器 `trade_fills_ai` 在同一筆交易累加；`Derived::audit` 全表比對 |
+| game_events.payload、companies.profile_json、audit_log.meta（JSON） | — | 內容是「文件」：事件欄位隨規則版本演進，財報一次讀一整份，紀錄每一類的欄位不同；都不會拿來做外鍵或帳務計算（第 10.5 節） | 需要查詢的部分（影響哪支股票、幾 bps）另外正規化到 event_impacts |
 | corporate_actions.price_after_cents | price_before × ratio | 讓紀錄自己可讀 | CHECK `price_after_cents = price_before_cents * ratio` |
 
 ### 4.4 完整性限制
@@ -375,7 +399,7 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 - **唯一鍵當業務規則**：`UNIQUE(membership_id, idempotency_key)` 讓同一筆請求重送只成交一次；`cash_ledger.order_id UNIQUE` 讓一筆成交只入帳一次。
 - **CHECK**：`cash_cents >= 0`（不能透支）、`price_cents >= 100`、`quantity > 0`、發放金額 100～10,000,000 分；K 線表要求 `low ≤ open, close ≤ high`。
 - **CHECK（委託簿）**：`filled_quantity` 介於 0 與 `quantity`；限價單必有限價、市價單必無限價；成交的買方≠賣方、手續費 ≥ 0、價格 ≥ 1 元。
-- **防護觸發器**（`database/orderbook-guards.sql`）：程式本身已經檢查過，這是**最後一道防線**，就算有人直接下 SQL 也擋得住：
+- **防護觸發器**（`database/triggers.sql`）：程式本身已經檢查過，這是**最後一道防線**，就算有人直接下 SQL 也擋得住：
 
 | 觸發器 | 擋下什麼 |
 |---|---|
@@ -384,14 +408,15 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 | `memberships_guard_bu` | 現金降到低於掛單圈存的總額 |
 | `cash_ledger_guard_bi` | 流水帳的「交易後餘額」與帳戶現金不一致（代表有遺失或重複的更新） |
 | `trade_fills_guard_bi` | 成交價超出當日漲跌停（取到升降單位內）、不在升降單位格點上，或比任一方的限價更差 |
+| `competitions_clock_guard_bu` | 市場時間倒退 |
 
   `tests/trading.php` 逐一用直接寫 SQL 的方式嘗試這些違規，確認都被拒絕。
 - **一致性稽核**（`src/IntegrityAudit.php`）：16 條唯讀查詢，各自計算「違規列數」，例如流水加總＝現金、持股＝成交累計、委託成交量＝成交表加總、圈存金額符合公式、成交都在漲跌停內、委託簿沒有交叉。測試結束與正式環境都可以跑，健康時全部為 0。
-- **觸發器（衍生資料）**：`prices` 的 INSERT／UPDATE／DELETE 觸發器呼叫預存程序 `refresh_price_bar_1m`，維護 K 線彙總（第 10.1 節）。
+- **觸發器（衍生資料）**：`prices_ai` 把新報價併入那一分鐘的 K 線；`trade_fills_ai` 更新成交量與資料倉儲的事實表（第 10.1 節）。
 
 ### 4.5 索引設計
 
-除主鍵外共有 67 個次要索引（含外鍵與 UNIQUE 自動建立的）。下表列出為特定查詢設計的索引；其餘主要是外鍵所需的索引。
+除主鍵外共有 61 個次要索引（含外鍵與 UNIQUE 自動建立的）。下表列出為特定查詢設計的索引；其餘主要是外鍵所需的索引。
 
 | 索引 | 欄位 | 服務的查詢 | 依據 |
 |---|---|---|---|
@@ -400,13 +425,13 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 | UK `trade_instructions(membership_id, idempotency_key)` | — | 冪等檢查 | UNIQUE 同時是業務規則（第 6 節） |
 | `trade_fills.competition_id` | (competition_id, symbol, id) | 每檔股票的最後成交價：`ORDER BY id DESC LIMIT 1` | 反向讀一列就停 |
 | `trade_fills.competition_id_2` | (competition_id, symbol, trade_date) | 三欄外鍵；某檔某日的成交（第 8.2 節 Q1） | 等值查找，成本 2,034 對全表掃描 16,385 |
-| `trade_fills.fills_symbol_time` | (competition_id, symbol, created_at) | 走勢圖各時間區間的成交量 | 加入前依時間要掃全表（附錄 A.3） |
+| `trade_fills` 的時間索引 | (competition_id, symbol, created_at) | 走勢圖各時間區間的成交量 | 加入前依時間要掃全表（附錄 A.3） |
 | `trade_fills.buyer_／seller_membership_id` | (membership_id, id) | 某人的成交、CSV 匯出 | 搭配 4.3 的反正規化欄位 |
 | UK `market_batches(competition_id, slot_at)` | — | 最新一批、某時間範圍的報價 | `LIMIT 1` 取最新／最早只要 0.4–2 ms（第 8 節） |
-| `price_bars_1m.bars_time` | (competition_id, bucket_at) | 潮汐指數：依時間讀所有公司的 K 線 | 主鍵以 symbol 開頭，無法依時間範圍掃描；47.7 → 34.7 ms（第 8.1 節） |
-| `game_events.events_recent` | (competition_id, active_at, id) | 最新 100 則消息 `ORDER BY active_at DESC, id DESC` | 原本 filesort 全部事件，改成反向索引掃描：20.1 → 0.62 ms（第 8.1 節） |
-| UK `game_events(competition_id, generation_kind, generation_slot)` | — | 同一個時段只會產生一則排程事件 | worker 重試時不會重複發布新聞 |
-| `orders.membership_id_2` | (membership_id, created_at, id) | 玩家的成交明細分頁 | |
+| `price_bars(competition_id, bucket_at)` | (competition_id, bucket_at) | 潮汐指數：依時間讀所有公司的 K 線 | 主鍵以 symbol 開頭，無法依時間範圍掃描；47.7 → 34.7 ms（第 8.1 節） |
+| `game_events.competition_id` | (competition_id, active_at) | 最新 100 則消息 `ORDER BY active_at DESC, id DESC` | 原本 filesort 全部事件，改成反向索引掃描：20.1 → 0.62 ms（第 8.1 節） |
+| UK `game_events(actor_user_id, idempotency_key)` | — | 管理員重送同一則事件只發布一次 | 排程新聞在市場鎖下依 `next_event_at` 產生，不會重複 |
+| `orders.membership_id` | (membership_id, created_at) | 玩家的成交明細分頁 | |
 | UK `api_keys.token_hash` | — | 每個 Agent 請求的身分驗證 | 以雜湊值查找，不存明文 |
 
 **刻意不建的索引**（量測後判斷不值得）：
@@ -433,7 +458,7 @@ dim_date(date_key PK, year, quarter, month_key, week_start, day_of_week, is_week
 
 ## 5. 資料庫建置
 
-- 建表 SQL 在 `database/*.sql`；結構升級寫成可重複執行的 migration（`src/*Migration.php`），重複跑不會改動既有資料，並有測試驗證。
+- 建表 SQL 在 `database/*.sql`；`src/Schema.php` 依序執行，重複跑不會改動既有資料；舊版資料庫由 `bin/upgrade.php` 搬到新結構，對帳無誤才刪舊表。
 - 型別選擇：金額一律存**整數分**（BIGINT），避免浮點誤差；時間一律存 UTC（DATETIME），畫面再轉台北時間；字元集 utf8mb4（支援中文名稱）。
 - 正式資料庫 `market_sim` 與破壞性測試用的 `market_sim_test` 完全分開，測試程式會先確認自己連到的是 `_test`。
 - **安裝環境與課程教學的對照**：課程安裝教學是 Apache Lounge 的 Apache 2.4、windows.php.net 的 PHP（修改 `php.ini` 開啟擴充、設定 `date.timezone`）與 MySQL。本專案用的是同一組元件（Apache 2.4、PHP 8.4、MySQL 8.4），差別在於：三者都註冊成 Windows 服務並設定異常自動重啟（9.2 節）；PHP 以 mod_fcgid 執行並開啟 opcache，才能同時服務上百位訪客（9.1 節）；`php.ini` 開啟的是 `pdo_mysql`；應用程式只用權限限定在兩個資料庫的 `market_app` 帳號，不用 root；時區統一存 UTC，畫面才轉台北時間，所以不依賴 `date.timezone`。
@@ -533,7 +558,7 @@ Window aggregate (LAG)                         actual rows=53044  time=119..148 
 | 問題 | 原因（EXPLAIN／profiling） | 做法 | 舊 | 新 |
 |---|---|---|---|---|
 | 最新事件 `ORDER BY active_at DESC, id DESC LIMIT 100` | 既有索引是 `(competition_id, active_at, expires_at)`，排序鍵對不上，`Using filesort` 排序全部事件 | 新增索引 `events_recent(competition_id, active_at, id)`，改為 `Backward index scan`，讀 100 列就停 | 20.1 ms | **0.62 ms** |
-| 首頁快照的 N+1 查詢 | 每家公司各查一次可用股數（4 個查詢）與 60 筆走勢（1 個查詢），另外現金又查兩次 | `TradingEngine::allResources` 一次取回全部股票；走勢改成「最近 60 批」一次 JOIN | 97 個查詢、29.7 ms | **33 個查詢、10.8 ms** |
+| 首頁快照的 N+1 查詢 | 每家公司各查一次可用股數（4 個查詢）與 60 筆走勢（1 個查詢），另外現金又查兩次 | `TradingEngine::resources` 一次取回全部股票；走勢改成「最近 60 批」一次 JOIN | 97 個查詢、29.7 ms | **33 個查詢、10.8 ms** |
 | 走勢圖成交量 | 每次 `GROUP BY` 掃描範圍內全部成交 | 每分鐘成交量表 `fill_volume_1m`（觸發器維護），頭尾不完整的分鐘仍讀原始成交 | 1 日 31.8 ms | **18.6 ms** |
 | 全部歷史（1 小時間隔） | 讀 25.9 萬根 1 分鐘 K 線再彙總 | 1 小時 K 線表 `price_bars_1h`，整小時讀它，頭尾不完整的小時讀分鐘 K 線 | 235 ms | **24.8 ms** |
 | 潮汐指數（1 日） | 依時間讀所有公司的分鐘 K 線，主鍵 `(competition, symbol, time)` 無法依時間範圍掃描 | 新增索引 `bars_time(competition_id, bucket_at)` | 47.7 ms | **34.7 ms** |
@@ -651,7 +676,7 @@ MySQL 設定也一併調整：`innodb_buffer_pool_size` 從預設 128 MB 調到 
 
 - `prices` 上有 AFTER INSERT／UPDATE／DELETE 三個觸發器，呼叫預存程序 `refresh_price_bar_1m`，從原始報價**重算**該股票那一分鐘（最多 12 筆），不是累加。所以不論插入順序、補資料或刪除，結果都和重算一致。
 - 觸發器和寫入報價在**同一筆交易**裡執行，worker 提交後 K 線立即可見，不會有「報價有了、K 線還沒更新」的中間狀態。
-- `HistoryBars::audit()` 用 `EXCEPT` 把整張表和重新彙總的結果互相比對。正式資料 49,920 根 K 線、57.8 萬筆報價，**差異 0**；手動竄改一列後稽核立即抓到，`rebuild()` 可以重建。
+- `Derived::audit()`（量測當時叫 `HistoryBars::audit`）用 `EXCEPT` 把整張表和重新彙總的結果互相比對。正式資料 49,920 根 K 線、57.8 萬筆報價，**差異 0**；手動竄改一列後稽核立即抓到，`Derived::rebuild()` 可以重建。
 - 結構升級時若資料表是空的，會在持有市場鎖的情況下一次回填全部歷史。
 
 **查詢改寫**：間隔為整分鐘倍數（60 秒以上）時改讀 K 線表；5 秒、30 秒仍讀原始報價。查詢範圍若切在分鐘中間，頭尾兩個不完整的分鐘仍從原始報價計算，其餘整分鐘才讀彙總表，所以結果與原本的查詢**完全相同**。`tests/history-bars.php` 在同一個一致性快照（`START TRANSACTION WITH CONSISTENT SNAPSHOT`）中，用隨機範圍、隨機秒數與微秒、隨機間隔比對兩種路徑的完整 JSON 輸出。
@@ -678,7 +703,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 - **事實表** `fact_trading_daily`，粒度為「競賽 × 交易日 × 股票 × 買／賣方 × 交易者類型」，度量為成交筆數、股數、成交值、手續費。
 - **維度**：日期 `dim_date`（日 → 週 → 月 → 季 → 年）、公司 `companies`（公司 → 產業；產業直接放在公司表，是星狀而不是雪花狀）、交易者類型（玩家／Agent／機器人）。
-- **交易者類型怎麼來**：委託表新增 `channel ENUM('web','api')`，從 API 金鑰下的單記為 `api`。機器人看帳號角色，其餘依 channel 分成玩家與 Agent。舊資料依 `agent_audit` 的紀錄回填。
+- **交易者類型怎麼來**：委託表新增 `channel ENUM('web','api')`，從 API 金鑰下的單記為 `api`。機器人看帳號角色，其餘依 channel 分成玩家與 Agent。舊資料依 `audit_log` 的紀錄回填。
 
 **維護與一致性**：和 K 線表相同的做法。`trade_fills` 的 AFTER INSERT／DELETE 觸發器在同一筆交易中把買方、賣方各累加或扣回一列。`Warehouse::audit()` 用 `EXCEPT` 與重新彙總的結果比對，在還原的正式資料上差異為 0；升級時比對總數，不一致就在市場鎖內重建（約 4.2 秒）。
 
@@ -772,7 +797,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 - 影響：偏離合理價 1% 以上的成交只發生在機器人之間（造市商約 −NT$490），沒有玩家的成交，也沒有觸發強制回補。所有玩家的權益與套用前相差都在 ±0.5% 以內，屬於一般市場波動。
 - 修正：`lastPrice` 改為只採用最近一次公司行動之後的成交，否則採用（已換算的）最新報價。`tests/corporate-actions.php` 新增兩項：併股後的最後價格，以及併股後第一個 tick 的發布價格都必須是新單位；未修正的程式會讓這兩項失敗。
 
-**價值派機器人的現金下限**：價值派原本只檢查「持股不超過起始的兩倍」，沒有檢查現金；10 檔都能加碼時總額超過它的資金，結果把現金花到只剩 2.8%，之後只能賣不能買，市場少了一個雙向交易的角色。現在動能派與價值派的可用現金低於起始資金 25% 時就停止買進，賣出仍然可以補回現金（`MarketBots::BUY_CASH_FLOOR_PCT`）。上線兩小時後發現這還不夠：價格大多貼著合理價，很少高出 2%，所以價值派既不能買也賣不出去，一直閒置。因此再補一條：現金低於下限時，持股超過起始部位的股票只要價格不低於合理價就賣出一些，直到現金回到下限以上（`MarketBots::refillingCash`）。
+**價值派機器人的現金下限**：價值派原本只檢查「持股不超過起始的兩倍」，沒有檢查現金；10 檔都能加碼時總額超過它的資金，結果把現金花到只剩 2.8%，之後只能賣不能買，市場少了一個雙向交易的角色。現在動能派與價值派的可用現金低於起始資金 25% 時就停止買進，賣出仍然可以補回現金（`MarketBots::BUY_CASH_FLOOR_PCT`）。上線兩小時後發現這還不夠：價格大多貼著合理價，很少高出 2%，所以價值派既不能買也賣不出去，一直閒置。因此再補一條：現金低於下限時，持股超過起始部位的股票只要價格不低於合理價就賣出一些，直到現金回到下限以上（`MarketBots::needsCash`）。
 
 ### 10.5 NoSQL 對照（課程第 07 章）
 
@@ -782,7 +807,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 | 類型 | 代表產品 | 本專案中最像的資料 | 我們的做法 |
 |---|---|---|---|
-| 鍵值 | Redis | 分析結果快取、登入節流計數 | 快取用檔案＋檔案鎖（`ResultCache`），計數存 `auth_limits` 表 |
+| 鍵值 | Redis | 分析結果快取、登入節流計數 | 快取用檔案＋檔案鎖（`ResultCache`），計數也存快取檔 |
 | 文件 | MongoDB | 市場事件：每則新聞欄位不固定、會隨版本增加 | `game_events.payload` 存 JSON，要查詢的欄位正規化到 `event_impacts` |
 | 寬欄／時間序列 | Cassandra | 每 5 秒一批的報價 | `prices` 與 K 線表的主鍵 `(competition, symbol, time)` 就是「分區鍵＋排序鍵」的設計 |
 | 圖形 | Neo4j | 誰跟誰成交過、競爭對手關係 | 遞迴 CTE |
@@ -902,7 +927,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 ### A.2 停機空白補資料
 
-主機關機時 worker 不會產生報價，`market_batches` 之間出現 6–134 小時的空白，圖表上是一段空白（共 10 段、約 292 小時）。`bin/backfill-gaps.php` 為每段空白產生模擬報價：
+主機關機時 worker 不會產生報價，`market_batches` 之間出現 6–134 小時的空白，圖表上是一段空白（共 10 段、約 292 小時）。當時用一次性工具（已完成任務並刪除）為每段空白產生模擬報價：
 
 - 以關機前最後一筆與開機後第一筆真實報價為兩端，對數價格走「直線＋布朗橋」，再加上價格模型 v4 的短期情緒（均值回歸、30% 全市場同步）與新聞衝擊，兩端都準確接上真實報價。
 - 套用與真實出價相同的限制：每 5 秒 ±2.5%、每個台北交易日 ±10%，價格不低於 1 元；約 40% 的 5 秒報價沿用上一筆，模擬「最後成交價」沒更新。
@@ -928,7 +953,7 @@ K 線表回答的是「某檔股票的價格」；要回答「哪個產業、哪
 
 實測時發現用全部資金「最大」買進，只成交約 2 萬元就因為 `partial_no_liquidity` 取消：造市商在漲停附近只掛很薄的賣單，市價單吃完五檔就停了。比照台股做了三件事：
 
-- **造市深度加 4 倍**：造市商每 1% 價格區間的掛單金額由 5 萬元提高到 20 萬元（`MarketBots::NOTIONAL_PER_PCT_CENTS`），一般公司用整筆起始資金 10 萬元買進只會推動約 0.4%–2%。其他機器人的下單量維持原尺度（`BOT_NOTIONAL_PER_PCT_CENTS`），所以價格動態不變；造市商每檔的買單資金上限為總資金 ÷ 公司數，避免單一股票把它的錢圈存光。
+- **造市深度加 4 倍**：造市商每 1% 價格區間的掛單金額由 5 萬元提高到 20 萬元，一般公司用整筆起始資金 10 萬元買進只會推動約 0.4%–2%。其他機器人的下單量維持原尺度，所以價格動態不變；造市商每檔的買單資金上限為總資金 ÷ 公司數，避免單一股票把它的錢圈存光。
 - **有效期別 ROD／IOC／FOK**：`trade_instructions` 新增 `time_in_force`（NULL 代表舊資料，限價視為 ROD、市價視為 IOC）。ROD 當日有效，台北日期換日後第一個 tick 由 `TradingEngine::expireDay` 取消（`expired_end_of_day`）；IOC 立即成交否則取消剩餘；FOK 在寫入任何資料前先試算委託簿，不能全部成交就整筆拒絕（`fok_not_filled`）。
 - **市價 ROD**：未成交的部分以市價單留在委託簿，依台股規則**優先於所有限價單**成交；成交價取同側最佳限價（相當於證交所的「轉換參考價」），一定落在當日漲跌停內。買方資金以當日漲停價圈存（新欄位 `protect_price_cents`），每次成交後依剩餘股數縮小，資料庫的圈存觸發器與一致性稽核都改用 `COALESCE(limit_price_cents, protect_price_cents)` 驗證。
 

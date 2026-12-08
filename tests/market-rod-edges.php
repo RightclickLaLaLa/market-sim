@@ -3,21 +3,18 @@ declare(strict_types=1);
 // Edge cases of the market ROD reservation (2026-12-06): the part the book fills at once is reserved at the book's
 // prices, only the remainder at today's limit-up. Exact cash boundaries, several price levels, an empty book, other
 // reservations, the player's own asks, shorts, replays, fee rounding against resting market orders, and bounds.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{MarketRules,TradingEngine};
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
-$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=require dirname(__DIR__).'/config/market.php';
+openMarket($db);
+$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=marketConfig();
 $c=$game->snapshot(null,$now)['companies'][3];$symbol=$c['symbol'];$P=$c['reference_cents'];[$lo,$hi]=MarketRules::band($P);$T=MarketRules::tick($P);
 $other=$game->snapshot(null,$now)['companies'][4]['symbol'];
 $fee=fn(int $a)=>MarketRules::fee($a);
-$val=fn(string $sql)=>$db->query($sql)->fetchColumn();
+$val=fn(string $sql)=>$db->value($sql);
 $n=0;$player=fn(string $name)=>$game->register($name,$name,'test-password',$now)['id'];
 $mid=fn(int $uid)=>(int)$val("SELECT id FROM memberships WHERE competition_id=1 AND user_id=$uid");
 $cash=fn(int $uid)=>(int)$val('SELECT cash_cents FROM memberships WHERE user_id='.$uid);
-$row=fn(int $id)=>$db->query('SELECT * FROM trade_instructions WHERE id='.$id)->fetch(PDO::FETCH_ASSOC);
+$row=fn(int $id)=>$db->row('SELECT * FROM trade_instructions WHERE id='.$id);
 $key=function()use(&$n){return 'edge-'.str_pad((string)++$n,4,'0',STR_PAD_LEFT);};
 $order=fn(int $uid,array $o)=>$game->order($uid,$o+['symbol'=>$symbol,'idempotency_key'=>$key()],$now);
 $rod=fn(int $uid,int $q,string $side='buy')=>$order($uid,['side'=>$side,'quantity'=>$q,'time_in_force'=>'ROD']);
@@ -28,13 +25,7 @@ $setCash=function(int $uid,int $target)use($db,$mid,$cash){$m=$mid($uid);$d=$tar
     $db->exec("UPDATE memberships SET cash_cents=$target WHERE id=$m");
     $db->exec("INSERT INTO cash_ledger(membership_id,delta_cents,balance_after_cents,entry_type) VALUES($m,$d,$target,'initial')");};
 // The house maker quotes several levels (price => quantity) on one symbol.
-$ladder=function(array $asks,array $bids=[])use($db,$symbol,$now,$market){
-    $db->beginTransaction();
-    $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
-    $mm=(int)$db->query("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind='market_maker'")->fetchColumn();
-    $batch=(int)$db->query('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')->fetchColumn();
-    (new TradingEngine($db,$market))->requote($mm,$symbol,['buy'=>array_map(null,array_keys($bids),array_values($bids)),'sell'=>array_map(null,array_keys($asks),array_values($asks))],$batch,$now);
-    $db->commit();};
+$ladder=fn(array $asks,array $bids=[])=>bookLevels($db,$symbol,$bids,$asks,$now);
 // What the server must reserve for a market ROD buy of $q against ask levels (one maker order per level).
 $need=function(array $asks,int $q)use($hi,$fee){$left=$q;$t=0;foreach($asks as $p=>$qty){$k=min($left,$qty);$t+=$k*$p+$fee($k*$p);$left-=$k;}return $t+$left*$hi+$fee($left*$hi);};
 $maxFor=function(array $asks,int $cash)use($need){$q=0;while($need($asks,$q+1)<=$cash)$q++;return $q;};
@@ -98,9 +89,8 @@ ok($id($r1)===$id($r2)&&$cash($f)===$c1&&(int)$val("SELECT COUNT(*) FROM trade_i
 ok($free($f)===$c1-7*$hi-$fee(7*$hi),'replay does not reserve twice');
 $game->cancelOrder($f,$id($r1),$now);
 
-// 7. Fee rounding: resting market sells are one aggregated row in the walk but separate fills, and each fill's fee rounds
-// up, so the fills can cost a few cents more than the walk. With no spare cash the remainder is cancelled
-// (insufficient_cash) instead of leaving a short reservation; with the spare cents it rests at the exact formula.
+// 7. Fee rounding: every resting market sell is its own fill and each fee rounds up. The check counts them one by one,
+// so it is exact: one cent short is refused, the exact amount rests the remainder.
 bookClear($db,$now);$ladder([$P=>20]);
 $sellers=[];foreach(range(1,5) as $i){$s=$player("edge_seller$i");$rod($s,1);$sellers[]=$s;}
 bookClear($db,$now);
@@ -108,13 +98,7 @@ foreach($sellers as $s){$x=$rod($s,1,'sell');ok($row($id($x))['status']==='pendi
 $px=(int)$val("SELECT price_cents FROM trade_fills WHERE symbol='$symbol' ORDER BY id DESC LIMIT 1");
 $extra=5*$fee($px)-$fee(5*$px);ok($extra>0,"fixture: per-fill fees exceed the aggregated fee by $extra cents at $px");
 $walkCost=5*$px+$fee(5*$px);$rest=3;$exact=$walkCost+$rest*$hi+$fee($rest*$hi);
-$g1=$player('edge_gus');$setCash($g1,$exact);
-$r=$rod($g1,5+$rest);$m=$row($id($r));
-ok((int)$m['filled_quantity']===5&&$m['status']==='cancelled'&&$m['reason']==='insufficient_cash'&&(int)$m['reserved_cash_cents']===0,'remainder cancelled when the fills cost more than the walk and no cash is spare');
-ok($cash($g1)===$exact-5*$px-5*$fee($px),'the filled part is paid at the fill prices and fees');
-ok(auditClean($db),'audit clean after the cancelled remainder');
-$more=[];bookClear($db,$now);$ladder([$P=>20]);foreach(range(6,10) as $i){$s=$player("edge_seller$i");$rod($s,1);$more[]=$s;}
-bookClear($db,$now);foreach($more as $s)$rod($s,1,'sell');
+$g1=$player('edge_gus');$setCash($g1,$exact+$extra-1);denied(fn()=>$rod($g1,5+$rest),'insufficient_cash');
 $g2=$player('edge_gwen');$setCash($g2,$exact+$extra);
 $r=$rod($g2,5+$rest);$m=$row($id($r));
 ok($m['status']==='pending'&&(int)$m['filled_quantity']===5&&(int)$m['reserved_cash_cents']===$rest*$hi+$fee($rest*$hi),'with the spare cents the remainder rests at the exact formula');

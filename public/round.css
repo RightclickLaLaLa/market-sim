@@ -1,4 +1,4 @@
-/* Rounds: the podium (site and big screen), the bar with the time left, and the line of the player's total. */
+/* 一局比賽：頒獎台（網站和大螢幕共用）、倒數的水條、總資產走勢線。 */
 .podium{--deep:#1d4f86;--rise:.9s;--beat:.55s;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:.5em;height:18em;margin:0;padding:0;text-align:center}
 .podium li{display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-width:0}
 .podium .step1{grid-column:2;--h:52%;--wait:calc(var(--beat)*2.2)}.podium .step2{grid-column:1;grid-row:1;--h:38%;--wait:var(--beat)}.podium .step3{grid-column:3;--h:26%;--wait:0s}
@@ -13,7 +13,7 @@
 @keyframes podium-drift{to{-webkit-mask-position:-10em 0,0 .8em;mask-position:-10em 0,0 .8em}}
 @media (prefers-reduced-motion:reduce){.podium *,.podium ::before{animation:none!important}}
 
-/* The bar: water that runs out */
+/* 倒數：水慢慢流光 */
 #round-bar{position:sticky;z-index:29;top:var(--topbar-h);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;min-height:44px;padding:4px max(16px,calc((100% - 1080px)/2));overflow:hidden;background:#173f6b;color:#fff;font-size:15px;text-decoration:none;isolation:isolate;transition:background .4s,color .4s}
 #round-bar::before{content:"";position:absolute;inset:0;z-index:-1;background:#2a6bb0;transform-origin:0 0;transform:scaleX(var(--left,1));transition:transform 1s linear,background .4s}
 #round-bar strong{font-size:22px;font-weight:600;line-height:1.2;overflow:hidden}.round-name{font-weight:600}.round-me{justify-self:end;white-space:nowrap}
@@ -22,14 +22,14 @@
 @keyframes last-seconds{0%{scale:1.22}30%{scale:1}}
 body[data-mode=simple] #round-bar{view-transition-name:round}
 
-/* The result */
+/* 結果 */
 #podium-dialog{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 20px);border:0;border-radius:24px;padding:24px 20px 20px;text-align:center;overflow-y:auto}
 #podium-dialog h2{margin:0 0 14px;font-size:22px}#podium-title:focus{outline:none}#podium-dialog .podium{font-size:15px}
 .podium-me{margin:18px 0 0;font-size:20px;animation:podium-who .5s 2.1s backwards}.podium-me b{font-size:26px}.podium-me span{display:block;font-size:15px;color:var(--muted)}
 .podium-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}.podium-buttons button{min-height:48px;border-radius:99px;font-size:16px}
 #podium-dialog::backdrop{background:rgba(10,20,35,.6)}
 
-/* The player's total over time */
+/* 總資產走勢線 */
 .my-line-wrap{margin:0 0 18px}.my-line-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .my-line{position:relative;height:142px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair;--tone:var(--up)}.my-line.down{--tone:var(--down)}
 .my-line.empty-line{height:0;margin:0}

@@ -1,15 +1,12 @@
 <?php
 declare(strict_types=1);
 // The company page: statements worked out from config, who holds a stock, and who bought and sold in the last hour.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{CompanyFundamentals,GameError,MarketInsight};
-$market=require dirname(__DIR__).'/config/market.php';
-CompanyFundamentals::migrate($db);CompanyFundamentals::sync($db,$market);$count=fn(string $t)=>(int)$db->query("SELECT COUNT(*) FROM $t")->fetchColumn();
-$before=[$count('company_financials'),$count('company_products'),$count('company_dividends')];CompanyFundamentals::sync($db,$market);
-ok($before===[$count('company_financials'),$count('company_products'),$count('company_dividends')],'running the setup twice changes nothing');
+$market=marketConfig();
+CompanyFundamentals::sync($db,$market);
+$before=$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR);CompanyFundamentals::sync($db,$market);
+ok($before===$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR),'running the setup twice changes nothing');
 foreach($market['companies'] as $symbol=>$c){
     $r=CompanyFundamentals::read($db,$symbol);ok($r['tagline']!==''&&array_sum(array_column($r['products'],'revenue_pct'))===100,"$symbol: products add up to 100%");
     ok(count($r['quarters'])===5&&$r['quarters'][0]['label']==='2026 Q3'&&$r['quarters'][4]['label']==='2025 Q3',"$symbol: the last five quarters, newest first");
@@ -19,7 +16,7 @@ foreach($market['companies'] as $symbol=>$c){
     foreach($q as $x)ok($x['assets_cents']-$x['liabilities_cents']===$x['equity_cents']&&($x['gross_profit_cents']===null||$x['gross_profit_cents']<$x['revenue_cents']),"$symbol: the statement is consistent");
     ok(($r['eps_4q_cents']>0)===($c['about']['margin_pct']>0),"$symbol: profit or loss as configured");if($r['eps_4q_cents']<0)ok($r['dividends'][0]['per_share_cents']==0,"$symbol: no dividend from a loss");
 }
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
+openMarket($db);
 $now=new DateTimeImmutable('2026-11-17T00:00:00Z');$c=$game->snapshot(null,$now)['companies'][1];$symbol=$c['symbol'];$P=$c['reference_cents'];$T=MarketSim\MarketRules::tick($P);
 bookAt($db,$symbol,$P-$T,$P,$now,500);$players=[];foreach(['insight_a'=>30,'insight_b'=>50] as $name=>$quantity){$players[$name]=$game->register($name,$name,'test-password',$now)['id'];$game->order($players[$name],['symbol'=>$symbol,'side'=>'buy','quantity'=>$quantity,'order_type'=>'market','time_in_force'=>'IOC','idempotency_key'=>'insight-'.$name],$now);}
 $game->order($players['insight_b'],['symbol'=>$symbol,'side'=>'sell','quantity'=>5,'order_type'=>'market','time_in_force'=>'IOC','idempotency_key'=>'insight-sell-1'],$now);

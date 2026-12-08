@@ -1,1 +1,0 @@
-﻿const fs=require('fs');const assert=require('assert');const root=process.argv[2];const html=fs.readFileSync(root+'/public/index.php','utf8');for(const id of ['market','portfolio','leaderboard','events','trade-dialog','auth-dialog'])assert(html.includes(`id="${id}"`),'Missing UI region '+id);assert(html.includes('game.js'));console.log('UI structure checks passed');

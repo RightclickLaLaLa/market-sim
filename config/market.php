@@ -1,11 +1,10 @@
 <?php
 declare(strict_types=1);
+// 遊戲設定：公司、對手關係、新聞標題。公司與新聞都是虛構的。
+$rivals = ['RCAI' => 'YZAI', 'SUN' => 'GRID', 'MORI' => 'TASTE', 'APEX' => 'VOLT', 'BANK' => 'NEXO'];
 return [
     'sectors' => ['tech' => '科技', 'energy' => '能源', 'consumer' => '消費', 'mobility' => '移動', 'finance' => '金融'],
-    // Company profile (2026-12-04, after Tim's per-stock liquidity/volatility): 'shares' is the fictional number of
-    // issued shares (market cap = shares x price, the weight in the TIDE index and how deep the market maker quotes);
-    // 'volatility_pct' scales the stock's sentiment and trend noise (100 = market average).
-    // 'about' (2026-12-08): what the company does and the few numbers its made-up statements are worked out from (CompanyFundamentals).
+    // shares：股數，決定市值和掛單厚度；volatility_pct：波動大小（100 是平均）；about：公司介紹，以及推算財報用的數字
     'companies' => [
         'RCAI' => ['name' => '右鍵AI', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120,
             'about' => ['tagline' => '做 AI 助理的公司。在電腦上按右鍵，就能叫 AI 幫你寫信、改報告。', 'founded' => 2019, 'city' => '台北', 'employees' => 1240, 'products' => ['個人月租' => 58, '企業方案' => 30, '廣告' => 12],
@@ -38,26 +37,9 @@ return [
             'about' => ['tagline' => '賣保險和基金，旗下還有一家網路銀行。', 'founded' => 2001, 'city' => '台北', 'employees' => 4300, 'products' => ['保險' => 58, '基金' => 26, '網路銀行' => 16],
             'price_to_sales' => 1.9, 'margin_pct' => 17, 'growth_pct' => 8, 'debt_pct' => 90, 'assets_to_sales' => 16, 'payout_pct' => 45]],
     ],
-    // Old symbol => new symbol; bin/setup.php moves existing data once (SymbolRename).
-    'renamed_symbols' => ['NOVA' => 'RCAI', 'CHIP' => 'YZAI'],
-    // Fictional gameplay rule: company-specific news has an opposite 50% rival effect.
-    'rivals' => [
-        'RCAI' => ['symbol' => 'YZAI', 'ratio_bps' => 5000],
-        'YZAI' => ['symbol' => 'RCAI', 'ratio_bps' => 5000],
-        'SUN' => ['symbol' => 'GRID', 'ratio_bps' => 5000],
-        'GRID' => ['symbol' => 'SUN', 'ratio_bps' => 5000],
-        'MORI' => ['symbol' => 'TASTE', 'ratio_bps' => 5000],
-        'TASTE' => ['symbol' => 'MORI', 'ratio_bps' => 5000],
-        'APEX' => ['symbol' => 'VOLT', 'ratio_bps' => 5000],
-        'VOLT' => ['symbol' => 'APEX', 'ratio_bps' => 5000],
-        'BANK' => ['symbol' => 'NEXO', 'ratio_bps' => 5000],
-        'NEXO' => ['symbol' => 'BANK', 'ratio_bps' => 5000],
-    ],
-    // Event rule version 4: headlines are chosen by scope, sentiment and strength, so a big headline means a big
-    // impact. {target} is the sector/company name, {pct} a number scaled to the strength (low 1-4, medium 5-15,
-    // high 16-40). All companies, institutions and numbers are fictional.
-    // Headlines for people who never traded: plain words, and nothing that does not fit a bank as well as a food maker.
-    // Their number per kind matters (template_id counts them), their text does not.
+    // 對手公司：一家的消息會讓對手受到一半的相反影響
+    'rivals' => array_map(fn($symbol) => ['symbol' => $symbol, 'ratio_bps' => 5000], $rivals + array_flip($rivals)),
+    // 新聞標題：依對象（大盤／產業／公司）、方向、強度挑選，標題越聳動影響越大；{pct} 的數字也跟著強度變大
     'templates' => [
         'market' => [
             'positive' => [
