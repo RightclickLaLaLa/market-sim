@@ -2,14 +2,12 @@
 declare(strict_types=1);
 // Manual-end rounds, 1x/2x/3x/5x leverage on longs & shorts, margin calls, 14-check IntegrityAudit,
 // and 5-player collective buying moving price toward +10% limit-up on the isolated test database.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
 use MarketSim\{IntegrityAudit,Leverage,MarketBots,MarketRules,Rounds};
 
-$lastSlot=$db->query('SELECT MAX(slot_at) FROM market_batches WHERE competition_id=1')->fetchColumn();
+$lastSlot=$db->value('SELECT MAX(slot_at) FROM market_batches WHERE competition_id=1');
 $now=(new DateTimeImmutable($lastSlot.' UTC'))->modify('+5 seconds');
-$db->prepare("UPDATE competitions SET status='active',ends_at=NULL,lively_until=NULL,last_tick_at=?,next_tick_at=?,next_event_at='2026-11-18 00:00:00' WHERE id=1")->execute([$lastSlot,$now->format('Y-m-d H:i:s')]);
+$db->run("UPDATE competitions SET status='active',ends_at=NULL,lively_until=NULL,last_tick_at=?,next_tick_at=?,next_event_at='2026-11-18 00:00:00' WHERE id=1",[$lastSlot,$now->format('Y-m-d H:i:s')]);
 $wall=utcNow();
 
 // 1. Manual-end round
@@ -40,7 +38,7 @@ $buy3=$game->order($levUser,['symbol'=>$sym,'side'=>'buy','quantity'=>$qty3x,'or
 ok($buy3['status']==='filled'&&$buy3['leverage']===3,'3x leveraged long filled');
 $p3=$game->snapshot($levUser,$now,true)['portfolio'];
 ok($p3['margin_loan_cents']>0,'borrowed loan recorded on leveraged long');
-$viewEq=(int)$db->query("SELECT equity_cents FROM v_account_equity WHERE user_id=$levUser")->fetchColumn();
+$viewEq=(int)$db->value("SELECT equity_cents FROM v_account_equity WHERE user_id=$levUser");
 ok($viewEq===$p3['equity_cents'],'v_account_equity matches snapshot equity with margin loan');
 ok($p3['equity_cents']===$p3['cash_cents']+$p3['holdings_value_cents']-$p3['margin_loan_cents'],'equity equals cash + holdings - margin loan');
 ok($p3['equity_cents']<10100000,'borrowed loan does not inflate player equity: '.$p3['equity_cents']);
@@ -65,8 +63,8 @@ $ps5=$game->snapshot($shortUser,$now,true)['portfolio'];
 ok(count($ps5['short_positions'])===1&&$ps5['short_positions'][0]['leverage']>=4.9,'short position reports ~5x leverage');
 ok($ps5['cash_cents']>6500000&&$ps5['cash_cents']<7500000,'5x short only locked ~20% margin');
 // Healthy 5x short must NOT be liquidated by marginCalls()
-$eng=new MarketSim\TradingEngine($db,require dirname(__DIR__).'/config/market.php');
-$db->beginTransaction();$db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();$eng->marginCalls((int)$db->query('SELECT MAX(id) FROM market_batches')->fetchColumn(),$now);$db->commit();
+$eng=new MarketSim\TradingEngine($db,marketConfig());
+$db->beginTransaction();$db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();$eng->marginCalls((int)$db->value('SELECT MAX(id) FROM market_batches'),$now);$db->commit();
 ok(count($game->snapshot($shortUser,$now,true)['portfolio']['short_positions'])===1,'healthy 5x short survives marginCalls()');
 $game->order($shortUser,['symbol'=>$sym,'side'=>'cover','quantity'=>$sh5['filled_quantity'],'order_type'=>'market','time_in_force'=>'IOC','idempotency_key'=>'lev-cover-5x-'.random_int(1000,9999)],$now);
 ok($game->snapshot($shortUser,$now,true)['portfolio']['short_positions']===[],'5x short covered cleanly');
@@ -85,7 +83,7 @@ for($k=1;$k<=5;$k++){
     $buyQty=intdiv(9800000,max(1,$co['limit_up_cents']));
     if($buyQty>0){try{$game->order($uid,['symbol'=>$pumpSym,'side'=>'buy','quantity'=>$buyQty,'order_type'=>'market','time_in_force'=>'IOC','idempotency_key'=>"pump-$k-".random_int(1000,9999)],$now2);}catch(MarketSim\GameError $e){if($e->tag!=='no_liquidity')throw $e;break;}}
 }
-$pumpPrice=(new MarketSim\TradingEngine($db,require dirname(__DIR__).'/config/market.php'))->lastPrice($pumpSym);
+$pumpPrice=(new MarketSim\TradingEngine($db,marketConfig()))->lastPrice($pumpSym);
 $pumpPct=($pumpPrice-$pumpRef)*100/$pumpRef;
 ok($pumpPct>=8.0,"5 players all-in moved $pumpSym strongly upward (+".round($pumpPct,2)."%)");
 // After next worker tick, price stays elevated (does not snap back to 0%)
@@ -97,7 +95,7 @@ ok($stickPct>=4.0,"player-driven move persists after worker tick (+".round($stic
 
 // 6. Database-level CHECK constraints enforce invariants even against raw SQL
 $sqlFails=function(string $sql,string $label) use($db): void {try{$db->exec($sql);}catch(\PDOException){ok(true,$label);return;}ok(false,"expected DB CHECK rejection: $label");};
-$mId=(int)$db->query("SELECT id FROM memberships WHERE user_id=$levUser")->fetchColumn();
+$mId=(int)$db->value("SELECT id FROM memberships WHERE user_id=$levUser");
 $sqlFails("INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents,loan_cents) VALUES($mId,'$sym',1,100,-1) ON DUPLICATE KEY UPDATE loan_cents=-1",'DB CHECK rejects negative loan_cents');
 $sqlFails("INSERT INTO short_positions(membership_id,symbol,quantity,proceeds_cents,collateral_cents,leverage) VALUES($mId,'$sym',1,100,100,7) ON DUPLICATE KEY UPDATE leverage=7",'DB CHECK rejects invalid short leverage');
 

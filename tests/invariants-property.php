@@ -3,17 +3,13 @@ declare(strict_types=1);
 // Seeded property-based invariant test + fault-injection verification on market_sim_test.
 // Exercises randomized 1x/2x/3x/5x longs, shorts, covers, sells, ticks, avatars, and manual rounds,
 // asserting accounting invariants after EVERY step and proving the audit catches injected faults.
-$config = require getenv('MARKET_DB_CONFIG');
-if ($config['database'] !== 'market_sim_test') {
-    throw new RuntimeException('Only market_sim_test is permitted.');
-}
 require __DIR__ . '/game.php';
 
 use MarketSim\{Avatars, GameError, IntegrityAudit, Leverage, Rounds};
 use Random\Engine\Mt19937;
 use Random\Randomizer;
 
-$lastSlot = $db->query('SELECT MAX(slot_at) FROM market_batches WHERE competition_id = 1')->fetchColumn();
+$lastSlot = $db->value('SELECT MAX(slot_at) FROM market_batches WHERE competition_id = 1');
 $now = (new DateTimeImmutable($lastSlot . ' UTC'))->modify('+5 seconds');
 $db->prepare("UPDATE competitions SET status='active', ends_at=NULL, lively_until=NULL, last_tick_at=?, next_tick_at=?, next_event_at='2026-11-18 00:00:00' WHERE id=1")
    ->execute([$lastSlot, $now->format('Y-m-d H:i:s')]);
@@ -105,7 +101,7 @@ for ($step = 0; $step < 45; $step++) {
     ok($after['cash_cents'] >= 0 && $after['margin_loan_cents'] >= 0, "step $step: non-negative cash and loan");
     ok($after['reserved_cash_cents'] <= $after['cash_cents'], "step $step: reservations within cash");
 
-    $viewEq = (int)$db->query("SELECT equity_cents FROM v_account_equity WHERE user_id = $uid")->fetchColumn();
+    $viewEq = (int)$db->value("SELECT equity_cents FROM v_account_equity WHERE user_id = $uid");
     ok($viewEq === $after['equity_cents'], "step $step: v_account_equity matches snapshot");
 }
 
@@ -124,7 +120,7 @@ ok(array_sum($audit) === 0, 'all ' . count($audit) . ' IntegrityAudit checks = 0
 // and prove IntegrityAudit catches it immediately (non-vacuous audit test!).
 $db->beginTransaction();
 try {
-    $mId = (int)$db->query('SELECT id FROM memberships WHERE user_id = ' . $players[0])->fetchColumn();
+    $mId = (int)$db->value('SELECT id FROM memberships WHERE user_id = ' . $players[0]);
     $db->exec("INSERT INTO positions(membership_id, symbol, quantity, cost_basis_cents, loan_cents)
                VALUES ($mId, '{$symbols[0]}', 0, 0, 500)
                ON DUPLICATE KEY UPDATE quantity = 0, loan_cents = 500");

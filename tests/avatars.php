@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 // Player avatars (presets + custom uploads in MySQL) on the isolated test database.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
 use MarketSim\{Avatars,GameError,LoginLog,MarketInsight};
 

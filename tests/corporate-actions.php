@@ -1,15 +1,12 @@
 <?php
 declare(strict_types=1);
 // Reverse split (CorporateActions) and the directional bots' cash floor (MarketBots::BUY_CASH_FLOOR_PCT).
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{CorporateActions,Derived,HistoryService,IntegrityAudit,MarketBots,MarketCatalog,MarketRules,TradingEngine};
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
-$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=require dirname(__DIR__).'/config/market.php';
+openMarket($db);
+$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=marketConfig();
 $c=$game->snapshot(null,$now)['companies'][2];$symbol=$c['symbol'];$P=$c['reference_cents'];$T=MarketRules::tick($P);
-$val=fn(string $sql)=>$db->query($sql)->fetchColumn();
+$val=fn(string $sql)=>$db->value($sql);
 $player=fn(string $name)=>$game->register($name,$name,'test-password',$now)['id'];
 $mid=fn(int $uid)=>(int)$val('SELECT id FROM memberships WHERE user_id='.$uid);
 $n=0;$order=function(int $uid,array $o)use($game,$symbol,$now,&$n){return $game->order($uid,$o+['symbol'=>$symbol,'idempotency_key'=>'ca-order-'.++$n],$now);};
@@ -25,10 +22,10 @@ bookAt($db,$symbol,$P-$T,$P+$T,$now);
 $resting=$order($carol,['side'=>'buy','quantity'=>2,'order_type'=>'limit','limit_price_cents'=>$P-5*$T]);
 ok($resting['status']==='pending','fixture: a resting buy before the split');
 $last=(int)$val("SELECT price_cents FROM prices WHERE symbol='$symbol' AND batch_id=(SELECT MAX(id) FROM market_batches)");
-$cashA=(int)$val('SELECT cash_cents FROM memberships WHERE id='.$mid($alice));$short=$db->query('SELECT * FROM short_positions WHERE membership_id='.$mid($bob))->fetch(PDO::FETCH_ASSOC);
+$cashA=(int)$val('SELECT cash_cents FROM memberships WHERE id='.$mid($alice));$short=$db->row('SELECT * FROM short_positions WHERE membership_id='.$mid($bob));
 $before=$equity();$fillsBefore=(int)$val('SELECT COALESCE(MAX(id),0) FROM trade_fills');
 $ref=(int)$val("SELECT ref_cents FROM daily_reference WHERE symbol='$symbol' ORDER BY trade_date DESC LIMIT 1");
-$company=$db->query("SELECT * FROM companies WHERE symbol='$symbol'")->fetch(PDO::FETCH_ASSOC);
+$company=$db->row("SELECT * FROM companies WHERE symbol='$symbol'");
 
 // 2. A rehearsal changes nothing but reports exactly what would happen.
 $r=CorporateActions::reverseSplit($db,$symbol,2,$now,false);
@@ -48,11 +45,11 @@ $pos=fn(int $uid)=>(int)$val('SELECT quantity FROM positions WHERE membership_id
 ok($pos($alice)===3&&$pos($carol)===5,'holdings divided: 7 -> 3, 10 -> 5');
 ok((int)$val('SELECT cash_cents FROM memberships WHERE id='.$mid($alice))===$cashA+$last,'fraction paid in cash at the last price');
 ok((int)$val("SELECT COUNT(*) FROM cash_ledger WHERE entry_type='corporate_action' AND corporate_action_id=".$r['action_id'])===2,'ledger rows for the two players with a fraction (alice long, bob short), none for carol');
-$s=$db->query('SELECT * FROM short_positions WHERE membership_id='.$mid($bob))->fetch(PDO::FETCH_ASSOC);
+$s=$db->row('SELECT * FROM short_positions WHERE membership_id='.$mid($bob));
 ok((int)$s['quantity']===1&&(int)$s['proceeds_cents']===(int)$short['proceeds_cents']-intdiv((int)$short['proceeds_cents'],3),'short 3 -> 1, a third of its locked proceeds released');
 ok($val('SELECT status FROM trade_instructions WHERE id='.$resting['instruction_id'])==='cancelled'&&(int)$val('SELECT reserved_cash_cents FROM trade_instructions WHERE id='.$resting['instruction_id'])===0,'resting order cancelled and released');
 ok((int)$val("SELECT ref_cents FROM daily_reference WHERE symbol='$symbol' ORDER BY trade_date DESC LIMIT 1")===$ref*2,'daily reference doubled');
-$c2=$db->query("SELECT * FROM companies WHERE symbol='$symbol'")->fetch(PDO::FETCH_ASSOC);
+$c2=$db->row("SELECT * FROM companies WHERE symbol='$symbol'");
 ok((int)$c2['initial_price_cents']===2*(int)$company['initial_price_cents']&&(int)$c2['shares_outstanding']===intdiv((int)$company['shares_outstanding'],2),'initial price doubled, share count halved (market cap kept)');
 ok((int)$val("SELECT COUNT(*) FROM prices WHERE symbol='$symbol' AND price_cents%2<>0")===0,'every stored quote rescaled');
 ok(Derived::audit($db)['price_bars']===0,'chart summaries still equal their sources');

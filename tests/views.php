@@ -2,15 +2,12 @@
 declare(strict_types=1);
 // Views (database/views.sql): each one returns the same rows as the query it names, MySQL merges the join-only views
 // into the caller's query (so their indexes still apply), and the fill-party audit catches a tampered fill.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{IntegrityAudit,MarketRules};
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
+openMarket($db);
 $db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));$db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
 $now=new DateTimeImmutable('2026-11-17T00:00:00Z');
-$val=fn(string $sql)=>$db->query($sql)->fetchColumn();
+$val=fn(string $sql)=>$db->value($sql);
 $c=$game->snapshot(null,$now)['companies'][1];$symbol=$c['symbol'];$P=$c['reference_cents'];$T=MarketRules::tick($P);
 $alice=$game->register('vw_alice','vw_alice','test-password',$now)['id'];$bob=$game->register('vw_bob','vw_bob','test-password',$now)['id'];
 bookAt($db,$symbol,$P-$T,$P,$now);

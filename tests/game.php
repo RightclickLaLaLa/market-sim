@@ -1,23 +1,16 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__) . '/src/bootstrap.php';
-if (!class_exists('MarketSim\\GameService')) { fwrite(STDERR, "FAIL: playable competition service is not implemented\n"); exit(1); }
-require dirname(__DIR__) . '/src/game-bootstrap.php';
-$db = gameDb();
-$config = require getenv('MARKET_DB_CONFIG');
-if (!str_ends_with($config['database'], '_test')) { throw new RuntimeException('Use an isolated _test database.'); }
+require_once __DIR__.'/common.php';
+require_once __DIR__.'/common.php';
+$db=testDb();
 MarketSim\Schema::resetTest($db);
 MarketSim\AuthLimits::resetFile();
 $game = gameService($db);
 $now = new DateTimeImmutable('2026-11-17T00:00:00Z');
-$checks=0;
-function ok(bool $condition, string $label): void { global $checks; if (!$condition) { throw new RuntimeException('FAIL: '.$label); } $checks++; }
-function denied(callable $call, string $tag): void { try { $call(); } catch (MarketSim\GameError $e) { ok($e->tag === $tag, 'rejected: '.$tag); return; } throw new RuntimeException('Expected rejection: '.$tag); }
 $game->seed($now);
-MarketSim\MarketCatalog::sync($db,require dirname(__DIR__).'/config/market.php');
+MarketSim\MarketCatalog::sync($db,marketConfig());
 MarketSim\MarketBots::ensure($db);MarketSim\MarketBots::ensure($db);
-require_once __DIR__.'/book-fixture.php';
-ok((int)$db->query("SELECT COUNT(*) FROM users WHERE role='bot'")->fetchColumn()===5,'five house bots, ensure idempotent');
+ok((int)$db->value("SELECT COUNT(*) FROM users WHERE role='bot'")===5,'five house bots, ensure idempotent');
 $s=$game->snapshot(null,$now);
 ok(count($s['companies'])===10 && $s['user']===null, 'public market');
 ok(count($s['companies'][0]['history'])>=30, 'warmup history');
@@ -61,22 +54,22 @@ $game->order($user['id'],array_replace($input,['idempotency_key'=>'sell-test-000
 ok($game->snapshot($user['id'],$now)['portfolio']['positions']===[], 'full liquidation');
 $cashNow=$game->snapshot($user['id'],$now)['membership']['cash_cents'];
 ok($cashNow===10000000-$fee-MarketSim\MarketRules::fee($price*40)-MarketSim\MarketRules::fee($price*60), 'round trip costs exactly the fees');
-ok((int)$db->query('SELECT SUM(delta_cents) FROM cash_ledger WHERE membership_id='.$s['membership']['id'])->fetchColumn()===$cashNow, 'ledger reconciles');
+ok((int)$db->value('SELECT SUM(delta_cents) FROM cash_ledger WHERE membership_id='.$s['membership']['id'])===$cashNow, 'ledger reconciles');
 ok(auditClean($db),'integrity audit clean after trading');
 $tickTime=$now->modify('+30 seconds');
 $game->tick($tickTime);
-$batchCount=(int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn();
+$batchCount=(int)$db->value('SELECT COUNT(*) FROM market_batches');
 $game->tick($tickTime);
-ok((int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn()===$batchCount, 'tick deduplicated');
-ok((int)$db->query('SELECT COUNT(*) FROM game_events')->fetchColumn()===1, 'first scheduled event');
+ok((int)$db->value('SELECT COUNT(*) FROM market_batches')===$batchCount, 'tick deduplicated');
+ok((int)$db->value('SELECT COUNT(*) FROM game_events')===1, 'first scheduled event');
 denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'stale-test-0001']),$now->modify('+200 seconds')), 'stale_market');
 $db->exec("UPDATE competitions SET ends_at='2026-11-17 00:01:00' WHERE id=1");
 denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'closed-test-0001']),$now->modify('+61 seconds')), 'competition_closed');
 $game->tick($now->modify('+61 seconds'));
 $s=$game->snapshot($user['id'],$now->modify('+61 seconds'));
 ok($s['competition']['status']==='closed', 'closed contest');
-ok((int)$db->query('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')->fetchColumn()===1, 'final snapshot for each registered participant');
+ok((int)$db->value('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')===1, 'final snapshot for each registered participant');
 $game->tick($now->modify('+62 seconds'));
-ok((int)$db->query('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')->fetchColumn()===1, 'close idempotent');
+ok((int)$db->value('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')===1, 'close idempotent');
 ok($game->order($user['id'],$input,$now->modify('+62 seconds'))['id']===$order['id'], 'replay after close');
 echo "PASS: $checks game integration assertions\n";

@@ -13,7 +13,7 @@ def run(code):
     return json.loads(subprocess.check_output([php, '-r', code, str(root / 'src/game-bootstrap.php')], env=env))
 setup = '''require $argv[1]; $c=require getenv('MARKET_DB_CONFIG'); if(!str_ends_with($c['database'],'_test'))exit(1);
 $db=gameDb();$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 MINUTE,ends_at=UTC_TIMESTAMP()+INTERVAL 1 HOUR,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 30 SECOND WHERE id=1");
-require dirname($argv[1]).'/../tests/book-fixture.php';MarketSim\\MarketBots::ensure($db);
+require dirname($argv[1]).'/../tests/common.php';MarketSim\\MarketBots::ensure($db);
 $g=gameService($db);$u=$g->register('並行測試','race_'.bin2hex(random_bytes(5)),'test-password');$g->join($u['id'],utcNow());$s=$g->snapshot($u['id'],utcNow());
 $p=$s['companies'][0]['reference_cents'];bookAt($db,'RCAI',$p,$p,utcNow(),100000);echo json_encode(['uid'=>$u['id'],'price'=>$p]);'''
 data = run(setup)

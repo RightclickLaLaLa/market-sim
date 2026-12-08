@@ -1,8 +1,7 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__).'/src/game-bootstrap.php';
-if(!class_exists('MarketSim\\AuthLimits')){fwrite(STDERR,"FAIL: persistent authentication limiter not implemented\n");exit(1);}
-$db=gameDb();if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test'))throw new RuntimeException('Isolated test database only.');
+require_once __DIR__.'/common.php';
+$db=testDb();
 $username='rate_'.bin2hex(random_bytes(6));$source='fixture_'.bin2hex(random_bytes(6));$now=utcNow();$limiter=new MarketSim\AuthLimits($db);
 try{
  for($i=0;$i<10;$i++)$limiter->attempt($username,$source,$now);

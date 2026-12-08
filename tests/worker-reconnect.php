@@ -2,12 +2,10 @@
 declare(strict_types=1);
 // The worker reconnects after its MySQL connection is killed: the heartbeat resumes within a few seconds instead of
 // stalling until the 15-failure limit restarts the process. Runs bin/market-worker.php against the test database.
-require dirname(__DIR__).'/src/game-bootstrap.php';
+require_once __DIR__.'/common.php';
 $config=require getenv('MARKET_DB_CONFIG');
 if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
-$db=gameDb();$checks=0;
-function ok(bool $condition,string $label):void{global $checks;if(!$condition)throw new RuntimeException('FAIL: '.$label);$checks++;}
-$heartbeat=fn()=>(string)$db->query('SELECT COALESCE(worker_heartbeat_at,"") FROM competitions WHERE id=1')->fetchColumn();
+$db=gameDb();$heartbeat=fn()=>(string)$db->value('SELECT COALESCE(worker_heartbeat_at,"") FROM competitions WHERE id=1');
 $workerConnections=fn()=>array_map('intval',$db->query("SELECT id FROM information_schema.processlist WHERE user='".$config['user']."' AND db='market_sim_test' AND id<>CONNECTION_ID()")->fetchAll(PDO::FETCH_COLUMN));
 $waitFor=function(callable $condition,float $seconds):bool{$end=microtime(true)+$seconds;while(microtime(true)<$end){if($condition())return true;usleep(200000);}return false;};
 

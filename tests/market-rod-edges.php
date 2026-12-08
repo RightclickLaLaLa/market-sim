@@ -3,21 +3,18 @@ declare(strict_types=1);
 // Edge cases of the market ROD reservation (2026-12-06): the part the book fills at once is reserved at the book's
 // prices, only the remainder at today's limit-up. Exact cash boundaries, several price levels, an empty book, other
 // reservations, the player's own asks, shorts, replays, fee rounding against resting market orders, and bounds.
-$config=require getenv('MARKET_DB_CONFIG');
-if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
-require_once __DIR__.'/book-fixture.php';
 use MarketSim\{MarketRules,TradingEngine};
-$db->exec("UPDATE competitions SET status='active',ends_at=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
-$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=require dirname(__DIR__).'/config/market.php';
+openMarket($db);
+$now=new DateTimeImmutable('2026-11-17T00:00:00Z');$market=marketConfig();
 $c=$game->snapshot(null,$now)['companies'][3];$symbol=$c['symbol'];$P=$c['reference_cents'];[$lo,$hi]=MarketRules::band($P);$T=MarketRules::tick($P);
 $other=$game->snapshot(null,$now)['companies'][4]['symbol'];
 $fee=fn(int $a)=>MarketRules::fee($a);
-$val=fn(string $sql)=>$db->query($sql)->fetchColumn();
+$val=fn(string $sql)=>$db->value($sql);
 $n=0;$player=fn(string $name)=>$game->register($name,$name,'test-password',$now)['id'];
 $mid=fn(int $uid)=>(int)$val("SELECT id FROM memberships WHERE competition_id=1 AND user_id=$uid");
 $cash=fn(int $uid)=>(int)$val('SELECT cash_cents FROM memberships WHERE user_id='.$uid);
-$row=fn(int $id)=>$db->query('SELECT * FROM trade_instructions WHERE id='.$id)->fetch(PDO::FETCH_ASSOC);
+$row=fn(int $id)=>$db->row('SELECT * FROM trade_instructions WHERE id='.$id);
 $key=function()use(&$n){return 'edge-'.str_pad((string)++$n,4,'0',STR_PAD_LEFT);};
 $order=fn(int $uid,array $o)=>$game->order($uid,$o+['symbol'=>$symbol,'idempotency_key'=>$key()],$now);
 $rod=fn(int $uid,int $q,string $side='buy')=>$order($uid,['side'=>$side,'quantity'=>$q,'time_in_force'=>'ROD']);
@@ -28,13 +25,7 @@ $setCash=function(int $uid,int $target)use($db,$mid,$cash){$m=$mid($uid);$d=$tar
     $db->exec("UPDATE memberships SET cash_cents=$target WHERE id=$m");
     $db->exec("INSERT INTO cash_ledger(membership_id,delta_cents,balance_after_cents,entry_type) VALUES($m,$d,$target,'initial')");};
 // The house maker quotes several levels (price => quantity) on one symbol.
-$ladder=function(array $asks,array $bids=[])use($db,$symbol,$now,$market){
-    $db->beginTransaction();
-    $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
-    $mm=(int)$db->query("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind='market_maker'")->fetchColumn();
-    $batch=(int)$db->query('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')->fetchColumn();
-    (new TradingEngine($db,$market))->requote($mm,$symbol,['buy'=>array_map(null,array_keys($bids),array_values($bids)),'sell'=>array_map(null,array_keys($asks),array_values($asks))],$batch,$now);
-    $db->commit();};
+$ladder=fn(array $asks,array $bids=[])=>bookLevels($db,$symbol,$bids,$asks,$now);
 // What the server must reserve for a market ROD buy of $q against ask levels (one maker order per level).
 $need=function(array $asks,int $q)use($hi,$fee){$left=$q;$t=0;foreach($asks as $p=>$qty){$k=min($left,$qty);$t+=$k*$p+$fee($k*$p);$left-=$k;}return $t+$left*$hi+$fee($left*$hi);};
 $maxFor=function(array $asks,int $cash)use($need){$q=0;while($need($asks,$q+1)<=$cash)$q++;return $q;};

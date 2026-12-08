@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // 分 K（觸發器維護）必須和原始報價、成交重新計算的結果一樣；走勢圖的每一根也要對得上原始報價。
-require dirname(__DIR__).'/src/game-bootstrap.php';
+require_once __DIR__.'/common.php';
 $db=gameDb();$audit=MarketSim\Derived::audit($db);
 if(array_filter($audit))throw new RuntimeException('derived tables differ: '.json_encode($audit));
 $checked=0;$now=utcNow();
