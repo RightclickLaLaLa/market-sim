@@ -11,26 +11,14 @@ function gain(cents,cost){const v=Math.round(cents/100),p=cost>0?cents/cost*100:
 const holding=c=>(state?.portfolio?.positions||[]).find(x=>x.symbol===c?.symbol&&x.quantity>0);
 const freeCash=()=>state?.portfolio?.available_cash_cents??state?.portfolio?.cash_cents??0;
 
-/** The map: area follows company size at the first load, so tiles never jump; colour follows today's change. */
-let mapBoxes=null,mapFor='';
-function mapLayout(companies,w,h){
- const key=companies.map(c=>c.symbol).join()+w;if(mapFor===key)return mapBoxes;mapFor=key;
- const items=companies.map(c=>({s:c.symbol,v:Math.max(1,c.market_cap_cents||1)**.55})),floor=.65*items.reduce((a,i)=>a+i.v,0)/items.length;items.forEach(i=>i.v=Math.max(i.v,floor)); // room for a name on the smallest
- items.sort((a,b)=>b.v-a.v);const total=items.reduce((a,i)=>a+i.v,0);items.forEach(i=>i.a=i.v/total*w*h);
- // Squarified treemap: fill the short side while that keeps the tiles close to squares.
- const out={};let x=0,y=0,cw=w,ch=h,row=[];
- const sum=r=>r.reduce((a,i)=>a+i.a,0),worst=(r,side)=>{const t=sum(r)/side;return Math.max(...r.map(i=>Math.max(t*t/i.a,i.a/(t*t))))};
- const place=()=>{const wide=cw>=ch,t=sum(row)/(wide?ch:cw);let p=0;for(const i of row){const l=i.a/t;out[i.s]=(wide?[x,y+p,t,l]:[x+p,y,l,t]).map((v,k)=>v/(k%2?h:w)*100);p+=l}if(wide){x+=t;cw-=t}else{y+=t;ch-=t}row=[]};
- for(const i of items){const side=Math.min(cw,ch);if(row.length&&worst([...row,i],side)>worst(row,side))place();row.push(i)}place();return mapBoxes=out}
 const wideScreen=matchMedia('(min-width:901px)');
-function heroHTML(p){return `<div class="hero"><small>我的總資產</small><strong data-roll="${dollars(p.equity_cents)}"></strong><p>${gain(p.equity_cents-p.invested_cents,p.invested_cents)}<a href="#leaderboard">${rankText()}${chase(p)}</a></p></div>`}
+function heroHTML(p,at=null){const total=at?at.e:p.equity_cents,racing=roundNow(state.round,wallMs())?.phase==='running';return `<div class="hero"><small>${at?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(at.t*1000):'我的總資產'}</small><strong ${at?'data-still="1"':''} data-roll="${dollars(total)}"></strong><p>${gain(total-p.invested_cents,p.invested_cents)}${racing?'':`<a href="#leaderboard">${rankText()}${chase(p)}</a>`}</p></div>`}
 /** What it takes to pass the next player. */
 function chase(p){const {rows}=rankingRows(state,null),at=rows.findIndex(r=>r.is_me),me=rows[at];if(!me)return '';const ahead=rows.filter(r=>r.rank<me.rank).at(-1),behind=rows.find(r=>r.rank>me.rank),gap=x=>'$'+(Math.ceil(Math.abs(x.return_pct-me.return_pct)*p.invested_cents/1e4)+1).toLocaleString('zh-TW');return ahead?`，再賺 ${gap(ahead)} 超過 ${esc(ahead.name)}`:behind?`，領先 ${esc(behind.name)} ${gap(behind)}`:''}
 function renderHome(s){
  const top=$('#home-top'),p=s.portfolio;top.hidden=!simpleMode||!indexView;if(top.hidden)return;
- const box=wideScreen.matches?[720,400]:[358,400],at=mapLayout(s.companies,...box),held=new Set((p?.positions||[]).filter(x=>x.quantity>0).map(x=>x.symbol));
- morph(top,`${p?heroHTML(p):'<div class="hero"><h2>給你 10 萬元，<br>你會買哪一家？</h2></div>'}
- <div class="map" role="group" aria-label="十家公司今天的漲跌">${s.companies.map(c=>{const v=c.day_change_bps||0,[l,t,w,h]=at[c.symbol],small=w/100*box[0]<84||h/100*box[1]<70,low=h/100*box[1]<100;return `<button type="button" class="tile ${v>0?'rose':v<0?'fell':''} ${small?'small':''} ${low?'low':''}" data-key="${esc(c.symbol)}" data-tile="${esc(c.symbol)}" data-css="left:${l.toFixed(2)}%;top:${t.toFixed(2)}%;width:${w.toFixed(2)}%;height:${h.toFixed(2)}%;--heat:${v?Math.round(40+Math.min(1,Math.abs(v)/300)*60):0}%"><span><b>${esc(c.name)}</b><em>${v>0?'+':''}${(v/100).toFixed(2)}%</em>${held.has(c.symbol)?'<i>持有</i>':''}</span></button>`}).join('')}</div>`);
+ const box=wideScreen.matches?[720,400]:[358,400],held=new Set((p?.positions||[]).filter(x=>x.quantity>0).map(x=>x.symbol));
+ morph(top,`${p?heroHTML(p):'<div class="hero"><h2>給你 10 萬元，<br>你會買哪一家？</h2></div>'}<div class="map" role="group" aria-label="十家公司今天的漲跌">${tilesHTML(s.companies,...box,held)}</div>`);
 }
 /** Name, price and how far it moved over the range of the chart, or at the moment under the finger. */
 let reading=null;
@@ -100,7 +88,7 @@ const BADGES=[
  {id:'brave',icon:'勇',name:'大膽出手',how:'一家公司買超過 5 萬',ok:(s,p)=>owned(p).some(x=>x.cost_basis_cents>=5000000)},
  {id:'one',icon:'1%',name:'開始上漲',how:'總資產賺 1%',ok:(s,p)=>p.return_pct>=1},
  {id:'five',icon:'5%',name:'乘風破浪',how:'總資產賺 5%',ok:(s,p)=>p.return_pct>=5},
- {id:'top',icon:'冠',name:'第一名',how:'排行榜贏過 3 個人以上',ok:s=>{const {rows}=rankingRows(s,null),me=rows.find(r=>r.is_me);return !!me&&me.rank===1&&me.return_pct>0&&rows.length>3}},
+ {id:'top',icon:'冠',name:'第一名',how:'贏一局，或排行榜第一',ok:s=>{if(s.round?.finished&&s.round.standings.length>2&&myRound(s.round)?.place===1)return true;const {rows}=rankingRows(s,null),me=rows.find(r=>r.is_me);return !!me&&me.rank===1&&me.return_pct>0&&rows.length>3}},
 ];
 /** Whether any sale in the history (newest first) was above the average price paid. */
 function firstWin(orders){const held={};return [...orders].reverse().some(o=>{const h=held[o.symbol]??={q:0,c:0};if(o.side==='buy'){h.q+=o.quantity;h.c+=o.amount_cents;return false}if(o.side!=='sell'||!h.q)return false;const each=h.c/h.q;h.q=Math.max(0,h.q-o.quantity);h.c=each*h.q;return o.price_cents>each*1.0005})}
@@ -116,9 +104,9 @@ function cheer(){
 }
 function simpleAccount(p,s){
  const rows=owned(p).sort((a,b)=>b.market_value_cents-a.market_value_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,shorts=(p.short_positions||[]).filter(x=>x.quantity>0).length,own=ownBadges(),part=v=>(v/Math.max(1,p.equity_cents)*100).toFixed(1);
- return `${heroHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
+ return `${heroHTML(p,lineMoment(p))}${lineHTML(p)}<div class="mix" aria-hidden="true">${rows.map((x,i)=>`<i class="m${i%5}" data-key="${esc(x.symbol)}" data-css="--w:${part(x.market_value_cents)}%"></i>`).join('')}<i class="mcash" data-key="cash" data-css="--w:${part(p.cash_cents)}%"></i></div>
  ${waiting||shorts?`<p class="balance-note">你在進階模式還有${[waiting?` ${waiting} 筆未成交的委託`:'',shorts?` ${shorts} 檔空單`:''].filter(Boolean).join('和')}。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
- <ul class="simple-holdings">${rows.map((x,i)=>`<li data-key="${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot m${i%5}"></i><span><b>${esc(x.name||x.company_name)}</b><small>${x.quantity.toLocaleString('zh-TW')} 股</small></span><span class="feed-sum">${dollars(x.market_value_cents)}<small>${gain(x.unrealized_cents,x.cost_basis_cents)}</small></span></button><button type="button" class="simple-sell" data-position-side="sell" data-position-symbol="${esc(x.symbol)}">賣出</button></li>`).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
+ <ul class="simple-holdings">${rows.map((x,i)=>{const day=x.day_pnl_cents??x.unrealized_cents,dayBasis=x.day_basis_cents??x.cost_basis_cents,same=Math.abs(day-x.unrealized_cents)<100;return `<li data-key="${esc(x.symbol)}"><button type="button" class="simple-open" data-tile="${esc(x.symbol)}"><i class="dot m${i%5}"></i><span><b>${esc(x.name||x.company_name)}</b><small>${x.quantity.toLocaleString('zh-TW')} 股${same?'':` · 累計 ${gain(x.unrealized_cents)}`}</small></span><span class="feed-sum">${dollars(x.market_value_cents)}<small>今天 ${gain(day,dayBasis)}</small></span></button><button type="button" class="simple-sell" data-position-side="sell" data-position-symbol="${esc(x.symbol)}">賣出</button></li>`}).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`;
 }
 /** Ranking of the people who joined today, so a newcomer competes with the room and not with accounts of weeks ago.
@@ -127,8 +115,10 @@ let rankingScope=null;
 function rankingRows(s,scope=rankingScope){
  const all=s.leaderboard.filter(r=>r.return_pct!==0||r.is_me),today=all.filter(r=>r.joined_today),me=all.find(r=>r.is_me);scope??=today.length>1&&(!me||me.joined_today)?'today':'all';
  const list=scope==='all'?all:today;let rank=0;return {scope,today:today.length,all:all.length,rows:list.map((r,i)=>({...r,rank:rank=i&&r.return_pct===list[i-1].return_pct?rank:i+1}))}}
-function simpleRanking(s){const r=rankingRows(s);morph($('#ranking-tabs'),segments('ranking',r.scope,[['today',`今天加入 ${r.today} 人`],['all',`全部 ${r.all} 人`]]));
- morph($('#ranking'),r.rows.length?`<ol class="holders ranking-list">${r.rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${dollars(x.equity_cents)}</small></span><b class="${x.return_pct>0?'up':x.return_pct<0?'down':'flat'}">${x.return_pct>0?'+':''}${x.return_pct.toFixed(2)}%</b></li>`).join('')}</ol>`:'<p class="empty">今天還沒有人加入。</p>')}
+/** While a round runs, and until its result goes, it comes first. */
+function simpleRanking(s){const g=s.round,inRound=!!g&&(rankingScope??'round')==='round',r=rankingRows(s,rankingScope==='round'?null:rankingScope);morph($('#ranking-tabs'),segments('ranking',inRound?'round':r.scope,[...(g?[['round',`第 ${g.number} 局`]]:[]),['today',`今天加入 ${r.today} 人`],['all',`全部 ${r.all} 人`]]));
+ const rows=inRound?g.standings.map(x=>({...x,rank:x.place,note:(x.profit_cents<0?'賠 ':'賺 ')+dollars(Math.abs(x.profit_cents))})):r.rows.map(x=>({...x,note:dollars(x.equity_cents)}));
+ glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'今天還沒有人加入。'}</p>`))}
 function rankText(){const {rows}=rankingRows(state,null),me=rows.find(r=>r.is_me);return me?`第 ${me.rank} 名`:'—'}
 
 /** Start without registering: a name, or none, and one tap. Then the first purchase opens by itself. */
@@ -151,6 +141,7 @@ let newsReadyAt=0;
 function renderAdminNews(){
  const box=$('#admin-news');box.hidden=state.user?.role!=='admin';if(box.hidden)return;const c=current(),pair=(target,name)=>`<div class="admin-news-row"><b>${esc(name)}</b><button type="button" class="up" data-news="positive" data-news-target="${target}">好消息</button><button type="button" class="down" data-news="negative" data-news-target="${target}">壞消息</button></div>`;
  morph($('#admin-news-buttons'),(indexView||!c?'':pair(esc(c.symbol),c.name))+pair('all','全市場'));
+ morph($('#admin-round'),roundControls());$('#admin-round').querySelectorAll('button').forEach(x=>x.disabled=busy||!state.worker_online);
  const left=state.competition.lively_until?Math.ceil((Date.parse(state.competition.lively_until)-marketMs())/60000):0,on=left>0;
  morph($('#admin-lively'),`<b>展示模式${on?`：還有 ${left} 分鐘`:''}<small>${on?'消息變多、漲跌變大，時間到自動恢復':'讓 15 分鐘內看得到明顯漲跌，大盤平均漲約 4%'}</small></b><button type="button" class="${on?'':'primary'}" data-lively="${on?0:1}">${on?'結束':'開始 20 分鐘'}</button>`);$('#admin-lively button').disabled=busy||!state.worker_online;
  const wait=Math.ceil((newsReadyAt-Date.now())/1000);$('#admin-news-buttons').querySelectorAll('button').forEach(b=>b.disabled=busy||wait>0||!state.worker_online);$('#admin-news-wait').textContent=wait>0?`${wait} 秒後可以再發布`:on?'每則約漲或跌 3–5%':'每則約漲或跌 2–3%';

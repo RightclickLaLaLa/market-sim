@@ -12,7 +12,6 @@ const inWan=c=>{const v=Math.round((c||0)/100);return v>=10000?(v/10000).toFixed
 function ago(iso){const s=Math.max(0,(marketMs()-Date.parse(iso))/1000);return s<60?'剛剛':s<3600?Math.floor(s/60)+' 分鐘前':s<86400?Math.floor(s/3600)+' 小時前':Math.floor(s/86400)+' 天前'}
 /** The traders of this market and how each one decides (src/MarketBots.php). */
 const TRADERS={player:['玩家','你和其他人'],noise:['散戶','想到就買賣，每次一點點'],momentum:['追漲派','漲就追，跌就跑'],value:['撿便宜派','太便宜才買，太貴就賣'],panic:['膽小派','一有壞消息就先賣'],market_maker:['造市商','隨時收、隨時賣，大家才買得到']};
-const face=name=>{let h=0;for(const ch of name)h=(h*31+ch.codePointAt(0))%6;return `<i class="face f${h}" aria-hidden="true">${esc([...name][0]||'?')}</i>`};
 const isMe=name=>!!state.user&&state.user.name===name;
 /** A row of choices with a pill that slides to the chosen one. `attr` names the data attribute of its buttons. */
 const segments=(attr,now,list)=>`<div class="seg" role="group" data-css="--n:${list.length};--at:${list.findIndex(([k])=>k===now)}">${list.map(([k,label])=>`<button type="button" data-${attr}="${k}" aria-pressed="${k===now}">${label}</button>`).join('')}</div>`;

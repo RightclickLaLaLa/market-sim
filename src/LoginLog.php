@@ -37,6 +37,11 @@ final class LoginLog {
             'today'=>$count('SELECT COUNT(DISTINCT user_id) FROM login_log WHERE created_at>=?',$today),
             'logins'=>array_map(fn($r)=>['name'=>$r['name'],'kind'=>$r['kind'],'device'=>$r['device'],'at'=>$iso($r['created_at']),'last_seen_at'=>$iso($r['last_seen_at'])],$rows)];
     }
+    /** Names of the players on the site now, in the order they joined (public: the same names as on the leaderboard). */
+    public function present(DateTimeImmutable $now): array {
+        $q=$this->db->prepare('SELECT u.name FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.last_seen_at>=? AND u.is_demo=0 AND u.username IS NOT NULL ORDER BY u.id');
+        $q->execute([$this->stamp($now->modify('-'.self::ONLINE_SECONDS.' seconds'))]);return ['players'=>$q->fetchAll(PDO::FETCH_COLUMN)];
+    }
     public static function device(string $userAgent): string {
         return match(true){str_contains($userAgent,'iPhone')=>'iPhone',str_contains($userAgent,'iPad')=>'iPad',str_contains($userAgent,'Android')=>'Android',(bool)preg_match('/Windows|Macintosh|X11|CrOS/',$userAgent)=>'電腦',default=>'其他'};
     }

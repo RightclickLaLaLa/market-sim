@@ -9,6 +9,8 @@ try {
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService($hdb=gameDb()))->query($_GET,marketNow($hdb)));
     // Public company page: what the company does, its statements, and who holds and trades it.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='insight')gameReply(200,(new MarketSim\MarketInsight($idb=gameDb()))->read($_GET['symbol']??null,marketNow($idb)));
+    // The big screen (screen.php): who is on the site now.
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='players')gameReply(200,MarketSim\ResultCache::remember('players-'.strtolower((string)($pdb=gameDb())->query('SELECT DATABASE()')->fetchColumn()),2,fn()=>(new MarketSim\LoginLog($pdb))->present(utcNow())));
     // Public market analysis (aggregates only, no account data): OLAP reports over the star schema.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='analytics')gameReply(200,(new MarketSim\Warehouse(gameDb()))->report($_GET));
     // Data mining results are cached for a minute: they scan up to a day of orders and the page is public.
@@ -27,9 +29,10 @@ try {
         $seen=$userId!==null&&time()-(int)($_SESSION['seen']??0)>=MarketSim\LoginLog::SEEN_SECONDS;if($seen)$_SESSION['seen']=time();
         session_write_close();if($seen)(new MarketSim\LoginLog($db))->seen($userId,utcNow());
         $resource=$_GET['resource']??'';
-        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events','trades_csv','market_clock','logins'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
+        if(in_array($resource,['api_keys','api_activity','admin','admin_market_events','trades_csv','market_clock','logins','equity'],true)&&$userId===null)gameReply(401,['error'=>'請先註冊帳號並登入。','code'=>'not_logged_in']);
         if($resource==='admin_market_events')gameReply(200,['interventions'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->listAdmin($userId,marketNow($db))]);
         if($resource==='api_activity')gameReply(200,['activity'=>(new MarketSim\AgentAudit($db))->listOwn($userId)]);
+        if($resource==='equity')gameReply(200,(new MarketSim\EquityHistory($db))->read($userId,$_GET['range']??'today',marketNow($db)));
         if($resource==='bots')gameReply(200,['bots'=>gameService($db)->bots()]);
         if($resource==='trades_csv'){
             // Spreadsheet-friendly statement of the player's own executions (UTF-8 BOM so Excel keeps the Chinese text).
@@ -98,6 +101,10 @@ try {
     if($action==='admin_set_lively'){
         if(!is_bool($data['on']??null))gameReply(422,['error'=>'請指定開始或結束。']);
         gameReply(200,['ok'=>true,'lively_until'=>$game->setLively($userId,$data['on'],marketNow($db))]);
+    }
+    if($action==='admin_set_round'){
+        if(!array_key_exists('minutes',$data)||$data['minutes']!==null&&!is_int($data['minutes']))gameReply(422,['error'=>'請指定一局幾分鐘。','code'=>'invalid_round']);
+        $game->setRound($userId,$data['minutes'],marketNow($db),utcNow());gameReply(200,['ok'=>true]);
     }
     if($action==='admin_cancel_market_event'){
         if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))gameReply(422,['error'=>'請提供事件編號及終止原因。','code'=>'invalid_event']);

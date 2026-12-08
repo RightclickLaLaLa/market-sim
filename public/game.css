@@ -381,5 +381,5 @@ footer .text-button{font-size:12px;text-align:left}
 .admin-news{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.admin-news .panel-heading{flex-wrap:wrap}
 .admin-news-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
 .admin-news-row button{min-height:44px;padding-inline:16px}.admin-news-row button.up{border-color:var(--up);color:var(--up)}.admin-news-row button.down{border-color:var(--down);color:var(--down)}
-#admin-lively{grid-template-columns:minmax(0,1fr) auto}#admin-lively small{display:block;font-weight:400;color:var(--muted)}
+#admin-lively{grid-template-columns:minmax(0,1fr) auto}:is(#admin-lively,#admin-round) small{display:block;font-weight:400;color:var(--muted)}
 .login-log{max-height:300px;overflow-y:auto;margin-top:10px}.login-log td{white-space:nowrap}

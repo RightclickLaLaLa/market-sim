@@ -1,6 +1,4 @@
 /* Simple mode (2026-12-08): one calm white page, the map as the one loud thing, and water when a trade goes through. */
-@font-face{font-family:Barlow;src:url(vendor/barlow/barlow-Medium.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+24-25,U+2B-3A}
-@font-face{font-family:Barlow;src:url(vendor/barlow/barlow-SemiBold.woff2) format("woff2");font-weight:600 900;font-display:swap;unicode-range:U+24-25,U+2B-3A}
 body[data-mode=simple]{--font:Barlow,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--mono:var(--font);--bg:var(--surface);--top:var(--surface);--top-ink:var(--ink);--top-muted:var(--muted);--top-line:transparent;--buy:#d1303d;--sell:#0d8250;font-family:var(--font);font-size:15px;-webkit-tap-highlight-color:transparent}
 body[data-mode=simple] main{max-width:1120px;padding-top:8px}
 body[data-mode=simple] .panel{border:0;background:none;box-shadow:none;padding:0}
@@ -38,17 +36,6 @@ body[data-mode=simple] .panel-heading span{font-size:inherit;color:inherit}
 .hero small{display:block;font-size:14px;color:var(--muted)}
 .hero strong{display:block;font-size:46px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
 .hero p{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0 0;font-size:16px}.hero p a{color:var(--ink-2);font-weight:600}
-
-/* The map */
-.map{position:relative;height:400px;margin:0 -1.5px;--calm:#66758a}
-.tile,.tile:hover{--hue:var(--calm);position:absolute;border:0;background:none;padding:1.5px;border-radius:0;min-height:0;color:#fff;transition:transform .22s var(--ease)}
-.tile.rose{--hue:var(--buy)}.tile.fell{--hue:var(--sell)}
-.tile>span{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:1px;width:100%;height:100%;padding:10px 12px;border-radius:10px;overflow:hidden;text-align:left;background:color-mix(in oklab,var(--hue) var(--heat),var(--calm));transition:background .6s,filter .2s}
-.tile{container-type:size}.tile b{font-size:min(17px,17cqw);line-height:1.25;white-space:nowrap}.tile em{font-style:normal;font-weight:600;font-size:15px;opacity:.95}
-.tile.small>span{padding:7px 8px}.tile.small b{font-size:min(13.5px,17cqw)}.tile.small em{font-size:13px}
-.tile i{position:absolute;top:9px;right:9px;font-style:normal;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:rgba(255,255,255,.92);color:#122033}.tile:is(.small,.low) i{font-size:0;padding:0;width:9px;height:9px}
-.tile:active{transform:scale(.96)}@media (hover:hover){.tile:hover>span{filter:brightness(1.08)}}
-@media (prefers-color-scheme:dark){.map{--calm:#45536a}}
 
 /* Price, change and line */
 .s-head h2{font-size:24px}.s-head h2 small{font-size:14px;font-weight:500;color:var(--muted);margin-left:4px}

@@ -43,9 +43,9 @@
 - **首頁**（`#market`）：大盤、十家公司的色塊（漲紅跌綠，顏色越深漲跌越大）、剛剛誰買了什麼。點色塊會展開成公司頁。
 - **公司頁**（`#stock-RCAI`）：走勢線（標出最高、最低和自己的買賣點）、最近的消息、誰在買賣、持有最多的人、公司在做什麼、營收、獲利、本益比、股利、財務報表。底部固定「買進」「賣出」。
 - **下單**：滑桿選金額或股數，用市價 IOC，走同一套撮合、手續費與重送保護。成交後有浪潮動畫、持股名次和成就。
-- **我的、排行榜**：賺賠、成就、再賺多少就超過前一名。
+- **我的、排行榜**：總資產走勢線（滑動看各時間點）、每檔持股今天賺賠、成就、一局制與今日排行、再賺多少就超過前一名。
 
-程式：`public/simple.js`（首頁、公司頁、下單）、`public/company.js`（公司資料、財報、誰在買賣）、`public/simple-chart.js`（走勢線）、`public/motion.js`（數字滾動、浪潮、局部更新）、`public/simple.css`、`public/company.css`。數字字型是 Barlow（OFL 授權，`public/vendor/barlow/`）。
+程式：`public/parts.js`（共用熱力圖與頒獎台）、`public/simple.js`（首頁、公司頁、下單）、`public/company.js`（公司資料、財報、誰在買賣）、`public/simple-chart.js`（走勢線）、`public/round.js`／`public/round.css`（手機倒數條、頒獎台、總資產線）、`public/screen.php`／`public/screen.js`／`public/screen.css`（課堂投影大螢幕）、`public/motion.js`（數字滾動、浪潮、局部更新）、`public/simple.css`、`public/company.css`。數字字型是 Barlow（OFL 授權，`public/vendor/barlow/`）；QR code 是 qrcode-generator（MIT 授權，`public/vendor/qrcode/`）。
 
 **公司資料與誰在買賣**：`GET game-api.php?resource=insight&symbol=RCAI`（公開，快取 3 秒，`src/MarketInsight.php`），讀 `trade_fills`、`orders`、`positions` 和 `price_bars_1h`，只顯示排行榜上本來就公開的名字。代號給 `TIDE` 會回全市場的最新交易和最多人持有的股票。
 
@@ -60,6 +60,10 @@
 **展示模式**：平常 15 分鐘內一檔股票上下約 1%，課堂上看不出來。管理員在走勢圖下方按「開始 20 分鐘」後，消息改為每 20–45 秒一則、影響 3 倍，短期波動 4 倍，大盤 15 分鐘平均漲約 4%，時間到自動恢復（`competitions.lively_until`、`PriceModel::LIVELY_*`）。模擬 15 分鐘：一檔上下約 7%，約 7% 的股票收跌。每日漲跌停 ±10% 不變，所以同一天不要連開很多次。
 
 **發布消息按鈕**：管理員在首頁或公司頁的走勢圖下方可以對目前的公司或全市場發布「好消息」「壞消息」。每則是 60 秒的高強度事件（展示模式中 30 秒），本機實測約 70 秒漲 2%，對手反向約 1%；兩則間隔 30 秒、同時最多 3 則，紀錄在「事件管理」。展示流程見 [docs/30](docs/30-demo-runbook.md)。
+
+**課堂大螢幕與一局制**：`/screen.php` 給投影機用（免登入），顯示加入 QR code、海浪玩家大廳、比賽倒數、十家公司色塊與即時前 9 名，結束自動揭曉前三名頒獎台。管理員在手機「展示控制」按「3 分鐘」或「5 分鐘」即可開局，所有人從開局當下 0% 算起並同步開展示模式；時間到由 worker 結算名次並保留顯示 10 分鐘（`database/rounds.sql`、`src/Rounds.php`）。
+
+**總資產走勢線與持股今日賺賠**：worker 每 15 秒記錄在線玩家的總資產、每小時記錄所有玩家（`equity_points`、`src/EquityHistory.php`），供「我的」頁透過 `GET game-api.php?resource=equity` 畫出今天／全部的總資產曲線；每檔持股亦依今日參考價與當日買賣計算今日損益（`day_pnl_cents`）。
 
 **股票代號**：2026-12-08 起 NOVA 改為 **RCAI**（右鍵AI）、CHIP 改為 **YZAI**（元智AI）。`bin/setup.php` 讀 `config/market.php` 的 `renamed_symbols`，用 `src/SymbolRename.php` 在一筆交易內改掉所有資料表，改完跑一致性稽核，有差異就全部退回。
 
