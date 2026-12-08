@@ -3,7 +3,7 @@
    下單的算法（bookWalk、maxShares）簡單模式也在用。 */
 const reasonName={user_cancelled:'使用者撤單',maintenance_cover:'維持率不足，強制平倉',insufficient_cash:'可用資金不足',insufficient_margin:'保證金不足',insufficient_cash_at_fill:'成交時可用資金不足',insufficient_margin_at_fill:'成交時保證金不足',insufficient_shares:'現股可賣股數不足',insufficient_short:'空單可買回股數不足',insufficient_short_shares:'空單可買回股數不足',insufficient_collateral:'空單鎖定款不夠，找管理員處理',no_liquidity:'市場上沒有對手掛單',partial_no_liquidity:'對手掛單不夠，剩下的股數取消了',requote:'造市商更新報價',price_limit:'超出今日漲跌停',short_risk_error:'空單需管理員處理',cover_exceeds_locked_funds:'買回金額超出鎖定款',instruction_not_pending:'委託已不在委託簿上',expired_end_of_day:'ROD 當日有效，收盤後自動取消',fok_not_filled:'FOK 不能馬上全部成交，整筆取消',too_many_pending_orders:'同時最多保留 20 筆未成交委託',opposite_position_open:'同檔股票需先平倉反向部位'};
 const reasonText=r=>reasonName[r]||'委託停止了，看一下可用資金和交易規則', note=text=>text?`<small class="instruction-reason">${text}</small>`:'';
-const stock=x=>`${esc(x.company_name||x.name)} <small>${esc(x.symbol)}</small>`;
+const stock=x=>`${esc(x.company_name||x.name)} <small>${symTag(x)}</small>`;
 
 /* ---- 下單的算法（跟伺服器一樣，送出前先算給玩家看） ---- */
 const fee=amount=>Math.ceil(amount*399/1e6); // 手續費 0.0399%，無條件進位到分
@@ -68,7 +68,7 @@ function renderTicket(){
  $('#ticket-limit').placeholder=`每檔 ${price2(tickOf(c.price_cents))} 元`;
  $('#ticket-limit-wrap').hidden=type!=='limit';
  $('#ticket-submit').textContent=state.user?`檢查${sideName[side]}委託`:'登入或註冊後就能下單';
- $('#ticket-symbol').textContent=c.symbol+' '+c.name;
+ $('#ticket-symbol').textContent=symTag(c)+' '+c.name;
  $('#ticket-price').innerHTML=`<span>買價 <b class="down">${c.best_bid_cents?price2(c.best_bid_cents):'—'}</b></span><span>賣價 <b class="up">${c.best_ask_cents?price2(c.best_ask_cents):'—'}</b></span><small>今日漲跌停 ${price2(c.limit_down_cents)}–${price2(c.limit_up_cents)}</small>`;
  $('#ticket-type-help').textContent=(type==='limit'?'只在你指定的價格或更好時成交，':'照目前最好的價格成交，')+{ROD:'沒成交的掛到今天收盤。',IOC:'沒成交的直接取消。',FOK:'不能一次全部成交就整筆取消。'}[tif];
  $('#ticket-balances').innerHTML=pairs([opening(side)?['可用資金',money(freeCash())]:[side==='sell'?'現股可賣':'空單可買回',owns(c,side)+' 股']]);
@@ -87,7 +87,7 @@ $('#ticket-form').onsubmit=e=>{
  const c=current(),o=ticketOrder(),error=problem(c,o),{side,type,tif,q,price}=o;
  $('#ticket-error').textContent=error;if(error)return;
  const t=costOf(c,o);
- openTrade('確認委託',`<h3>${sideName[side]} ${esc(c.symbol)} ${esc(c.name)}</h3><dl>${pairs([['股數',q+' 股'],['委託種類',`${type==='limit'?'限價 '+money(price):'市價'} · ${tifName[tif]}`],[totalName[side],money(t.total)],...(t.hold!==t.total&&opening(side)?[['圈存金額',money(t.hold)]]:[])])}</dl><p>${outcome(o,t)}</p>`,'確認送出',{payload:orderPayload(c,o)})};
+ openTrade('確認委託',`<h3>${sideName[side]} ${symTag(c)} ${esc(c.name)}</h3><dl>${pairs([['股數',q+' 股'],['委託種類',`${type==='limit'?'限價 '+money(price):'市價'} · ${tifName[tif]}`],[totalName[side],money(t.total)],...(t.hold!==t.total&&opening(side)?[['圈存金額',money(t.hold)]]:[])])}</dl><p>${outcome(o,t)}</p>`,'確認送出',{payload:orderPayload(c,o)})};
 
 /** 持股旁的「賣出／買回」：直接在小視窗下單，不必離開頁面。 */
 function quickOrder(c,side){
@@ -100,7 +100,7 @@ function quickOrder(c,side){
   box.querySelector('.quick-note').textContent=ok?outcome(o,t):'';
   box.querySelector('.quick-estimate').innerHTML=!ok||!o.price?'':`${sell?'預估入帳':'預估支付'} <strong>${money(t.total)}</strong>（手續費約 ${money(t.fee)}）${gain===null?'':` · 預估已實現損益 <strong class="${tone(gain,'flat')}">${gain>=0?'+':''}${money(gain)}</strong>`}`};
  const part=b=>Math.max(1,Math.floor(max*b.dataset.quickFraction));
- openTrade(`${sideName[side]} ${c.symbol} ${c.name}`,`<div class="quick-order"><dl class="quick-facts">${pairs([[sell?'可賣':'可買回',max+' 股'],[sell?'平均成本':'平均放空價',avg?price2(avg):'—'],[sell?'最佳買價':'最佳賣價',best?price2(best):'—'],['漲跌停',price2(c.limit_down_cents)+'–'+price2(c.limit_up_cents)]])}</dl>
+ openTrade(`${sideName[side]} ${symTag(c)} ${c.name}`,`<div class="quick-order"><dl class="quick-facts">${pairs([[sell?'可賣':'可買回',max+' 股'],[sell?'平均成本':'平均放空價',avg?price2(avg):'—'],[sell?'最佳買價':'最佳賣價',best?price2(best):'—'],['漲跌停',price2(c.limit_down_cents)+'–'+price2(c.limit_up_cents)]])}</dl>
   <fieldset class="quick-qty"><legend>股數</legend><div class="quick-presets">${[[1,'全部'],[.5,'一半'],[.25,'1/4']].map(([f,l])=>`<button type="button" data-quick-fraction="${f}">${l}</button>`).join('')}</div><input id="quick-quantity" type="number" inputmode="numeric" min="1" max="${max}" value="${max}" aria-label="股數"></fieldset>
   <fieldset class="quick-type"><legend>委託種類</legend><label><input type="radio" name="quick-type" value="market" checked> 市價</label><label><input type="radio" name="quick-type" value="limit"> 限價</label><input id="quick-limit" type="text" inputmode="decimal" value="${best?price2(best):''}" aria-label="限價（元）" hidden><label class="quick-tif">有效期別 <select id="quick-tif">${Object.entries(tifName).map(([k,v])=>`<option value="${k}"${k==='IOC'?' selected':''}>${v}</option>`).join('')}</select></label></fieldset>
   <p class="quick-estimate" aria-live="polite"></p><p class="quick-note"></p></div>`,`確認${sideName[side]}`,{prepare(){const o=read(),error=problem(c,o);if(!error)trade.payload=orderPayload(c,o);return error}},'取消');
@@ -112,8 +112,8 @@ const quoteHead=(name,sub,cents,bps,ref,extra='')=>`<div class="detail-head"><di
 let lastPrices={};
 function renderCompanies(){
  const word=$('#stock-filter').value.trim().toLowerCase(),ix=state.market_index,row=(key,on,name,sub,cents,bps)=>`<button class="company-row ${key?'':'index-row'}" data-key="${key||'index'}" ${key&&`data-symbol="${key}"`} aria-pressed="${on}"><span><strong>${esc(name)}</strong><small>${esc(sub)}</small></span><span class="quote"><b>${price2(cents)}</b>${change((bps||0)/100)}</span></button>`;
- const list=state.companies.filter(c=>(c.name+c.symbol+c.sector).toLowerCase().includes(word));
- morph($('#companies'),(ix&&!word?row('',indexView,'大盤',ix.name,ix.value_cents,ix.day_change_bps):'')+list.map(c=>row(c.symbol,!indexView&&c.symbol===selected,c.name,c.symbol,c.price_cents,c.day_change_bps)).join('')||'<p class="empty">找不到這檔股票。</p>');
+ const list=state.companies.filter(c=>(c.name+c.symbol+(c.ticker||'')+c.sector).toLowerCase().includes(word));
+ morph($('#companies'),(ix&&!word?row('',indexView,'大盤',ix.name,ix.value_cents,ix.day_change_bps):'')+list.map(c=>row(c.symbol,!indexView&&c.symbol===selected,c.name,symTag(c),c.price_cents,c.day_change_bps)).join('')||'<p class="empty">找不到這檔股票。</p>');
  for(const c of list){
   const v=c.price_cents-(lastPrices[c.symbol]??c.price_cents),side=tone(v);lastPrices[c.symbol]=c.price_cents;
   if(v&&!calm.matches)$(`.company-row[data-symbol="${c.symbol}"] b`)?.animate([{background:`var(--${side}-soft)`,color:`var(--${side})`},{}],1000)}}
@@ -127,7 +127,7 @@ function renderIndex(s,ix){
  morph($('#index-parts-body'),table(['股票','權重','今日'],[...s.companies].sort((a,b)=>weight(b)-weight(a)).map(c=>[esc(c.name),(weight(c)/100).toFixed(1)+'%',change((c.day_change_bps||0)/100)]))+'<p class="muted book-hint">十家公司按市值（股數 × 股價）加權，開市時是 1000 點。</p>')}
 function renderStock(s,c){
  const rival=s.companies.find(x=>x.symbol===c.rival_symbol);
- morph($('#company-detail'),quoteHead(c.name,c.symbol+' · '+c.sector,c.price_cents,c.day_change_bps,c.reference_cents));
+ morph($('#company-detail'),quoteHead(c.name,symTag(c)+' · '+c.sector,c.price_cents,c.day_change_bps,c.reference_cents));
  morph($('#company-info-body'),`<dl class="profile">${pairs([['今日漲跌停',price2(c.limit_down_cents)+' – '+price2(c.limit_up_cents)],['市值',inYi(c.market_cap_cents)],['發行股數',(c.shares_outstanding/1e8).toFixed(1)+' 億股'],['占大盤權重',((c.index_weight_bps||0)/100).toFixed(1)+'%'],['波動程度',esc(c.volatility_label||'中')]])}</dl>${rival?`<p class="rival-note">競爭對手：${esc(rival.name)}（${esc(rival.symbol)}）。兩家搶同一批客戶，${esc(rival.name)}出好消息時${esc(c.name)}會小跌，出壞消息時會小漲，幅度約一半。</p>`:''}`);
  renderBook(c)}
 const newsName=v=>`<span class="sentiment ${tone(v)}">${v>0?'利多':v<0?'利空':'中性'}</span>`;
@@ -155,7 +155,7 @@ function renderAdvanced(s){
  $('#book-section').hidden=$('#company-info').hidden=!!ix;$('#index-parts').hidden=!ix;
  ix?renderIndex(s,ix):renderStock(s,c);
  morph($('#related-events'),newsHTML(s.events.filter(e=>ix?e.scope==='market':(e.affected_symbols||[]).includes(c.symbol)).slice(0,5),ix?null:c.symbol));
- morph($('#trade-tape'),table(['時間','股票','價格','股數','買方 → 賣方'],(s.trades||[]).slice(0,15).map(f=>[time(f.at),esc(f.symbol),`<span class="${f.taker_side==='buy'?'up':'down'}">${price2(f.price_cents)}</span>`,count(f.quantity),`<span class="parties">${party(f.buyer,f.buyer_is_bot)} → ${party(f.seller,f.seller_is_bot)}</span>`]),'還沒有成交。'));
+ morph($('#trade-tape'),table(['時間','股票','價格','股數','買方 → 賣方'],(s.trades||[]).slice(0,15).map(f=>[time(f.at),symTag(f.symbol),`<span class="${f.taker_side==='buy'?'up':'down'}">${price2(f.price_cents)}</span>`,count(f.quantity),`<span class="parties">${party(f.buyer,f.buyer_is_bot)} → ${party(f.seller,f.seller_is_bot)}</span>`]),'還沒有成交。'));
  morph($('#ranking'),table(['排名','參賽者','總資產','額外發放','報酬率'],s.leaderboard.map(r=>[r.rank,esc(r.name),money(r.equity_cents),money(r.grants_cents),change(r.return_pct)]),'還沒有人參加。',i=>s.leaderboard[i].is_me?'me':''));
  $('#market-summary').hidden=!p;
  if(p)morph($('#market-summary'),pairs([...cash,['報酬率',pct(p.return_pct)],['排名',p.rank||'—']],['small','strong']));

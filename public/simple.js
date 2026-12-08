@@ -34,7 +34,7 @@ function rankText(p){
 let reading=null; // 手指在股價線上指到的時間點
 function renderSimpleHead(s){
  const ix=indexView&&s.market_index,c=current(),q=ix||c,now=ix?ix.value_cents:c.price_cents,r=reading||historyChart.summary()||{change:(q.day_change_bps||0)/100,difference:(now-q.reference_cents)/100,when:'今天'},v=r.difference;
- morph($('#company-detail'),`<div class="s-head" data-key="${q.symbol}"><h2>${ix?'大盤 <small>十家公司合在一起</small>':`${esc(c.name)} <small>${c.symbol}</small>`}</h2><strong class="s-price" ${reading?'data-still="1"':''} data-roll="${reading?reading.price.toFixed(2):price2(now)}"></strong><p class="s-change"><b class="${tone(v,'flat')}">${v>0?'▲':v<0?'▼':''} ${Math.abs(v).toFixed(2)}（${Math.abs(r.change).toFixed(2)}%）</b> ${r.when}</p></div>`);
+ morph($('#company-detail'),`<div class="s-head" data-key="${q.symbol}"><h2>${ix?'大盤 <small>全市場加權指數</small>':`${esc(c.name)} <small>${symTag(c)}</small>`}</h2><strong class="s-price" ${reading?'data-still="1"':''} data-roll="${reading?reading.price.toFixed(2):price2(now)}"></strong><p class="s-change"><b class="${tone(v,'flat')}">${v>0?'▲':v<0?'▼':''} ${Math.abs(v).toFixed(2)}（${Math.abs(r.change).toFixed(2)}%）</b> ${r.when}</p></div>`);
  if(!ix)morph($('#mini'),`<b>${esc(c.name)}</b><span class="${tone(c.day_change_bps)}">${price2(c.price_cents)}</span>`)} // 往下捲時頂端顯示股價
 const simpleNews=(events,symbol)=>events.length?`<ul class="s-news">${events.map(e=>{
  const {v,rival}=newsFor(e,symbol),about=!symbol&&e.scope==='company'&&e.affected_symbols?.[0],title=esc(e.title);

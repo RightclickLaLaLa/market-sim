@@ -29,7 +29,9 @@ const csrf=()=>({'X-CSRF-Token':$('meta[name="csrf-token"]').content});
 const post=payload=>server('',{method:'POST',headers:{'Content-Type':'application/json',...csrf()},body:JSON.stringify(payload)});
 
 /** 頭像：預設圖片、自己上傳的圖片，或名字的第一個字。 */
-const AVATARS=[['classic','帥哥','classic.jpg'],['didi','弟弟','didi.jpg'],['gushen','股神','gushen.jpg'],['firefly','流螢','firefly.jpg'],['aha2','啊哈★','aha2.jpg'],['claude','Claude','claude.svg']];
+const AVATARS=[['classic','帥哥','classic.jpg'],['didi','弟弟','didi.jpg'],['gege','哥哥','gege.jpg'],['gushen','股神','gushen.jpg'],['laoren','老人','laoren.jpg'],['firefly','流螢','firefly.jpg'],['aha2','啊哈★','aha2.jpg'],['claude','Claude','claude.svg']];
+/** 顯示用英文代號（若未設 ticker 就用 symbol）。 */
+const symTag=x=>{const s=typeof x==='string'?x:x?.symbol||'';return esc((typeof x==='object'&&x?.ticker)||state?.companies?.find(c=>c.symbol===s)?.ticker||s)};
 function face(name,avatar){
  const [kind,id]=(avatar||'').split(':'),file=kind==='p'&&AVATARS.find(a=>a[0]===id)?.[2],url=file?'avatars/presets/'+file:kind==='u'?'avatar.php?id='+id:'';
  if(url)return `<img class="face" src="${esc(url)}" alt="" loading="lazy">`;

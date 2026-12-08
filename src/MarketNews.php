@@ -50,7 +50,8 @@ final class TemplateEventProvider implements EventProvider {
         $scope ??= $this->weighted(['market' => 3, 'sector' => 7, 'company' => 10]);
         $sentiment ??= $this->weighted(['positive' => 9, 'negative' => 9, 'neutral' => 2]);
         if (!isset($this->market['templates'][$scope][$sentiment])) throw new \InvalidArgumentException('不支援的事件範圍或方向。');
-        $target = match ($scope) { 'market' => 'all', 'sector' => $this->pick(array_keys($this->market['sectors'])), 'company' => $this->pick(array_keys($this->market['companies'])) };
+        $nonEtfs = array_keys(array_filter($this->market['companies'], fn($c) => empty($c['etf'])));
+        $target = match ($scope) { 'market' => 'all', 'sector' => $this->pick(array_keys($this->market['sectors'])), 'company' => $this->pick($nonEtfs ?: array_keys($this->market['companies'])) };
         $strength = $sentiment === 'neutral' ? 'none' : $this->weighted(['low' => 11, 'medium' => 7, 'high' => 2]);
 
         $titles = $this->market['templates'][$scope][$sentiment];

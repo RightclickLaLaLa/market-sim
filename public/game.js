@@ -49,7 +49,7 @@ function render(){
  $('#onboarding').hidden=!me||!!s.membership;$('#guest-trade').hidden=!!me;
  document.body.toggleAttribute('data-admin',admin);
  for(const page of ['admin','market-events']){$(`#${page}-nav`).hidden=$(`#${page}-private`).hidden=!admin;$(`#${page}-denied`).hidden=admin}
- morph($('#ticket-stock'),s.companies.map(c=>`<option value="${c.symbol}">${c.symbol} ${esc(c.name)}</option>`).join(''));$('#ticket-stock').value=selected;
+ morph($('#ticket-stock'),s.companies.map(c=>`<option value="${c.symbol}">${symTag(c)} ${esc(c.name)}</option>`).join(''));$('#ticket-stock').value=selected;
  renderChart(s,c,indexView&&s.market_index);
  simpleMode?renderSimple(s):renderAdvanced(s);
  renderRound();renderAdminNews();renderInsight();renderKeys();addEvents(s.events);renderPending();
