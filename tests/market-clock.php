@@ -52,7 +52,7 @@ ok($iso(MarketClock::now($db,$Rr))===$iso($Rs),'fixture: market time at 23:50 Ta
 $game->tick($Rs);
 $sym=$game->snapshot(null,$Rs)['companies'][1]['symbol'];$P=(int)$val("SELECT price_cents FROM prices WHERE symbol='$sym' ORDER BY batch_id DESC LIMIT 1");
 bookClear($db,$Rs);bookAt($db,$sym,MarketRules::floorTick($P)-5*MarketRules::tick($P),null,$Rs);
-$rod=$game->order($player,['symbol'=>$sym,'side'=>'buy','quantity'=>3,'order_type'=>'limit','limit_price_cents'=>MarketRules::floorTick($P)-10*MarketRules::tick($P),'idempotency_key'=>'clock-rod-1'],$Rs);
+$rod=$game->order($player,['symbol'=>$sym,'side'=>'buy','quantity'=>3,'order_type'=>'limit','limit_price_cents'=>MarketRules::floorTick(intdiv($P*91,100)),'idempotency_key'=>'clock-rod-1'],$Rs);
 ok($rod['status']==='pending'&&$val("SELECT created_at FROM trade_instructions WHERE id=".$rod['instruction_id'])==='2026-11-17 15:50:00','the order carries market time');
 MarketClock::setRate($db,$admin,60,'cross the day',$Rr);
 // A strong news item active only between two batches (market 15:50:20-15:50:40): with one model step per batch it
@@ -80,7 +80,7 @@ ok(abs($ratio/(1+$news)-1)<0.001,sprintf('news between batches moved the anchor 
 // Taipei day boundary on market time: new reference, ROD expired, liveness scaled.
 ok((int)$val("SELECT COUNT(*) FROM daily_reference WHERE trade_date='2026-11-18'")>0,'daily reference of 2026-11-18 written at market midnight');
 $m=$db->row('SELECT status,reason,reserved_cash_cents FROM trade_instructions WHERE id='.$rod['instruction_id']);
-ok($m['status']==='cancelled'&&$m['reason']==='expired_end_of_day'&&(int)$m['reserved_cash_cents']===0,'ROD from the previous market day expired');
+ok($m['status']==='cancelled'&&$m['reason']==='expired_end_of_day'&&(int)$m['reserved_cash_cents']===0,'ROD from the previous market day expired: '.json_encode($m)." $sym");
 $band=(new MarketSim\TradingEngine($db,marketConfig()))->band($sym,$t('2026-11-17T16:05:00Z'));
 $ref=(int)$val("SELECT ref_cents FROM daily_reference WHERE symbol='$sym' AND trade_date='2026-11-18'");
 ok($band['high']===MarketRules::band($ref)[1],'the new day band comes from the new reference');
