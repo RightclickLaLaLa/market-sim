@@ -44,3 +44,22 @@ function webSessionOptions(): array {
     return ['cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'use_strict_mode' => true, 'cookie_lifetime' => 2592000, 'gc_maxlifetime' => 2592000,
         'cookie_secure' => ($_SERVER['HTTPS'] ?? '') === 'on' || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'];
 }
+
+/** 每個網頁都要的安全標頭；$csp 是這一頁額外允許的來源，其他只能載入本站的檔案。 */
+function pageHeaders(string $csp = "form-action 'self'"): void {
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Link: ' . MarketSim\AgentDiscovery::linkHeader());
+    header("Content-Security-Policy: default-src 'self'; base-uri 'none'; frame-ancestors 'none'; $csp");
+}
+
+/** 載入 CSS 和 JS；網址帶檔案時間，更新後瀏覽器才不會用舊的。 */
+function assets(string ...$files): string {
+    $html = '<link rel="icon" href="favicon.svg" type="image/svg+xml">';
+    foreach ($files as $file) {
+        $url = $file . '?v=' . filemtime(dirname(__DIR__) . "/public/$file");
+        $html .= str_ends_with($file, '.css') ? "<link rel=\"stylesheet\" href=\"$url\">" : "<script src=\"$url\" defer></script>";
+    }
+    return $html;
+}
