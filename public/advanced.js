@@ -154,7 +154,7 @@ function renderAdvanced(s){
  renderCompanies();
  $('#book-section').hidden=$('#company-info').hidden=!!ix;$('#index-parts').hidden=!ix;
  ix?renderIndex(s,ix):renderStock(s,c);
- morph($('#related-events'),newsHTML(s.events.filter(e=>ix?e.scope==='market':(e.affected_symbols||[]).includes(c.symbol)).slice(0,5),ix?null:c.symbol));
+ if($('#related-events'))morph($('#related-events'),newsHTML(s.events.filter(e=>ix?e.scope==='market':(e.affected_symbols||[]).includes(c.symbol)).slice(0,5),ix?null:c.symbol));
  morph($('#trade-tape'),table(['時間','股票','價格','股數','買方 → 賣方'],(s.trades||[]).slice(0,15).map(f=>[time(f.at),symTag(f.symbol),`<span class="${f.taker_side==='buy'?'up':'down'}">${price2(f.price_cents)}</span>`,count(f.quantity),`<span class="parties">${party(f.buyer,f.buyer_is_bot)} → ${party(f.seller,f.seller_is_bot)}</span>`]),'還沒有成交。'));
  morph($('#ranking'),table(['排名','參賽者','總資產','報酬率'],s.leaderboard.map(r=>[r.rank,`<span class="rank-player">${face(r.name,r.avatar)}<b>${r.is_me?'你':esc(r.name)}</b></span>`,money(r.equity_cents),change(r.return_pct)]),'還沒有人參加。',i=>s.leaderboard[i].is_me?'me':''));
  $('#market-summary').hidden=!p;

@@ -125,8 +125,8 @@ footer{display:flex;justify-content:space-between;gap:12px;color:var(--muted);fo
 .breadth{display:block;margin-top:4px}
 .chart-wrap{margin-top:8px;min-height:240px}
 
-/* 五檔、成分股、消息 */
-.below-chart{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;border-top:1px solid var(--line);padding-top:14px;margin-top:12px}
+/* 五檔、成分股 */
+.below-chart{display:block;border-top:1px solid var(--line);padding-top:14px;margin-top:12px}
 .book{font-family:var(--mono);white-space:nowrap}
 .book th{font:600 11px var(--font);padding:3px 8px}
 .book th:last-child{text-align:right}

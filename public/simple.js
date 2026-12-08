@@ -14,7 +14,7 @@ const holding=c=>longs().find(x=>x.symbol===c?.symbol), shorting=c=>shorts().fin
 function renderSimple(s){
  const p=s.portfolio,c=current();
  renderSimpleHead(s);
- morph($('#related-events'),simpleNews(s.events.filter(e=>indexView||(e.affected_symbols||[]).includes(c.symbol)).slice(0,3),indexView?null:c.symbol));
+ if($('#related-events'))morph($('#related-events'),simpleNews(s.events.filter(e=>indexView||(e.affected_symbols||[]).includes(c.symbol)).slice(0,3),indexView?null:c.symbol));
  $('#home-top').hidden=!indexView;
  if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)),new Set(shorts().map(x=>x.symbol)))}</div>`);
  renderSimpleTrade(c,p);renderAccount();renderRanking(s);
@@ -195,7 +195,7 @@ function announceNews(events){
  const fresh=seenNews?events.filter(e=>!seenNews.has(e.id)&&e.sentiment!=='neutral'):[];seenNews=new Set([...(seenNews||[]),...events.map(e=>e.id)]);
  if(!fresh.length||!quiet())return;
  const about=e=>e.scope==='company'?e.target_id:null,mine=e=>longs().some(x=>x.symbol===about(e))||shorts().some(x=>x.symbol===about(e)),e=fresh.find(mine)||fresh.find(x=>!indexView&&about(x)===selected)||fresh.find(x=>x.scope==='market');
- if(e)notify((mine(e)?'你的股票，':'')+e.title,{tone:e.sentiment==='positive'?'up':'down',to:about(e)?'#stock-'+about(e):'#events'})}
+ if(e)notify((mine(e)?'你的股票，':'')+e.title,{tone:e.sentiment==='positive'?'up':'down',to:about(e)?'#stock-'+about(e):'#market'})}
 
 /* ---- 點擊 ---- */
 on('[data-ranking]',b=>{rankingScope=b.dataset.ranking;render()});
