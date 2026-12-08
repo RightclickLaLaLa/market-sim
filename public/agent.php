@@ -29,7 +29,7 @@ $prompt = static fn(string $id, string $name, string $text, int $rows): string =
 <p id="copy-url-status" class="copy-status" role="status"></p>
 <ol class="agent-steps">
  <li><strong>貼上網址</strong><p>在你的 AI 工具裡找到「連接器」或「MCP」設定，新增一個並貼上上面這串網址（不知道在哪看下方<a href="#clients">各工具貼法</a>）。</p></li>
- <li><strong>登入並按「允許」</strong><p>瀏覽器會自動跳出潮汐市場授權頁。登入後選「只能查看」或「查看與交易」，按「允許」就好。還沒建密碼帳號的話先<a href="./?auth=register">點這裡註冊</a>。</p></li>
+ <li><strong>登入並按「允許」</strong><p>瀏覽器會自動跳出潮汐市場授權頁。選「只能查看」或「查看與交易」，按「允許」就好。在同一個瀏覽器玩的人不用再登入；換了瀏覽器才需要密碼帳號（<a href="./?auth=register">另外註冊一個</a>）。</p></li>
  <li><strong>直接跟 AI 聊天</strong><p>回到 AI 對話框打字就能查行情或下單，不想用了隨時去<a href="./#api-keys">管理金鑰</a>一鍵撤銷。</p></li>
 </ol>
 </section>

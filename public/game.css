@@ -221,6 +221,7 @@ td button{min-height:30px;padding:3px 10px;font-size:12px}
 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0 18px}
 .summary>div{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px}
 .summary strong{display:block;font-family:var(--mono);font-size:18px;margin-top:2px}
+@media (max-width:600px){.summary strong{font-size:15px}#portfolio td{white-space:nowrap;padding-inline:6px}#portfolio :is(th,td):nth-child(4){display:none}}
 #portfolio h3,.key-list-heading{margin:22px 0 10px}
 .view>h2,.view.panel>h2{margin-bottom:10px}
 .key-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -236,7 +237,7 @@ td button{min-height:30px;padding:3px 10px;font-size:12px}
 dialog{border:1px solid var(--line);border-radius:14px;padding:20px;width:min(460px,calc(100vw - 24px));background:var(--surface);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.25)}
 dialog::backdrop{background:rgba(8,14,22,.55);backdrop-filter:blur(2px)}
 .dialog-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
-.dialog-heading button{border:0;background:none;min-height:32px;padding:4px 8px;font-size:16px}
+.dialog-heading button{border:0;background:none;min-height:44px;min-width:44px;padding:4px 8px;font-size:16px}
 #trade-review h3{font-size:17px;margin-bottom:8px}
 #trade-review dl{background:var(--surface-2);border-radius:var(--radius-sm);padding:10px 12px;margin:0 0 10px}
 #trade-review p{font-size:12px;color:var(--muted)}
@@ -357,7 +358,7 @@ a.button{display:inline-flex;align-items:center;justify-content:center;padding:8
 /* 兩種模式：只顯示其中一種的東西（簡單模式的樣子在 simple.css） */
 body[data-mode=simple] .advanced-only,body[data-mode=advanced] .simple-only{display:none!important}
 .mode-toggle{display:flex;flex:none;padding:2px;border:1px solid var(--top-line);border-radius:8px}
-.mode-toggle button{background:transparent;border:0;color:var(--top-muted);min-height:28px;padding:2px 10px;font-size:13px;font-weight:600;border-radius:6px;white-space:nowrap}
+.mode-toggle button{background:transparent;border:0;color:var(--top-muted);min-height:38px;padding:2px 10px;font-size:13px;font-weight:600;border-radius:6px;white-space:nowrap}
 .mode-toggle button:hover{color:var(--top-ink)}
 .mode-toggle button[aria-pressed=true]{background:rgba(255,255,255,.1);color:var(--top-ink);cursor:default}
 body[data-mode=simple] .mode-toggle{margin-left:auto;border-color:var(--line)}

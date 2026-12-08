@@ -40,8 +40,7 @@ const shownSymbol=()=>indexView?state.market_index?.symbol:selected;
 /* ---- 畫面 ---- */
 function render(){
  const s=state,c=current(),me=s.user,admin=me?.role==='admin';
- $('#competition-name').textContent=s.competition.name;
- $('#competition-context').textContent=s.competition.name+' · '+(s.competition.ends_at?'截止 '+date(s.competition.ends_at):'不限期');
+ $('#competition-context').textContent=s.competition.ends_at?'截止 '+date(s.competition.ends_at):'';
  $('#competition-closed').hidden=s.competition.status==='active';
  $('#company-count').textContent=s.companies.length+' 檔';
  morph($('#account'),simpleMode?me?`<a href="#portfolio">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a>`:'<button type="button" class="start-top" data-start="login">開始玩</button>'
@@ -88,7 +87,8 @@ function route(){
  if(stock)selectStock(stock);else if(simpleMode)indexView=true;
  body.view=view;body.page=view==='market'?indexView?'home':'stock':view;
  $$('.view').forEach(v=>v.hidden=v.id!==view);
- $$('nav a').forEach(a=>{const here=a.hash==='#'+view;markPage(a,here);if(here)$('#page-title').textContent=a.textContent});
+ $$('nav a').forEach(a=>markPage(a,a.hash==='#'+view));
+ $('#page-title').textContent=($(`nav a[href="#${view}"]`)||$(`#${view} h2`))?.textContent||'行情';
  showMobile({portfolio:'account',leaderboard:simpleMode?'ranking':'',market:body.mobile==='trade'?'trade':'market'}[view]||'');
  loadPage()}
 /** 顯示網址的頁面。from 是點到的格子，會長大變成那家公司，返回時再縮回去。 */
@@ -103,7 +103,7 @@ function go(from=null,instant=false){
 function visit(hash,from=null){if((location.hash||'#market')===hash){scrollTo({top:0,behavior:'smooth'});return}history.pushState({inside:true},'',hash);go(from)}
 const markPage=(e,here)=>here?e.setAttribute('aria-current','page'):e.removeAttribute('aria-current');
 function showMobile(mode){document.body.dataset.mobile=mode;$$('button[data-mobile]').forEach(b=>markPage(b,b.dataset.mobile===mode))}
-function setMobile(mode){const hash={account:'#portfolio',ranking:'#leaderboard'}[mode]||'#market';if(simpleMode)visit(hash);else{showMobile(mode);location.hash=hash;scrollTo(0,0)}}
+function setMobile(mode){const hash={account:'#portfolio',ranking:'#leaderboard'}[mode]||'#market';if(simpleMode)visit(hash);else{showMobile(mode);location.hash=hash;scrollTo(0,0);requestAnimationFrame(()=>scrollTo(0,0))}}
 on('button[data-mobile]',b=>setMobile(b.dataset.mobile));
 if(simpleMode){
  history.scrollRestoration='manual';

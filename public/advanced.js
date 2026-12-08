@@ -69,7 +69,7 @@ function renderTicket(){
  $('#ticket-limit-wrap').hidden=type!=='limit';
  $('#ticket-submit').textContent=state.user?`檢查${sideName[side]}委託`:'登入或註冊後就能下單';
  $('#ticket-symbol').textContent=symTag(c)+' '+c.name;
- $('#ticket-price').innerHTML=`<span>買價 <b class="down">${c.best_bid_cents?price2(c.best_bid_cents):'—'}</b></span><span>賣價 <b class="up">${c.best_ask_cents?price2(c.best_ask_cents):'—'}</b></span><small>今日漲跌停 ${price2(c.limit_down_cents)}–${price2(c.limit_up_cents)}</small>`;
+ $('#ticket-price').innerHTML=`<span>現在賣可拿 <b class="down">${c.best_bid_cents?price2(c.best_bid_cents):'—'}</b></span><span>現在買要付 <b class="up">${c.best_ask_cents?price2(c.best_ask_cents):'—'}</b></span><small>今日漲跌停 ${price2(c.limit_down_cents)}–${price2(c.limit_up_cents)}</small>`;
  $('#ticket-type-help').textContent=(type==='limit'?'只在你指定的價格或更好時成交，':'照目前最好的價格成交，')+{ROD:'沒成交的掛到今天收盤。',IOC:'沒成交的直接取消。',FOK:'不能一次全部成交就整筆取消。'}[tif];
  $('#ticket-balances').innerHTML=pairs([opening(side)?['可用資金',money(freeCash())]:[side==='sell'?'現股可賣':'空單可買回',owns(c,side)+' 股']]);
  const held=type==='market'&&t.rest&&tif==='ROD'&&opening(side);
@@ -160,7 +160,7 @@ function renderAdvanced(s){
  $('#market-summary').hidden=!p;
  if(p)morph($('#market-summary'),pairs([...cash,['報酬率',pct(p.return_pct)],['排名',p.rank||'—']],['small','strong']));
  morph($('#portfolio-content'),!p?'<h2>取個名字就能進場</h2><p>不用設密碼、挑個頭像就能開始下單。</p><p><button type="button" class="primary" data-start="login">免密碼開始玩</button> <a href="?auth=login&amp;mode=password">密碼登入</a></p>'
-  :`<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div><h2>資產總覽</h2><div class="summary">${pairs([...cash,['空單鎖定款',money(p.short_collateral_cents)],['空單負債',money(p.short_liability_cents)]],['small','strong'])}</div><h3>持股</h3>${holdingsHTML(p)}`);
+  :`<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div><h2>資產總覽</h2><div class="summary">${pairs([...cash,...p.short_collateral_cents||p.short_liability_cents?[['空單鎖定款',money(p.short_collateral_cents)],['空單負債',money(p.short_liability_cents)]]:[]],['small','strong'])}</div><h3>持股</h3>${holdingsHTML(p)}`);
  renderInstructions();
  morph($('#executions-content'),(s.user?'<p class="csv-link"><a href="game-api.php?resource=trades_csv" download>下載全部成交明細（CSV）</a></p>':'')+table(['時間','股票','方向','股數','成交價','金額','手續費'],s.orders.map(o=>[date(o.created_at),stock(o),sideName[o.side]+(o.source?.endsWith('_cover')?'（強制平倉）':''),o.quantity,money(o.price_cents),money(o.amount_cents),money(o.fee_cents)]),'還沒有成交。'));
  morph($('#holdings-content'),holdingsHTML(p));

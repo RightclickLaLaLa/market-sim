@@ -16,7 +16,7 @@ function renderSimple(s){
  renderSimpleHead(s);
  if($('#related-events'))morph($('#related-events'),simpleNews(s.events.filter(e=>indexView||(e.affected_symbols||[]).includes(c.symbol)).slice(0,3),indexView?null:c.symbol));
  $('#home-top').hidden=!indexView;
- if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)),new Set(shorts().map(x=>x.symbol)))}</div>`);
+ if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<p class="fine map-help">點公司就能買賣。紅漲綠跌是近 15 分鐘，格子大＝公司大。</p><div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)),new Set(shorts().map(x=>x.symbol)))}</div>`);
  renderSimpleTrade(c,p);renderAccount();renderRanking(s);
  announceNews(s.events);cheer()}
 
@@ -28,6 +28,7 @@ function heroHTML(p,at=null){
  return `<div class="hero"><small>${at?shortTime(at.t):'我的總資產'}</small><strong ${at?'data-still="1"':''} data-roll="${dollars(total)}"></strong><p>${gain(total-p.invested_cents,p.invested_cents)}${racing?'':`<a href="#leaderboard">${rankText(p)}</a>`}</p></div>`}
 /** 第幾名，還差多少可以超過前一名。 */
 function rankText(p){
+ if(!state.orders.length)return '看排行榜';
  const {rows,me}=rankingRows(state,null);if(!me)return '—';
  const ahead=rows.filter(r=>r.rank<me.rank).at(-1),behind=rows.find(r=>r.rank>me.rank),gap=x=>'$'+count(Math.ceil(Math.abs(x.return_pct-me.return_pct)*p.invested_cents/1e4)+1);
  return `第 ${me.rank} 名`+(ahead?`，再賺 ${gap(ahead)} 超過 ${esc(ahead.name)}`:behind?`，領先 ${esc(behind.name)} ${gap(behind)}`:'')}
@@ -47,7 +48,7 @@ function renderSimpleTrade(c,p){
  box.hidden=!!p&&indexView;
  morph(box,!state.user?start('data-start="buy"','開始玩'):!p?start('data-action="join"','加入競賽')
   :own(h,'我有',h&&'買價 '+price2(h.cost_basis_cents/h.quantity),h?.margin_cents||h?.cost_basis_cents)+own(sh,'放空',sh&&'空價 '+price2(sh.proceeds_cents/sh.quantity),sh?.collateral_cents)
-  +`<div class="simple-buttons ${['','','','three','four'][sides.length]}">${sides.map(x=>`<button type="button" class="simple-${x}" data-key="${x}" data-simple-side="${x}">${sideName[x]}</button>`).join('')}</div>`);
+  +`<div class="simple-buttons ${['','','','three','four'][sides.length]}">${sides.map(x=>`<button type="button" class="simple-${x}" data-key="${x}" data-simple-side="${x}">${sideName[x]}${{short:'<small>賭它跌</small>',cover:'<small>結束放空</small>'}[x]||''}</button>`).join('')}</div>`);
  $$('[data-simple-side]').forEach(b=>b.disabled=busy||!canTrade())}
 /** 下單面板：買進和放空選「多少錢」，賣出和買回選「幾股」。 */
 function simpleOrder(symbol,side){
@@ -68,7 +69,7 @@ function simpleOrder(symbol,side){
   slide.value=Math.ceil(amount/step);slide.style.setProperty('--done',(slide.value-1)/Math.max(1,ends-1)*100+'%');
   box.querySelectorAll('[data-choice]').forEach(b=>press(b,choices[b.dataset.choice][0]===amount));
   $('#trade-submit').disabled=!w.filled;
-  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=side==='buy'?moved&&'買得越多，價格會被推得越高':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
+  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=side==='buy'?(moved?'買得越多，價格會被推得越高。':'')+'有價差和手續費，剛買完會先小賠一點。':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
   morph(box.querySelector('.simple-result'),!q&&best?`一股要 ${dollars(best)}，錢不夠買 1 股。`:!w.filled?stuck||'現在沒有對手掛單，等幾秒再試。'
    :open?`大約${side==='buy'?'買到':'放空'} <b>${shares(q)}</b>，${side==='buy'?'一股':'均價'} ${price2(w.avg)} 元${tip?`<small>${tip}</small>`:''}`
    :cover?`買回 <b>${shares(w.filled)}</b>，${gain(cost-w.amount-w.fee,Math.round(own.collateral_cents*w.filled/own.quantity))}`:`拿回大約 <b>${dollars(w.amount-w.fee)}</b>，${gain(w.amount-w.fee-cost,cost)}`)};
@@ -93,7 +94,7 @@ const BADGES=[
  ['win','賺','落袋為安','賣股票賺到錢',s=>everWon(s.orders)],
  ['three','3','分散投資','同時持有 3 家公司',()=>longs().length>=3],
  ['ten','10','全部收集','同時持有 10 家公司',s=>longs().length>=s.companies.length],
- ['brave','勇','大膽出手','一家公司買超過 5 萬',()=>longs().some(x=>x.cost_basis_cents>=5e6)],
+ ['brave','勇','大膽出手','一家公司買到約 5 萬',()=>longs().some(x=>x.cost_basis_cents>=49e5)],
  ['one','1%','開始上漲','總資產賺 1%',s=>s.portfolio.return_pct>=1],
  ['five','5%','乘風破浪','總資產賺 5%',s=>s.portfolio.return_pct>=5],
  ['top','冠','第一名','贏一局，或排行榜第一',s=>{const {rows,me}=rankingRows(s,null);return s.round?.finished&&s.round.standings.length>2&&myRound(s.round)?.place===1||me?.rank===1&&me.return_pct>0&&rows.length>3}],
