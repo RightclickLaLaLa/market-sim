@@ -40,7 +40,7 @@ function face(name,avatar){
 let mapBoxes=null,mapFor='';
 function mapLayout(companies,w,h){
  const key=companies.map(c=>c.symbol).join()+w+'x'+h;if(mapFor===key)return mapBoxes;mapFor=key;
- const size=companies.map(c=>Math.max(1,c.market_cap_cents||1)**.58),sum=list=>list.reduce((a,b)=>a+b,0),least=.35*sum(size)/size.length; // 保留大小層次，同時讓小盤股仍放得下名稱
+ const size=companies.map(c=>Math.max(1,c.market_cap_cents||1)**.58),sum=list=>list.reduce((a,b)=>a+b,0),least=(w<500?.52:.35)*sum(size)/size.length; // 保留大小層次，同時讓手機版小盤股仍清楚可讀
  const big=size.map(v=>Math.max(v,least)),items=companies.map((c,i)=>({s:c.symbol,a:big[i]/sum(big)*w*h})).sort((a,b)=>b.a-a.a),out={};
  let x=0,y=0,cw=w,ch=h,row=[];
  const area=r=>sum(r.map(i=>i.a)),worst=(r,side)=>{const t=(area(r)/side)**2;return Math.max(...r.map(i=>Math.max(t/i.a,i.a/t)))}; // 最不像正方形的那一格
