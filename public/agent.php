@@ -11,7 +11,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <body class="agent-page"><a class="skip" href="#agent-main">跳至接入說明</a>
 <header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">交易工作台</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
 <main id="agent-main">
-<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。全部是虛擬資金與虛構公司。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
+<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
 <div class="agent-layout">
 <nav class="agent-index" aria-label="本頁內容">
  <p>開始</p><a href="#overview">讓 AI 助理幫你操作</a><a href="#quickstart">三步驟接上</a><a href="#examples">可以這樣說</a><a href="#clients">設定方式</a><a href="#mcp">AI 能做什麼</a><a href="#agent-prompt">交給 Agent</a>
@@ -22,7 +22,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <div class="agent-body">
 
 <section id="overview"><h2>讓 AI 助理幫你操作</h2>
-<p class="oauth-lead">把潮汐市場接到你的 AI 助理（Claude、Cursor、VS Code 等）之後，就能直接用中文說「幫我看看哪支股票漲最多」「用 50 元掛單買 10 股 NOVA」，AI 會替你查行情、預檢並下單。只需要一個網址，不用安裝任何東西，也不用複製金鑰。</p>
+<p class="oauth-lead">把潮汐市場接到你的 AI 助理（Claude、Cursor、VS Code 等）之後，就能直接用中文說「幫我看看哪支股票漲最多」「用 50 元掛單買 10 股 RCAI」，AI 會替你查行情、預檢並下單。只需要一個網址，不用安裝任何東西，也不用複製金鑰。</p>
 <div class="agent-url"><span>連接網址</span><code><?= $h($agentOrigin) ?>/mcp.php</code></div>
 <div class="agent-paths">
  <a href="#quickstart" class="is-default"><strong>接上 AI 助理<span class="badge">推薦</span></strong><span>在 AI 工具新增連接器、貼上網址，瀏覽器會打開潮汐市場讓你登入並按「允許」。三步驟完成。</span></a>
@@ -41,12 +41,12 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <ul class="agent-examples">
  <li>「現在市場上哪支股票今天漲最多？最近有什麼新聞？」</li>
  <li>「我的帳戶有多少現金、持有哪些股票、目前賺多少？」</li>
- <li>「幫我預檢：用市價買 10 股 NOVA，大概要花多少錢、手續費多少？」</li>
- <li>「用 120 元掛單買 5 股 CHIP，當日有效。」</li>
+ <li>「幫我預檢：用市價買 10 股 RCAI，大概要花多少錢、手續費多少？」</li>
+ <li>「用 120 元掛單買 5 股 YZAI，當日有效。」</li>
  <li>「我還有哪些沒成交的委託？把它們都取消。」</li>
  <li>「看看 SUN 這一個小時的走勢，說說它為什麼跌。」</li>
 </ul>
-<p class="agent-note">全部是虛擬資金與虛構公司。AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
+<p class="agent-note">AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
 
 <section id="clients"><h2>設定方式</h2>
 <details class="agent-client" open><summary>Claude（網頁版、桌面版）</summary>
@@ -126,7 +126,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <pre><code>POST /agent-api.php
 {
   "action": "preview_order",
-  "symbol": "NOVA",
+  "symbol": "RCAI",
   "side": "buy",
   "quantity": 100,
   "order_type": "limit",
@@ -171,7 +171,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <pre><code>python market_agent.py doctor      # 唯讀連線檢查
 python market_agent.py market      # 行情與五檔
 python market_agent.py portfolio   # 資產與部位
-python market_agent.py preview --symbol NOVA --side buy --quantity 100 \
+python market_agent.py preview --symbol RCAI --side buy --quantity 100 \
   --order-type limit --limit-price-cents 12500 --idempotency-key 我的識別碼</code></pre>
 <p>每個子命令都有 <code>--help</code>。真正的 <code>order</code> 與 <code>cancel</code> 必須加上 <code>--execute</code> 才會送出。</p></section>
 
@@ -194,4 +194,4 @@ python market_agent.py preview --symbol NOVA --side buy --quantity 100 \
 </ul></details>
 <label class="sr-only" for="event-agent-prompt-text">可複製的事件 Agent 接入指令</label><textarea id="event-agent-prompt-text" rows="12" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::EVENT) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::EVENT,$agentOrigin)) ?></textarea><p id="copy-event-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
 
-</div></div><footer><span>僅供模擬交易・不涉及真實證券或金錢</span><a href="./">返回交易平台</a></footer></main></body></html>
+</div></div><footer><a href="./">返回交易平台</a></footer></main></body></html>

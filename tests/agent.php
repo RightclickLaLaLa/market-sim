@@ -52,16 +52,16 @@ try {
         checkAgent($request('GET','?token=mkt_'.str_repeat('0',64))[0]===401,'query token not accepted');
         foreach(['status','market','portfolio','orders','instructions','events','leaderboard'] as $resource){[$http,$result]=$request('GET','?resource='.$resource,$read['token']);checkAgent($http===200,'HTTP read '.$resource);if($resource==='status')checkAgent(array_keys($result['user'])===['id','name'],'status hides private identity');if($resource==='orders')checkAgent($result['orders']===[],'HTTP user order isolation');if($resource==='instructions')checkAgent($result['instructions']===[],'HTTP instruction ownership isolation');}
         [$http,$result]=$request('POST','',$read['token'],'{"action":"cancel_order","instruction_id":1}');
-        [$historyHttp,$history]=$request('GET','?resource=history&symbol=NOVA&range=all&interval=auto',$read['token']);
+        [$historyHttp,$history]=$request('GET','?resource=history&symbol=RCAI&range=all&interval=auto',$read['token']);
         checkAgent($historyHttp===200&&is_array($history['points']??null)&&isset($history['interval_seconds']),'HTTP read bounded history');
-        [$historyHttp,$history]=$request('GET','?resource=history&symbol%5B%5D=NOVA&range=all',$read['token']);
+        [$historyHttp,$history]=$request('GET','?resource=history&symbol%5B%5D=RCAI&range=all',$read['token']);
         checkAgent($historyHttp===422&&($history['code']??null)==='invalid_history','HTTP history rejects array parameter');
         checkAgent($http===403&&$result['code']==='insufficient_scope','HTTP read key cannot cancel');
         [$http,$result]=$request('POST','',$trade['token'],'{"action":"cancel_order","instruction_id":"1"}');
         checkAgent($http===422&&$result['code']==='invalid_instruction','HTTP cancel requires integer identifier');
         [$http,$result]=$request('POST','',$read['token'],'{"action":"join"}');
         checkAgent($http===403&&$result['code']==='insufficient_scope','HTTP read key cannot join');
-        [$http,$result]=$request('POST','',$read['token'],'{"action":"order","symbol":"NOVA","side":"buy","quantity":1,"idempotency_key":"agent-http-read"}');
+        [$http,$result]=$request('POST','',$read['token'],'{"action":"order","symbol":"RCAI","side":"buy","quantity":1,"idempotency_key":"agent-http-read"}');
         checkAgent($http===403&&$result['code']==='insufficient_scope','HTTP read key cannot order');
         [$http,$result]=$request('POST','',$trade['token'],'{"action":"order","symbol":"INVALID","side":"buy","quantity":1,"idempotency_key":"agent-http-trade"}');
         checkAgent($http===422&&$result['code']==='invalid_symbol','HTTP trade uses game validation');

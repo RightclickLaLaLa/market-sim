@@ -1,0 +1,69 @@
+/* Parts shared by both modes (2026-12-08): the company page under the chart (company.js), rolling numbers and sheets (motion.js). */
+:root{
+  --m0:#1d5fd1;--m1:#18a0a8;--m2:#e0a021;--m3:#8557c9;--m4:#e0653a;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-color-scheme:dark){:root{--m0:#5c95f5;--m1:#3cc0c6;--m2:#efb743;--m3:#a98be6;--m4:#f08a62}}
+.digit,.mark{display:inline-block;position:relative;white-space:pre}
+.digit>i,.mark>i{position:absolute;inset:0;font-style:normal;text-align:center}
+
+/* One of several, with a pill that slides */
+.seg{position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding:3px;border-radius:12px;background:var(--surface-3);isolation:isolate}
+.seg::before{content:"";position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/var(--n));border-radius:9px;background:var(--surface);box-shadow:0 1px 3px rgba(16,32,51,.16);transform:translateX(calc(100%*var(--at)));transition:transform .32s var(--ease)}
+.seg button,.seg button:hover{border:0;background:none;min-height:38px;padding:4px;color:var(--muted);transition:color .2s}
+.seg button[aria-pressed=true]{color:var(--ink)}
+@media (prefers-color-scheme:dark){.seg::before{background:#31435c}}
+
+.company-part{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+.company-part>h3,.below-chart h3{font-size:16px}
+.company-part>h3{margin-bottom:10px}
+.tagline{font-size:15px;line-height:1.65;color:var(--ink);margin:0 0 14px;max-width:44em}
+.fine{margin:12px 0 0;font-size:13px;line-height:1.6;color:var(--muted);max-width:50em}
+button.link,button.link:hover{display:inline;border:0;background:none;padding:0;min-height:0;font-weight:600;color:var(--brand);text-align:inherit}
+
+/* Parts of a whole: sales by product, or the player's money by company */
+.mix{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden}
+.mix i{width:var(--w);min-width:2px;transition:width .5s var(--ease)}
+.m0{background:var(--m0)}.m1{background:var(--m1)}.m2{background:var(--m2)}.m3{background:var(--m3)}.m4{background:var(--m4)}.mcash{background:var(--line-strong)}
+.mix-key{list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0;font-size:13px;color:var(--ink-2)}
+.mix-key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+
+/* People: holders, recent trades, ranking */
+.feed,.holders,.flow{list-style:none;margin:6px 0 0;padding:0}
+.feed li,.holders li{display:flex;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+:is(.feed,.holders,.flow) li:last-child{border-bottom:0}
+:is(.feed,.holders) li>span:not(.feed-sum){flex:1;min-width:0;overflow-wrap:anywhere}
+.feed em{font-style:normal;font-weight:600}
+:is(.feed,.holders,.flow) small{display:block;font-size:12.5px;color:var(--muted);line-height:1.5}
+.feed-sum{text-align:right;font-weight:600;white-space:nowrap}.feed-sum small{font-weight:500}.feed-sum small.up{color:var(--up)}.feed-sum small.down{color:var(--down)}
+.face{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;font-style:normal;font-weight:700;font-size:15px;color:#fff}
+.f0{background:#2f6fd6}.f1{background:#128a91}.f2{background:#8d5cc7}.f3{background:#c2542b}.f4{background:#5a6b80}.f5{background:#a8741a}
+.place{width:22px;text-align:center;color:var(--muted)}.place.p1{color:#c98a1b}.place:is(.p1,.p2,.p3){font-size:18px}
+.holders .me{margin-inline:-10px;padding-inline:10px;border-radius:12px;background:var(--brand-soft);border-color:transparent}
+.flow li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+.flow-bars{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:2px;height:6px}
+.flow-bars i{width:var(--w);border-radius:3px;transition:width .5s var(--ease)}
+.flow-sold{background:var(--down);justify-self:end}.flow-bought{background:var(--up)}
+
+/* Five quarters, then the numbers */
+.quarters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;height:170px;margin:16px 0 6px;text-align:center}
+.quarters>div{display:flex;flex-direction:column;justify-content:flex-end;gap:5px;min-width:0}
+.quarters i{height:calc(118px*var(--h));flex:none;border-radius:6px 6px 2px 2px;background:var(--m0);opacity:.38;transition:height .45s var(--ease),background .3s}
+.quarters .now i{opacity:1}
+/* Losses hang from the zero line. */
+.quarters .loss{justify-content:flex-start;border-top:2px solid var(--line-strong)}.quarters .loss i{order:-1;border-radius:2px 2px 6px 6px;background:var(--down)}.quarters .loss small{margin-top:auto}.quarters:has(.loss){gap:0}.quarters .loss i{margin-inline:5px}
+.quarters b{font-size:12.5px;white-space:nowrap}.quarters small{font-size:12px;color:var(--muted)}
+.facts{grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:0 24px;margin-top:10px}
+.facts>div{align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
+.facts dt{font-size:13px;white-space:nowrap}.facts dd{font-family:inherit;font-size:14px;white-space:nowrap}
+.statements{margin-top:10px}.statements summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--brand)}
+.statements td,.statements thead th{text-align:right;white-space:nowrap}.statements tbody th{position:sticky;left:0;background:var(--surface)}
+.statements table{font-size:13px}
+
+/* Sheets slide in and out, and the page behind dims */
+dialog.sheet{transition:translate .34s var(--ease),opacity .2s,display .34s allow-discrete,overlay .34s allow-discrete;opacity:0;translate:0 24px}
+dialog.sheet[open]{opacity:1;translate:none}
+@starting-style{dialog.sheet[open]{opacity:0;translate:0 24px}}
+dialog.sheet::backdrop{backdrop-filter:none;background:rgba(8,14,22,.5);opacity:0;transition:opacity .3s,display .3s allow-discrete,overlay .3s allow-discrete}
+dialog.sheet[open]::backdrop{opacity:1}
+@starting-style{dialog.sheet[open]::backdrop{opacity:0}}

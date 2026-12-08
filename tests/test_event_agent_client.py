@@ -15,7 +15,7 @@ class EventClientTests(unittest.TestCase):
     event_id = 'd9d490df-b786-43b2-8d0c-93309ad7258e'
 
     def event(self):
-        return dict(scope='company', target_id='NOVA', sentiment='neutral', strength='none',
+        return dict(scope='company', target_id='RCAI', sentiment='neutral', strength='none',
                     title='Market event test', reason='Controlled simulation test',
                     duration_seconds=15, idempotency_key='event_stable_01')
 
@@ -114,7 +114,7 @@ class EventClientTests(unittest.TestCase):
                 c.doctor()
 
     def test_event_cli_exact_flags_and_execute_guard(self):
-        flags = ['--scope', 'company', '--target-id', 'NOVA', '--sentiment', 'neutral', '--strength', 'none',
+        flags = ['--scope', 'company', '--target-id', 'RCAI', '--sentiment', 'neutral', '--strength', 'none',
                  '--title', 'Market event test', '--reason', 'Controlled simulation test',
                  '--duration-seconds', '15', '--idempotency-key', 'event_stable_01']
         with patch.object(sdk.MarketClient, 'preview_market_event', return_value={}) as preview, patch('sys.stdout', new_callable=io.StringIO):

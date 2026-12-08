@@ -26,7 +26,20 @@ function utcNow(): DateTimeImmutable {
     return new DateTimeImmutable('now', new DateTimeZone('UTC'));
 }
 
+/**
+ * Session for reads. It never sends a cookie: the page polls every second, and a poll that left with the old id while a
+ * sign-in changed it would otherwise answer with a new, empty session and sign the player out again (2026-12-08).
+ */
+function readSession(): void {
+    $id=$_COOKIE[session_name()]??'';
+    if(is_string($id)&&preg_match('/^[A-Za-z0-9,-]{22,256}$/',$id))session_id($id);
+    session_start(['use_cookies'=>false]+webSessionOptions());
+}
+
 function webSessionOptions(): array {
-    return ['cookie_httponly'=>true,'cookie_samesite'=>'Strict','use_strict_mode'=>true,
+    // Players without a password (Users::quick) have only this cookie, so it lasts 30 days and survives closing the
+    // browser. Lax, not Strict: opening the site from a link elsewhere must not start an empty session over it. Writes
+    // also need the CSRF token in a JSON request.
+    return ['cookie_httponly'=>true,'cookie_samesite'=>'Lax','use_strict_mode'=>true,'cookie_lifetime'=>2592000,'gc_maxlifetime'=>2592000,
         'cookie_secure'=>(($_SERVER['HTTPS']??'')==='on'||strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https')];
 }

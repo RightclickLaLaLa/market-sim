@@ -15,7 +15,7 @@ setup = '''require $argv[1]; $c=require getenv('MARKET_DB_CONFIG'); if(!str_ends
 $db=gameDb();$db->exec("UPDATE competitions SET status='active',starts_at=UTC_TIMESTAMP()-INTERVAL 1 MINUTE,ends_at=UTC_TIMESTAMP()+INTERVAL 1 HOUR,last_tick_at=UTC_TIMESTAMP(),next_tick_at=UTC_TIMESTAMP()+INTERVAL 30 SECOND WHERE id=1");
 require dirname($argv[1]).'/../tests/book-fixture.php';MarketSim\\MarketBots::ensure($db);
 $g=gameService($db);$u=$g->register('並行測試','race_'.bin2hex(random_bytes(5)),'test-password');$g->join($u['id'],utcNow());$s=$g->snapshot($u['id'],utcNow());
-$p=$s['companies'][0]['reference_cents'];bookAt($db,'NOVA',$p,$p,utcNow(),100000);echo json_encode(['uid'=>$u['id'],'price'=>$p]);'''
+$p=$s['companies'][0]['reference_cents'];bookAt($db,'RCAI',$p,$p,utcNow(),100000);echo json_encode(['uid'=>$u['id'],'price'=>$p]);'''
 data = run(setup)
 def place(order):
     p = subprocess.run([php, str(root / 'tests/process-order.php')], input=json.dumps({'user_id': data['uid'], 'order': order}), text=True, capture_output=True, env=env, check=True)
@@ -24,7 +24,7 @@ def simultaneous(orders):
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(orders)) as pool:
         return list(pool.map(place, orders))
 qty = int(10000000 * .6 // data['price'])
-base = {'symbol': 'NOVA', 'side': 'buy', 'quantity': qty}
+base = {'symbol': 'RCAI', 'side': 'buy', 'quantity': qty}
 results = simultaneous([dict(base, idempotency_key=f'race-buy-{i:04}') for i in range(2)])
 assert sum(r['ok'] for r in results) == 1, results
 assert any(r.get('code') == 'insufficient_cash' for r in results), results

@@ -39,7 +39,7 @@ def check(condition,label):
 try:
     for attempt in range(40):
         try:
-            status,data,headers=request({'resource':'history','symbol':'NOVA','range':'all','interval':'auto'})
+            status,data,headers=request({'resource':'history','symbol':'RCAI','range':'all','interval':'auto'})
             break
         except OSError:
             time.sleep(.1)
@@ -48,7 +48,7 @@ try:
     check(data['available']['from'] is not None and data['points'],'real stored history')
     check('Set-Cookie' not in headers,'history bypasses session creation')
     check(not any(key in data for key in ['user','portfolio','membership','orders','instructions']),'history contains no private snapshot')
-    common={'resource':'history','symbol':'NOVA','from':data['available']['from'],'to':data['available']['to']}
+    common={'resource':'history','symbol':'RCAI','from':data['available']['from'],'to':data['available']['to']}
     status,explicit,_=request(dict(common,interval='auto'))
     check(status==200 and explicit['requested']['from']==common['from'],'explicit timestamp range')
     status,fine,_=request(dict(common,interval='5'))
@@ -56,7 +56,7 @@ try:
         check(fine['code']=='interval_too_fine' and isinstance(fine['suggested_interval'],int),'manual cap suggestion')
     else:
         check(status==200 and len(fine['points'])<=1200,'short fixture fits explicit5s')
-    for extra in [{'symbol[]':'NOVA','symbol':None},{'from':'2026-12-01T00:00:00'}, {'interval':'1'}, {'range':'all'}]:
+    for extra in [{'symbol[]':'RCAI','symbol':None},{'from':'2026-12-01T00:00:00'}, {'interval':'1'}, {'range':'all'}]:
         query=dict(common,**extra)
         query={key:value for key,value in query.items() if value is not None}
         status,error,_=request(query)

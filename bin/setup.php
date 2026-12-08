@@ -12,13 +12,16 @@ MarketSim\MarketInterventionMigration::migrate($db);
 MarketSim\HistoryBars::migrate($db);
 MarketSim\OrderBookMigration::migrate($db);
 MarketSim\Warehouse::migrate($db);
-MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);MarketSim\OAuth::migrate($db);
+MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);MarketSim\OAuth::migrate($db);MarketSim\LoginLog::migrate($db);MarketSim\CompanyFundamentals::migrate($db);
 $db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
+// Before seed(), which would list the new symbols as new companies.
+if($renamed=MarketSim\SymbolRename::apply($db,(require dirname(__DIR__).'/config/market.php')['renamed_symbols']??[]))echo 'Stock symbols renamed, rows: ',json_encode($renamed),"\n";
 gameService($db)->seed(utcNow());
 $relationshipSchema=dirname(__DIR__).'/database/relationships.sql';
 if(is_file($relationshipSchema)){
     $db->exec(file_get_contents($relationshipSchema));
     MarketSim\MarketCatalog::sync($db,require dirname(__DIR__).'/config/market.php');
 }
+MarketSim\CompanyFundamentals::sync($db,require dirname(__DIR__).'/config/market.php');
 MarketSim\MarketBots::ensure($db);
 echo "Schema ready; fictional demo competition initialized.\n";

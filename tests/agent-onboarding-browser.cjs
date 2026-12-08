@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});const page=await context.newPage(),errors=[];await page.addInitScript(()=>localStorage.setItem('tide-mode','advanced'));page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.waitForSelector('#companies .company-row');assert.equal(await page.getByRole('link',{name:'AI Agent 接入',exact:true}).count(),1,'main navigation exposes agent onboarding');
  await page.getByRole('link',{name:'AI Agent 接入',exact:true}).click();await page.waitForSelector('#agent-prompt-text');const prompt=await page.locator('#agent-prompt-text').inputValue();assert(prompt.includes(base)&&prompt.includes('/agent-guide.md'));assert(!/mkt_[a-f0-9]{64}/i.test(prompt));
  await page.locator('#copy-agent-prompt').click();await page.waitForFunction(()=>document.querySelector('#copy-agent-status').textContent.includes('已複製'));assert((await page.locator('#copy-agent-status').innerText()).includes('已複製'));assert.equal((await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n'),prompt);
@@ -14,7 +14,7 @@ const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-pri
   assert.equal(route.request().method(),'GET','browser validation never performs real writes');const resource=new URL(route.request().url()).searchParams.get('resource');
   if(resource==='api_keys')return route.fulfill({json:{keys:[{id:4,label:'我的 Agent',scope:'read',created_at:new Date().toISOString(),last_used_at:null,revoked_at:null}]}});
   if(resource==='api_activity')return route.fulfill({json:{activity:[{id:12,key_id:4,key_label:injection,resource:'bootstrap',method:'GET',status_code:200,order_id:null,created_at:new Date().toISOString()}]}});
-  if(resource==='history'){const now=new Date().toISOString();return route.fulfill({json:{symbol:'NOVA',available:{from:null,to:null},requested:{from:now,to:now},interval_seconds:5,points:[],gaps:[]}});}
+  if(resource==='history'){const now=new Date().toISOString();return route.fulfill({json:{symbol:'RCAI',available:{from:null,to:null},requested:{from:now,to:now},interval_seconds:5,points:[],gaps:[]}});}
   state.server_time=new Date().toISOString();state.worker_online=true;state.competition.last_tick_at=state.server_time;return route.fulfill({json:state});
  });
  await page.goto(base+'/#api-keys');await page.waitForSelector('#api-activity-table');assert((await page.locator('#api-activity-table').innerText()).includes('bootstrap'));assert((await page.locator('#api-activity-table').innerText()).includes(injection));assert.equal(await page.locator('#api-activity-table img').count(),0,'activity labels escaped');

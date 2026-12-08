@@ -31,6 +31,7 @@ final class MarketClock {
             ADD COLUMN clock_sim_at DATETIME(3) NULL COMMENT 'market time at that moment (UTC)',
             ADD CONSTRAINT competitions_clock_rate CHECK (clock_rate BETWEEN 1 AND 120),
             ADD CONSTRAINT competitions_clock_anchor CHECK ((clock_real_at IS NULL)=(clock_sim_at IS NULL))");
+        if(!$has('lively_until'))$db->exec("ALTER TABLE competitions ADD COLUMN lively_until DATETIME NULL COMMENT 'show mode until this market time (UTC)'");
         $db->exec("CREATE TABLE IF NOT EXISTS market_clock_changes (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, competition_id INT UNSIGNED NOT NULL, actor_user_id BIGINT UNSIGNED NOT NULL,
  old_rate SMALLINT UNSIGNED NOT NULL, new_rate SMALLINT UNSIGNED NOT NULL, reason VARCHAR(200) NOT NULL,

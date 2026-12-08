@@ -28,7 +28,8 @@ final class MarketRules {
         return max(100,$lower,min($upper,$rounded));
     }
     /** Seconds until the next scheduled news item (exponential with mean EVENT_SECONDS, clamped). */
-    public static function nextEventGap(\Random\Randomizer $random): int {
+    public static function nextEventGap(\Random\Randomizer $random,bool $lively=false): int {
+        if($lively)return $random->getInt(20,45);
         $u=$random->getFloat(PHP_FLOAT_EPSILON,1.0);
         return max(self::EVENT_MIN_SECONDS,min(self::EVENT_MAX_SECONDS,(int)round(-log($u)*self::EVENT_SECONDS)));
     }

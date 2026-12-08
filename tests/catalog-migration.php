@@ -6,7 +6,7 @@ $config=require getenv('MARKET_DB_CONFIG');
 if(!str_ends_with($config['database'],'_test'))throw new RuntimeException('Use isolated test database.');
 $db=gameDb();
 $market=require dirname(__DIR__).'/config/market.php';
-$db->exec(file_get_contents(dirname(__DIR__).'/database/relationships.sql'));
+$db->exec(file_get_contents(dirname(__DIR__).'/database/relationships.sql'));MarketSim\CompanyFundamentals::migrate($db);
 $db->beginTransaction();
 try {
     // This rollback-only fixture removes only new stocks, and refuses to remove holdings/orders.
@@ -17,12 +17,15 @@ try {
     foreach(['trade_fills','trade_instructions','bot_state','daily_reference','positions'] as $table)$db->exec("DELETE FROM $table WHERE symbol IN ($new)");
     $db->exec("DELETE FROM event_impacts WHERE symbol IN ($new)");
     $db->exec("DELETE FROM company_relationships WHERE company_symbol IN ($new) OR rival_symbol IN ($new)");
+    foreach(['company_details','company_products','company_financials','company_dividends'] as $table)$db->exec("DELETE FROM $table WHERE symbol IN ($new)");
     $db->exec("DELETE FROM prices WHERE symbol IN ($new)");
     $db->exec("DELETE FROM companies WHERE symbol IN ($new)");
     $beforePrices=$db->query('SELECT * FROM prices ORDER BY batch_id,symbol')->fetchAll(PDO::FETCH_ASSOC);
     $beforePositions=$db->query('SELECT * FROM positions ORDER BY membership_id,symbol')->fetchAll(PDO::FETCH_ASSOC);
     $beforeMemberships=$db->query('SELECT * FROM memberships ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $db->exec("UPDATE companies SET name='old name' WHERE symbol='RCAI'");
     MarketSim\MarketCatalog::sync($db,$market);
+    if($db->query("SELECT name FROM companies WHERE symbol='RCAI'")->fetchColumn()!==$market['companies']['RCAI']['name'])throw new RuntimeException('FAIL: a rename in config must reach the catalog');
     if((int)$db->query('SELECT COUNT(*) FROM companies')->fetchColumn()!==10)throw new RuntimeException('FAIL: ten catalog rows');
     if((int)$db->query('SELECT COUNT(*) FROM company_relationships')->fetchColumn()!==10)throw new RuntimeException('FAIL: ten directed relationships');
     $batches=(int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn();

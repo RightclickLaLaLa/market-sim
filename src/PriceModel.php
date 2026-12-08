@@ -10,7 +10,7 @@ use Random\Randomizer;
  * - anchor: the company's fundamental value. Only news moves it (a permanent share of each event's impact),
  *   plus a slow pull toward the company's long-run value.
  * - long run: moves with the same permanent share of news (so good or bad news is never undone by the pull) and
- *   grows LONG_RUN_DRIFT_BPS_PER_YEAR, applied once per trading day (see dailyDrift). Before 2026-12-04 it was a
+ *   grows GROWTH_BPS_PER_DAY a day, a little every tick, together with the anchor (see growth). Before 2026-12-04 it was a
  *   fixed number, which slowly erased every piece of news.
  * - transient: short-lived sentiment in basis points. It mean-reverts (half-life 3 minutes), takes the rest of
  *   each news impact (an overreaction that fades) and a small Gaussian shock every tick, part of it shared by the
@@ -35,10 +35,26 @@ final class PriceModel {
     public const TREND_MARKET_VARIANCE_PCT=40;
     /** Half-life of the pull from the fundamental value back to the long-run value. */
     public const LONG_RUN_HALF_LIFE_DAYS=5;
-    /** Expected yearly growth of every company's long-run value (equity-like drift). */
-    public const LONG_RUN_DRIFT_BPS_PER_YEAR=800;
-    /** Factor applied to the long-run value once per Taipei trading day. */
-    public static function dailyDrift(): float {return (1+self::LONG_RUN_DRIFT_BPS_PER_YEAR/10000)**(1/365);}
+    /**
+     * Expected growth of every company per market day (2026-12-08; before, 8% a year, invisible next to a daily spread
+     * of about 1%). In simulation a week ends higher in 39 of 40 runs (about +6.6% on average); a single day can still fall.
+     */
+    public const GROWTH_BPS_PER_DAY=100;
+    /** Factor applied to the anchor and the long-run value every tick. */
+    public static function growth(): float {return (1+self::GROWTH_BPS_PER_DAY/10000)**(MarketRules::TICK_SECONDS/86400);}
+
+    /**
+     * Show mode (2026-12-08): for a class demo of 15 minutes, in which a stock normally moves about 1% from low to high.
+     * An administrator turns it on for LIVELY_MINUTES (GameService::setLively). News comes every 20-45 seconds and moves
+     * prices LIVELY_NEWS times as much, sentiment and trend shocks are larger, and the market grows LIVELY_GROWTH_PCT in
+     * 15 minutes. Simulated over 15 minutes: range about 7%, index +4% on average, 7% of the stocks end lower.
+     */
+    public const LIVELY_MINUTES=20;
+    public const LIVELY_NEWS=3;
+    public const LIVELY_SHOCK=4;
+    public const LIVELY_TREND=2;
+    public const LIVELY_GROWTH_PCT=4;
+    public static function livelyGrowth(): float {return (1+self::LIVELY_GROWTH_PCT/100)**(MarketRules::TICK_SECONDS/900);}
 
     public static function persistence(): float {return 2**(-1/self::TRANSIENT_HALF_LIFE_TICKS);}
     /** Per-tick shock size that gives TRANSIENT_SD_BPS in the stationary state. */

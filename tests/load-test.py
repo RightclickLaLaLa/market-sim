@@ -18,7 +18,7 @@ opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def visitor(i):
     n = 0
     while time.monotonic() < stop:
-        path = '/game-api.php?resource=history&symbol=NOVA&range=all' if n % 15 == 7 else '/game-api.php?view=lite'
+        path = '/game-api.php?resource=history&symbol=RCAI&range=all' if n % 15 == 7 else '/game-api.php?view=lite'
         t = time.monotonic()
         try:
             with opener.open(base + path, timeout=30) as r:
