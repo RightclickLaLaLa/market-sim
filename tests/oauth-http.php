@@ -106,15 +106,15 @@ $r=$http('GET',$auth(['client_id'=>str_repeat('0',32)]));ok($r[0]===400&&!isset(
 ok($json($token(['code'=>$q['code'],'redirect_uri'=>'http://127.0.0.1:50999/callback']+$exchange))['scope']==='read','and exchanges with the same redirect_uri');
 
 // 9. Expired code; codes of another client.
-[,$q]=$flow([],'read');$db->exec("UPDATE oauth_codes SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE code_hash='".hash('sha256',$q['code'])."'");
+[,$q]=$flow([],'read');$db->exec("UPDATE oauth_store SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE kind='code' AND id='".hash('sha256',$q['code'])."'");
 ok($json($token(['code'=>$q['code']]+$exchange))['error']==='invalid_grant','expired code refused');
 $other=$json($reg(['client_name'=>'Other','redirect_uris'=>[$cb]]));[,$q]=$flow([],'read');
 ok($json($token(['code'=>$q['code'],'client_id'=>$other['client_id']]+$exchange))['error']==='invalid_grant','code of another client refused');
 ok($json($token(['grant_type'=>'password']+$exchange))['error']==='unsupported_grant_type','other grant types refused');
 
 // 10. Registration rate limit per source.
-$db->exec("UPDATE oauth_clients SET source='203.0.113.9'");
-$db->exec("INSERT INTO oauth_clients(client_id,client_name,redirect_uris,source) SELECT LPAD(HEX(seq),32,'0'),'x','[\"http://127.0.0.1/cb\"]','127.0.0.1' FROM (WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM n WHERE seq<".OAuth::REGISTRATIONS_PER_HOUR.") SELECT seq FROM n) t");
+$db->exec("UPDATE oauth_store SET source='203.0.113.9' WHERE kind='client'");
+$db->exec("INSERT INTO oauth_store(id,kind,client_id,source,payload) SELECT LPAD(HEX(seq),32,'0'),'client',LPAD(HEX(seq),32,'0'),'127.0.0.1','{\"client_name\":\"x\",\"redirect_uris\":[\"http://127.0.0.1/cb\"]}' FROM (WITH RECURSIVE n(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM n WHERE seq<".OAuth::REGISTRATIONS_PER_HOUR.") SELECT seq FROM n) t");
 ok($reg(['redirect_uris'=>[$cb]])[0]===429,'registration rate limited per address');
 ok(array_filter(MarketSim\IntegrityAudit::run($db))===[],'integrity audit clean');
 echo "PASS: $checks OAuth assertions\n";

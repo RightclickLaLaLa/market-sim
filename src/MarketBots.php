@@ -67,10 +67,9 @@ final class MarketBots {
         try{
             $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
             foreach(self::BOTS as $kind=>$bot){
-                $q=$db->prepare('SELECT b.user_id,m.id mid FROM market_bots b LEFT JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind=?');$q->execute([$kind]);$row=$q->fetch(PDO::FETCH_ASSOC);
+                $q=$db->prepare('SELECT u.id user_id,m.id mid FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind=?');$q->execute([$kind]);$row=$q->fetch(PDO::FETCH_ASSOC);
                 if(!$row){
-                    $db->prepare("INSERT INTO users(name,username,email,password_hash,role) VALUES(?,NULL,NULL,'!bot-no-login','bot')")->execute([$bot['name']]);$uid=(int)$db->lastInsertId();
-                    $db->prepare('INSERT INTO market_bots(user_id,kind,description) VALUES(?,?,?)')->execute([$uid,$kind,$bot['description']]);
+                    $db->prepare("INSERT INTO users(name,username,email,password_hash,role,bot_kind) VALUES(?,NULL,NULL,'!bot-no-login','bot',?)")->execute([$bot['name'],$kind]);$uid=(int)$db->lastInsertId();
                     $row=['user_id'=>$uid,'mid'=>null];
                 }
                 if(!$row['mid']){
@@ -89,7 +88,7 @@ final class MarketBots {
 
     /** One tick of bot activity; runs inside the worker transaction after fair values were updated. */
     public function run(int $batch,array $fair,DateTimeImmutable $now,?int $initialCashCents=null): void {
-        $bots=[];foreach($this->db->query("SELECT b.kind,m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1")->fetchAll(PDO::FETCH_ASSOC) as $b)$bots[$b['kind']]=(int)$b['id'];
+        $bots=[];foreach($this->db->query("SELECT u.bot_kind kind,m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind IS NOT NULL")->fetchAll(PDO::FETCH_ASSOC) as $b)$bots[$b['kind']]=(int)$b['id'];
         if(!isset($bots['market_maker']))return;
         $initialCashCents??=(int)($this->db->query('SELECT initial_cash_cents FROM competitions WHERE id=1')->fetchColumn()?:10000000);
         $this->perPct=max(100000,intdiv($initialCashCents*self::PLAYERS_TO_LIMIT,10));
@@ -186,8 +185,8 @@ final class MarketBots {
     }
     private function panic(int $mid,string $symbol,bool $news,int $unit,int $batch,DateTimeImmutable $now): void {
         $stamp=$now->setTimezone(new DateTimeZone('UTC'));
-        if($news)$this->db->prepare('INSERT INTO bot_state(membership_id,symbol,panic_until) VALUES(?,?,?) ON DUPLICATE KEY UPDATE panic_until=GREATEST(panic_until,?)')->execute([$mid,$symbol,$u=$stamp->modify('+20 seconds')->format('Y-m-d H:i:s'),$u]);
-        $q=$this->db->prepare('SELECT (SELECT panic_until FROM bot_state WHERE membership_id=? AND symbol=?) until,COALESCE((SELECT quantity FROM positions WHERE membership_id=? AND symbol=?),0) held');$q->execute([$mid,$symbol,$mid,$symbol]);$s=$q->fetch(PDO::FETCH_ASSOC);
+        if($news)$this->db->prepare('INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents,panic_until) VALUES(?,?,0,0,?) ON DUPLICATE KEY UPDATE panic_until=GREATEST(COALESCE(panic_until,VALUES(panic_until)),VALUES(panic_until))')->execute([$mid,$symbol,$stamp->modify('+20 seconds')->format('Y-m-d H:i:s')]);
+        $q=$this->db->prepare('SELECT panic_until until, quantity held FROM positions WHERE membership_id=? AND symbol=?');$q->execute([$mid,$symbol]);$s=$q->fetch(PDO::FETCH_ASSOC)?:['until'=>null,'held'=>0];
         $held=(int)$s['held'];
         if($s['until']!==null&&$s['until']>=$stamp->format('Y-m-d H:i:s')){if($held>0)$this->engine->botOrder($mid,$symbol,'sell',max(1,intdiv($held,10)),null,$batch,$now);}
         // Calm again: rebuild the stake toward its starting size so there is something to sell next time.

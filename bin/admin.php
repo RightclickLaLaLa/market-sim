@@ -14,7 +14,7 @@ try{
     $role=$command==='promote'?'admin':'player';
     if($user['role']!==$role){
         $db->prepare('UPDATE users SET role=? WHERE id=?')->execute([$role,$user['id']]);
-        $db->prepare('INSERT INTO admin_role_audit(user_id,previous_role,new_role) VALUES(?,?,?)')->execute([$user['id'],$user['role'],$role]);
+        $db->prepare("INSERT INTO audit_log(category,user_id,meta) VALUES('role',?,?)")->execute([$user['id'],json_encode(['previous_role'=>$user['role'],'new_role'=>$role,'source'=>'local_cli'],JSON_THROW_ON_ERROR)]);
     }
     $db->commit();fwrite(STDOUT,"Account role: ".$username." -> ".$role."\n");
 }catch(Throwable $e){if($db?->inTransaction())$db->rollBack();fwrite(STDERR,"Role update failed. Verify registered username and database setup.\n");exit(1);}

@@ -23,19 +23,7 @@ final class OAuth {
     public const CODE_TTL=120;
     public const REGISTRATIONS_PER_HOUR=30;
 
-    public static function migrate(PDO $db): void {
-        $db->exec("CREATE TABLE IF NOT EXISTS oauth_clients (
- client_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, client_name VARCHAR(100) NOT NULL,
- redirect_uris JSON NOT NULL, source VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
- KEY(source,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $db->exec("CREATE TABLE IF NOT EXISTS oauth_codes (
- code_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, client_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
- user_id BIGINT UNSIGNED NOT NULL, redirect_uri VARCHAR(500) NOT NULL, code_challenge CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
- scope ENUM('read','trade') NOT NULL, resource VARCHAR(300) NULL, expires_at DATETIME NOT NULL, used_at DATETIME NULL,
- api_key_id BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
- KEY(expires_at), FOREIGN KEY(client_id) REFERENCES oauth_clients(client_id), FOREIGN KEY(user_id) REFERENCES users(id),
- FOREIGN KEY(api_key_id) REFERENCES api_keys(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    }
+    public static function migrate(PDO $db): void { Schema::migrate($db); }
 
     public function __construct(private PDO $db,private string $origin) {}
 
@@ -70,18 +58,19 @@ final class OAuth {
         $name=is_string($body['client_name']??null)?trim(preg_replace('/[\x00-\x1f\x7f]+/u',' ',$body['client_name'])??''):'';
         $name=$name===''?'AI 工具':self::cut($name,100);
         $source=substr($source,0,64);
-        $q=$this->db->prepare('SELECT COUNT(*) FROM oauth_clients WHERE source=? AND created_at>?');$q->execute([$source,self::sql($now->modify('-1 hour'))]);
+        $q=$this->db->prepare("SELECT COUNT(*) FROM oauth_store WHERE kind='client' AND source=? AND created_at>?");$q->execute([$source,self::sql($now->modify('-1 hour'))]);
         if((int)$q->fetchColumn()>=self::REGISTRATIONS_PER_HOUR)throw new OAuthError('slow_down','Too many registrations from this address; try again later.',429);
         $id=bin2hex(random_bytes(16));
-        $this->db->prepare('INSERT INTO oauth_clients(client_id,client_name,redirect_uris,source,created_at) VALUES(?,?,?,?,?)')->execute([$id,$name,json_encode(array_values($uris),JSON_UNESCAPED_SLASHES),$source,self::sql($now)]);
+        $payload=json_encode(['client_name'=>$name,'redirect_uris'=>array_values($uris)],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        $this->db->prepare("INSERT INTO oauth_store(id,kind,client_id,source,payload,created_at) VALUES(?,'client',?,?,?,?)")->execute([$id,$id,$source,$payload,self::sql($now)]);
         return ['client_id'=>$id,'client_id_issued_at'=>$now->getTimestamp(),'client_name'=>$name,'redirect_uris'=>array_values($uris),
             'grant_types'=>['authorization_code'],'response_types'=>['code'],'token_endpoint_auth_method'=>'none'];
     }
 
     public function client(string $id): ?array {
         if(!preg_match('/^[a-f0-9]{32}$/D',$id))return null;
-        $q=$this->db->prepare('SELECT client_id,client_name,redirect_uris FROM oauth_clients WHERE client_id=?');$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$row)return null;$row['redirect_uris']=json_decode($row['redirect_uris'],true);return $row;
+        $q=$this->db->prepare("SELECT id AS client_id, payload FROM oauth_store WHERE id=? AND kind='client'");$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$row)return null;$p=json_decode($row['payload'],true)?:[];return ['client_id'=>$row['client_id'],'client_name'=>$p['client_name']??'AI 工具','redirect_uris'=>$p['redirect_uris']??[]];
     }
 
     /**
@@ -111,8 +100,9 @@ final class OAuth {
     public function approve(array $request,int $userId,string $scope,DateTimeImmutable $now): string {
         if(!in_array($scope,self::SCOPES,true))$scope='read';
         $code=bin2hex(random_bytes(32));
-        $this->db->prepare('INSERT INTO oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,scope,resource,expires_at) VALUES(?,?,?,?,?,?,?,?)')
-            ->execute([hash('sha256',$code),$request['client']['client_id'],$userId,$request['redirect_uri'],$request['code_challenge'],$scope,$request['resource'],self::sql($now->modify('+'.self::CODE_TTL.' seconds'))]);
+        $payload=json_encode(['redirect_uri'=>$request['redirect_uri'],'code_challenge'=>$request['code_challenge'],'scope'=>$scope,'resource'=>$request['resource']],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        $this->db->prepare("INSERT INTO oauth_store(id,kind,client_id,user_id,payload,expires_at) VALUES(?,'code',?,?,?,?)")
+            ->execute([hash('sha256',$code),$request['client']['client_id'],$userId,$payload,self::sql($now->modify('+'.self::CODE_TTL.' seconds'))]);
         return self::withQuery($request['redirect_uri'],['code'=>$code,'state'=>$request['state'],'iss'=>$this->origin]);
     }
 
@@ -127,25 +117,27 @@ final class OAuth {
         if(!preg_match('/^[A-Za-z0-9._~-]{43,128}$/D',$post['code_verifier']))throw new OAuthError('invalid_grant','Malformed code_verifier.');
         $client=$this->client($post['client_id']);if(!$client)throw new OAuthError('invalid_client','Unknown client_id.',401);
         $hash=hash('sha256',$post['code']);
-        $q=$this->db->prepare('SELECT * FROM oauth_codes WHERE code_hash=?');$q->execute([$hash]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare("SELECT id,client_id,user_id,api_key_id,payload,expires_at,used_at FROM oauth_store WHERE id=? AND kind='code'");$q->execute([$hash]);$row=$q->fetch(PDO::FETCH_ASSOC);
         if(!$row||$row['client_id']!==$client['client_id'])throw new OAuthError('invalid_grant','Unknown or foreign authorization code.');
+        $meta=json_decode($row['payload'],true)?:[];
         if($row['used_at']!==null){
             // Replay: the code may have been stolen; the key it produced is revoked.
             if($row['api_key_id']!==null)$this->db->prepare('UPDATE api_keys SET revoked_at=COALESCE(revoked_at,UTC_TIMESTAMP()) WHERE id=?')->execute([$row['api_key_id']]);
             throw new OAuthError('invalid_grant','Authorization code already used.');
         }
         if($now>new DateTimeImmutable($row['expires_at'],new DateTimeZone('UTC')))throw new OAuthError('invalid_grant','Authorization code expired.');
-        if($row['redirect_uri']!==$post['redirect_uri'])throw new OAuthError('invalid_grant','redirect_uri does not match the authorization request.');
+        if(($meta['redirect_uri']??null)!==$post['redirect_uri'])throw new OAuthError('invalid_grant','redirect_uri does not match the authorization request.');
         if(isset($post['resource'])&&rtrim((string)$post['resource'],'/')!==$this->resource())throw new OAuthError('invalid_target','resource must be '.$this->resource());
         $challenge=rtrim(strtr(base64_encode(hash('sha256',$post['code_verifier'],true)),'+/','-_'),'=');
-        if(!hash_equals($row['code_challenge'],$challenge))throw new OAuthError('invalid_grant','PKCE verification failed.');
+        if(!hash_equals((string)($meta['code_challenge']??''),$challenge))throw new OAuthError('invalid_grant','PKCE verification failed.');
         // Spend the code atomically; a concurrent second exchange loses here.
-        $spend=$this->db->prepare('UPDATE oauth_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL');$spend->execute([self::sql($now),$hash]);
+        $spend=$this->db->prepare("UPDATE oauth_store SET used_at=? WHERE id=? AND kind='code' AND used_at IS NULL");$spend->execute([self::sql($now),$hash]);
         if($spend->rowCount()!==1)throw new OAuthError('invalid_grant','Authorization code already used.');
         $label=self::cut('MCP · '.$client['client_name'],60);
-        $key=(new ApiKeys($this->db))->create((int)$row['user_id'],$label,$row['scope']);
-        $this->db->prepare('UPDATE oauth_codes SET api_key_id=? WHERE code_hash=?')->execute([$key['key']['id'],$hash]);
-        return ['access_token'=>$key['token'],'token_type'=>'Bearer','scope'=>$row['scope']];
+        $scope=(string)($meta['scope']??'read');
+        $key=(new ApiKeys($this->db))->create((int)$row['user_id'],$label,$scope);
+        $this->db->prepare("UPDATE oauth_store SET api_key_id=? WHERE id=? AND kind='code'")->execute([$key['key']['id'],$hash]);
+        return ['access_token'=>$key['token'],'token_type'=>'Bearer','scope'=>$scope];
     }
 
     public static function validRedirect(string $uri): bool {

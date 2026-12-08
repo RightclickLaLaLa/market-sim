@@ -86,7 +86,7 @@ function handlePrivateGet(PDO $db, ?int $userId, string $resource): never {
         if (($viewer['role'] ?? '') !== 'admin') {
             gameReply(403, ['error' => '只有管理員可以使用此功能。', 'code' => 'admin_required']);
         }
-        $comp = $db->query('SELECT clock_rate, clock_anchor_real, clock_anchor_market FROM competitions WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        $comp = $db->query('SELECT clock_rate, clock_real_at, clock_sim_at FROM competitions WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
         gameReply(200, [
             'clock'   => MarketSim\MarketClock::view($comp, utcNow()),
             'rates'   => MarketSim\MarketClock::RATES,

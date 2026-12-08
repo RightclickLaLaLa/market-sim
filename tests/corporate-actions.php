@@ -42,7 +42,7 @@ $r=CorporateActions::reverseSplit($db,$symbol,2,$now,true);
 ok($r['applied']&&$r['value_check']===[]&&$r['price_after_cents']===$last*2,'applied at twice the price');
 ok((new TradingEngine($db,$market))->lastPrice($symbol)===$last*2,'last price ignores fills from before the split (they are in the old unit)');
 $after=$equity();$changed=array_keys(array_filter($after,fn($v,$k)=>(int)$v!==(int)$before[$k],ARRAY_FILTER_USE_BOTH));
-$mm=(int)$val("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id WHERE b.kind='market_maker'");
+$mm=(int)$val("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.bot_kind='market_maker'");
 ok($changed===[]||$changed===[$mm],'no account but the market maker (its retired fraction) changes value');
 ok((int)$before[$mm]-(int)$after[$mm]===$r['retired_shares']*$last,'the maker loses exactly its retired fraction');
 $pos=fn(int $uid)=>(int)$val('SELECT quantity FROM positions WHERE membership_id='.$mid($uid)." AND symbol='$symbol'");
@@ -78,7 +78,7 @@ ok(array_filter(IntegrityAudit::run($db))===[],'integrity audit clean after trad
 
 // 5. Directional bots keep a cash floor: with almost no free cash the value bot does not buy below fair value
 //    (fair 3% above the last price: past the value bot's 2% trigger, inside the daily band so the maker still offers).
-$valueBot=(int)$val("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id WHERE b.kind='value'");
+$valueBot=(int)$val("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.bot_kind='value'");
 $batch=(int)$val('SELECT MAX(id) FROM market_batches');$engine=new TradingEngine($db,$market);
 $fair=[];foreach($db->query('SELECT symbol,price_cents FROM prices WHERE batch_id='.$batch)->fetchAll(PDO::FETCH_KEY_PAIR) as $s2=>$p2)$fair[$s2]=intdiv((int)$p2*103,100);
 $valueOrders=function(int $cash,string $side,array $fair,int $stakePct=100)use($db,$valueBot,$batch,$market,$val,$now):int{

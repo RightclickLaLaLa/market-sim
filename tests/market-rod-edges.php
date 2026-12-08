@@ -31,7 +31,7 @@ $setCash=function(int $uid,int $target)use($db,$mid,$cash){$m=$mid($uid);$d=$tar
 $ladder=function(array $asks,array $bids=[])use($db,$symbol,$now,$market){
     $db->beginTransaction();
     $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
-    $mm=(int)$db->query("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind='market_maker'")->fetchColumn();
+    $mm=(int)$db->query("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind='market_maker'")->fetchColumn();
     $batch=(int)$db->query('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')->fetchColumn();
     (new TradingEngine($db,$market))->requote($mm,$symbol,['buy'=>array_map(null,array_keys($bids),array_values($bids)),'sell'=>array_map(null,array_keys($asks),array_values($asks))],$batch,$now);
     $db->commit();};

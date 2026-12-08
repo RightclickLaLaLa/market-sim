@@ -3,7 +3,7 @@ declare(strict_types=1);
 require dirname(__DIR__).'/src/game-bootstrap.php';
 if(!class_exists('MarketSim\\AdminFunding')){fwrite(STDERR,"FAIL: admin funding service is not implemented\n");exit(1);}
 $db=gameDb();if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test'))throw new RuntimeException('Use isolated _test database.');
-$db->exec(file_get_contents(dirname(__DIR__).'/database/admin-schema.sql'));
+MarketSim\Schema::migrate($db);
 $checks=0;$ids=[];$mids=[];
 function fundingCheck(bool $condition,string $label):void{global $checks;if(!$condition)throw new RuntimeException('FAIL: '.$label);$checks++;}
 function fundingDenied(callable $call,string $tag,int $status):void{try{$call();}catch(MarketSim\GameError $e){fundingCheck($e->tag===$tag&&$e->status===$status,$tag);return;}throw new RuntimeException('Expected '.$tag);}
@@ -24,7 +24,7 @@ try{
     fundingCheck($db->query('SELECT role FROM users WHERE id='.$ids[3])->fetchColumn()==='admin','CLI role persisted');
     fundingCheck($runCli('promote',$cliAccount)===0,'CLI promotion idempotent');
     fundingCheck($runCli('demote',$cliAccount)===0,'CLI demotes explicit test account');
-    fundingCheck((int)$db->query('SELECT COUNT(*) FROM admin_role_audit WHERE user_id='.$ids[3])->fetchColumn()===2,'role changes audited once');
+    fundingCheck((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE category='role' AND user_id=".$ids[3])->fetchColumn()===2,'role changes audited once');
     fundingCheck($runCli('promote','fund_2_'.$suffix)!==0,'CLI rejects demo account');
     foreach([$ids[0],$ids[1]] as $uid){$db->prepare('INSERT INTO memberships(competition_id,user_id,cash_cents,initial_cash_cents) VALUES(1,?,10000000,10000000)')->execute([$uid]);$mids[]=(int)$db->lastInsertId();}
     $username='fund_1_'.$suffix;$service=new MarketSim\AdminFunding($db);
@@ -54,6 +54,6 @@ try{
     echo "PASS: $checks funding integration assertions\n";
 }finally{
     foreach($mids as $mid){$db->prepare('DELETE FROM cash_ledger WHERE membership_id=?')->execute([$mid]);$db->prepare('DELETE FROM admin_grants WHERE membership_id=?')->execute([$mid]);$db->prepare('DELETE FROM memberships WHERE id=?')->execute([$mid]);}
-    foreach($ids as $uid){$db->prepare('DELETE FROM admin_role_audit WHERE user_id=?')->execute([$uid]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$uid]);}
+    foreach($ids as $uid){$db->prepare("DELETE FROM audit_log WHERE user_id=?")->execute([$uid]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$uid]);}
     $db->prepare('UPDATE competitions SET status=?,starts_at=?,ends_at=? WHERE id=1')->execute([$comp['status'],$comp['starts_at'],$comp['ends_at']]);
 }

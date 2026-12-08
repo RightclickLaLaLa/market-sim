@@ -43,12 +43,12 @@ try{
     }
     [$status,$result]=$request('GET',$read,null,'?resource=portfolio');
     verifyTradingApi($status===200&&$result['portfolio']['equity_cents']===10000000-2*MarketSim\MarketRules::fee($P)&&$result['portfolio']['available_cash_cents']===10000000-2*MarketSim\MarketRules::fee($P),'API short and cover at one price cost only the two fees');
-    verifyTradingApi((int)$db->query("SELECT COUNT(*) FROM agent_audit WHERE resource='order' AND status_code=200 AND order_id IS NULL")->fetchColumn()>0,'pending instructions audited without execution foreign key');
+    verifyTradingApi((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE category='agent' AND JSON_UNQUOTE(JSON_EXTRACT(meta,'$.resource'))='order' AND JSON_EXTRACT(meta,'$.status_code')=200 AND order_id IS NULL")->fetchColumn()>0,'pending instructions audited without execution foreign key');
     echo "PASS: $checks trading API assertions\n";
 }finally{
     if(is_resource($server)){proc_terminate($server);foreach($pipes as $pipe)fclose($pipe);proc_close($server);}
     foreach($ids as $id){
-        $db->prepare('DELETE FROM agent_audit WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);
+        $db->prepare('DELETE FROM audit_log WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);
         // Trading rows stay: fills are shared with the house maker, and game.php truncates the test DB on the next run.
     }
 }

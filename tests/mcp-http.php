@@ -92,7 +92,7 @@ $r=$call('publish_market_event',['scope'=>'market','target_id'=>'all','sentiment
 ok($r['isError']===true&&$r['structuredContent']['code']==='insufficient_scope','trade key cannot publish market events');
 $r=$call('get_market',['symbol'=>'X'],$trade);ok($r['isError']===true&&$r['structuredContent']['code']==='invalid_argument','unknown read argument rejected');
 $r=$call('place_order',['quantity'=>'2']+$order,$trade);ok($r['isError']===true,'string quantity rejected by the API validation');
-$audit=$db->query("SELECT resource,COUNT(*) FROM agent_audit WHERE user_id={$user['id']} GROUP BY resource")->fetchAll(PDO::FETCH_KEY_PAIR);
+$audit=$db->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(meta,'$.resource')),COUNT(*) FROM audit_log WHERE category='agent' AND user_id={$user['id']} GROUP BY JSON_UNQUOTE(JSON_EXTRACT(meta,'$.resource'))")->fetchAll(PDO::FETCH_KEY_PAIR);
 ok(($audit['order']??0)>=4&&($audit['preview_order']??0)===1&&($audit['cancel_order']??0)===1&&($audit['portfolio']??0)>=2,'MCP calls are in the agent audit log like REST calls');
 ok(array_filter(MarketSim\IntegrityAudit::run($db))===[],'integrity audit clean');
 

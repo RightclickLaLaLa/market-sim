@@ -136,7 +136,7 @@
   async loadOlder(){
    if(this.loadingOlder||!this.bars.length||!this.interval)return;
    this.loadingOlder=true;const version=this.version;
-   try{const {bars:older,events}=await this.older((this.bars[0].time-TAIPEI)*1000,1,this.interval,this.available);if(version!==this.version||!older.length)return;
+   try{const {bars:older,events}=await this.older((this.bars[0].time-TAIPEI)*1000,1,this.interval,this.available,AbortSignal.timeout(12000));if(version!==this.version||!older.length)return;
     const ts=this.chart.timeScale(),range=ts.getVisibleLogicalRange();this.bars=[...older,...this.bars];this.events=[...this.events,...events];this.live=false;this.sync();
     this.render(false);if(range)ts.setVisibleLogicalRange({from:range.from+older.length,to:range.to+older.length});
    }catch{}finally{this.loadingOlder=false;}

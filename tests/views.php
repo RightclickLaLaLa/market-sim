@@ -33,7 +33,7 @@ $view=$db->query('SELECT name,equity_cents FROM v_account_equity WHERE competiti
 ok($board&&array_map('intval',$view)==$board,'v_account_equity matches the leaderboard for every player');
 ok((int)$val("SELECT short_liability_cents FROM v_account_equity e JOIN users u ON u.id=e.user_id WHERE u.username='vw_bob'")===3*(int)$val("SELECT price_cents FROM v_latest_quotes WHERE symbol='$symbol'"),'short liability valued at the latest quote');
 $bots=$game->bots();
-$direct=$db->query("SELECT b.kind,m.cash_cents+COALESCE(SUM(p.quantity*q.price_cents),0) FROM market_bots b JOIN memberships m ON m.user_id=b.user_id LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN v_latest_quotes q ON q.symbol=p.symbol GROUP BY b.kind,m.cash_cents")->fetchAll(PDO::FETCH_KEY_PAIR);
+$direct=$db->query("SELECT u.bot_kind,m.cash_cents+COALESCE(SUM(p.quantity*q.price_cents),0) FROM users u JOIN memberships m ON m.user_id=u.id LEFT JOIN positions p ON p.membership_id=m.id LEFT JOIN v_latest_quotes q ON q.symbol=p.symbol WHERE u.bot_kind IS NOT NULL GROUP BY u.bot_kind,m.cash_cents")->fetchAll(PDO::FETCH_KEY_PAIR);
 ok(count($bots)===5&&array_combine(array_column($bots,'kind'),array_column($bots,'equity_cents'))==array_map('intval',$direct),'bots() read through the view equal cash + holdings');
 
 // v_public_tape: same rows as the original join, and merged (the plan reads trade_fills by index, no derived table).

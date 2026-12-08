@@ -9,7 +9,7 @@ $start=$latest->modify('+120 seconds');
 $market=require dirname(__DIR__).'/config/market.php';
 $provider=new MarketSim\TemplateEventProvider($market,new Random\Randomizer(new Random\Engine\Mt19937(5)));
 $event=$provider->generate($start,'market','positive');$event['trigger']='scheduled';
-$db->exec('DELETE FROM market_interventions');$db->exec('DELETE FROM event_impacts');$db->exec('DELETE FROM game_events');
+$db->exec('DELETE FROM event_impacts');$db->exec('DELETE FROM game_events');
 $q=$db->prepare("UPDATE competitions SET status='active',starts_at=?,ends_at=?,next_tick_at=?,next_event_at=? WHERE id=1");
 $sql=fn(DateTimeImmutable $d)=>$d->format('Y-m-d H:i:s');
 $q->execute([$sql($start->modify('-1 hour')),$sql($start->modify('+1 hour')),$sql($start->modify('-30 seconds')),$sql($start->modify('+30 minutes'))]);

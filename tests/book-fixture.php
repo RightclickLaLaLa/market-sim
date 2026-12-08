@@ -8,7 +8,7 @@ function bookAt(PDO $db,string $symbol,?int $bid,?int $ask,DateTimeImmutable $no
     $db->beginTransaction();
     try{
         $db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();
-        $mm=(int)$db->query("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind='market_maker'")->fetchColumn();
+        $mm=(int)$db->query("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind='market_maker'")->fetchColumn();
         $batch=(int)$db->query('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')->fetchColumn();
         // The maker's bids on other symbols may hold most of its cash (the ladder is deep); free it for this quote.
         $db->prepare("UPDATE trade_instructions SET status='cancelled',reserved_cash_cents=0,completed_at=UTC_TIMESTAMP(),reason='requote' WHERE membership_id=? AND symbol<>? AND side='buy' AND status='pending'")->execute([$mm,$symbol]);

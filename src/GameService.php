@@ -310,8 +310,8 @@ final class GameService {
     }
     /** House bots with their current equity at the latest quote (public). */
     public function bots(): array {
-        $rows=$this->all('SELECT e.bot_kind,b.description,e.name,e.cash_cents,e.holdings_value_cents,e.equity_cents FROM v_account_equity e JOIN market_bots b ON b.user_id=e.user_id WHERE e.competition_id=1 ORDER BY e.user_id');
-        return array_map(fn($r)=>['kind'=>$r['bot_kind'],'name'=>$r['name'],'description'=>$r['description'],'cash_cents'=>(int)$r['cash_cents'],'holdings_value_cents'=>(int)$r['holdings_value_cents'],'equity_cents'=>(int)$r['equity_cents']],$rows);
+        $rows=$this->all('SELECT e.bot_kind,e.name,e.cash_cents,e.holdings_value_cents,e.equity_cents FROM v_account_equity e WHERE e.competition_id=1 AND e.bot_kind IS NOT NULL ORDER BY e.user_id');
+        return array_map(fn($r)=>['kind'=>$r['bot_kind'],'name'=>$r['name'],'description'=>MarketBots::BOTS[$r['bot_kind']]['description']??'','cash_cents'=>(int)$r['cash_cents'],'holdings_value_cents'=>(int)$r['holdings_value_cents'],'equity_cents'=>(int)$r['equity_cents']],$rows);
     }
     /**
      * Equity of every player at one quote batch, ranked. One set-based query (2026-12-05): holdings, open shorts
@@ -335,8 +335,11 @@ final class GameService {
         $prev=null;foreach($rows as $i=>&$row){$row['rank']=$prev!==null&&$byReturn($prev,$row)===0?$prev['rank']:$i+1;$prev=$row;}unset($row);return $rows;
     }
     private function close(): void {
-        $bid=(int)$this->one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];
-        foreach($this->rankings($bid) as $r)$this->execute('INSERT INTO final_results VALUES(?,?,?,?,?,?)',[$r['membership_id'],$bid,$r['cash_cents'],$r['holdings_value_cents'],$r['equity_cents'],$r['rank']]);
+        $b=$this->one('SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1');
+        $bid=(int)$b['id'];$at=$this->date($b['slot_at']);$end=$at->modify('+1 second');
+        $this->execute("INSERT INTO game_rounds(started_by,starts_at,ends_at,settled_at,manual_end,is_final,batch_id,first_order_id) VALUES(NULL,?,?,?,0,1,?,0)",[$this->sql($at),$this->sql($end),$this->sql($end),$bid]);
+        $rid=(int)$this->db->lastInsertId();
+        foreach($this->rankings($bid) as $r)$this->execute('INSERT INTO round_entries(round_id,membership_id,start_equity_cents,start_grants_cents,profit_cents,final_rank,cash_cents,holdings_value_cents,equity_cents) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,$r['membership_id'],max(1,$r['basis_cents']),$r['grants_cents'],$r['equity_cents']-$r['basis_cents'],$r['rank'],$r['cash_cents'],$r['holdings_value_cents'],$r['equity_cents']]);
         $this->execute("UPDATE competitions SET status='closed' WHERE id=1");
     }
     private function requireActive(?array $comp,DateTimeImmutable $now): void {

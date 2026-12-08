@@ -6,20 +6,8 @@ require dirname(__DIR__) . '/src/game-bootstrap.php';
 $db = gameDb();
 $config = require getenv('MARKET_DB_CONFIG');
 if (!str_ends_with($config['database'], '_test')) { throw new RuntimeException('Use an isolated _test database.'); }
-$db->exec(file_get_contents(dirname(__DIR__) . '/database/schema.sql'));
-$db->exec(file_get_contents(dirname(__DIR__) . '/database/agent-schema.sql'));
-$db->exec(file_get_contents(dirname(__DIR__) . '/database/relationships.sql'));
-require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
-MarketSim\TradingMigration::migrate($db);
-MarketSim\MarketInterventionMigration::migrate($db);
-MarketSim\OrderBookMigration::migrate($db);
-MarketSim\HistoryBars::migrate($db);
-MarketSim\Warehouse::migrate($db);
-MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);MarketSim\OAuth::migrate($db);MarketSim\LoginLog::migrate($db);MarketSim\Rounds::migrate($db);MarketSim\Avatars::migrate($db);MarketSim\Leverage::migrate($db);
-$db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
-$db->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['user_avatars','equity_points','round_entries','game_rounds','oauth_codes','oauth_clients','market_clock_changes','corporate_action_entries','corporate_actions','bot_state','trade_fills','daily_reference','market_bots','price_bars_1m','price_bars_1h','fill_volume_1m','fact_trading_daily','market_interventions','trade_instructions','short_positions','company_relationships','admin_role_audit','admin_grants','auth_limits','agent_audit','api_keys','final_results','cash_ledger','orders','positions','event_impacts','game_events','prices','market_batches','memberships','companies','competitions','users'] as $table) { $db->exec("TRUNCATE TABLE $table"); }
-$db->exec('SET FOREIGN_KEY_CHECKS=1');
+MarketSim\Schema::resetTest($db);
+MarketSim\AuthLimits::resetFile();
 $game = gameService($db);
 $now = new DateTimeImmutable('2026-11-17T00:00:00Z');
 $checks=0;
@@ -87,8 +75,8 @@ denied(fn()=>$game->order($user['id'],array_replace($input,['idempotency_key'=>'
 $game->tick($now->modify('+61 seconds'));
 $s=$game->snapshot($user['id'],$now->modify('+61 seconds'));
 ok($s['competition']['status']==='closed', 'closed contest');
-ok((int)$db->query('SELECT COUNT(*) FROM final_results')->fetchColumn()===1, 'final snapshot for each registered participant');
+ok((int)$db->query('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')->fetchColumn()===1, 'final snapshot for each registered participant');
 $game->tick($now->modify('+62 seconds'));
-ok((int)$db->query('SELECT COUNT(*) FROM final_results')->fetchColumn()===1, 'close idempotent');
+ok((int)$db->query('SELECT COUNT(*) FROM round_entries e JOIN game_rounds r ON r.id=e.round_id WHERE r.is_final=1')->fetchColumn()===1, 'close idempotent');
 ok($game->order($user['id'],$input,$now->modify('+62 seconds'))['id']===$order['id'], 'replay after close');
 echo "PASS: $checks game integration assertions\n";

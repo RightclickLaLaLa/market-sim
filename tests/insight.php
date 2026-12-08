@@ -7,9 +7,9 @@ require __DIR__.'/game.php';
 require_once __DIR__.'/book-fixture.php';
 use MarketSim\{CompanyFundamentals,GameError,MarketInsight};
 $market=require dirname(__DIR__).'/config/market.php';
-CompanyFundamentals::migrate($db);CompanyFundamentals::sync($db,$market);$count=fn(string $t)=>(int)$db->query("SELECT COUNT(*) FROM $t")->fetchColumn();
-$before=[$count('company_financials'),$count('company_products'),$count('company_dividends')];CompanyFundamentals::sync($db,$market);
-ok($before===[$count('company_financials'),$count('company_products'),$count('company_dividends')],'running the setup twice changes nothing');
+CompanyFundamentals::migrate($db);CompanyFundamentals::sync($db,$market);
+$before=$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR);CompanyFundamentals::sync($db,$market);
+ok($before===$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR),'running the setup twice changes nothing');
 foreach($market['companies'] as $symbol=>$c){
     $r=CompanyFundamentals::read($db,$symbol);ok($r['tagline']!==''&&array_sum(array_column($r['products'],'revenue_pct'))===100,"$symbol: products add up to 100%");
     ok(count($r['quarters'])===5&&$r['quarters'][0]['label']==='2026 Q3'&&$r['quarters'][4]['label']==='2025 Q3',"$symbol: the last five quarters, newest first");

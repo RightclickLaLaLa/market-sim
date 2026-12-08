@@ -24,40 +24,7 @@ final class MarketClock {
     /** Selectable rates; 1 is real time. */
     public const RATES=[1,2,5,10,30,60,120];
 
-    public static function migrate(PDO $db): void {
-        $has=fn(string $c)=>(bool)$db->query("SHOW COLUMNS FROM competitions LIKE '$c'")->fetch();
-        if(!$has('clock_rate'))$db->exec("ALTER TABLE competitions ADD COLUMN clock_rate SMALLINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'market seconds per wall-clock second',
-            ADD COLUMN clock_real_at DATETIME(3) NULL COMMENT 'wall-clock time of the last rate change (UTC)',
-            ADD COLUMN clock_sim_at DATETIME(3) NULL COMMENT 'market time at that moment (UTC)',
-            ADD CONSTRAINT competitions_clock_rate CHECK (clock_rate BETWEEN 1 AND 120),
-            ADD CONSTRAINT competitions_clock_anchor CHECK ((clock_real_at IS NULL)=(clock_sim_at IS NULL))");
-        if(!$has('lively_until'))$db->exec("ALTER TABLE competitions ADD COLUMN lively_until DATETIME NULL COMMENT 'show mode until this market time (UTC)'");
-        $db->exec("CREATE TABLE IF NOT EXISTS market_clock_changes (
- id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, competition_id INT UNSIGNED NOT NULL, actor_user_id BIGINT UNSIGNED NOT NULL,
- old_rate SMALLINT UNSIGNED NOT NULL, new_rate SMALLINT UNSIGNED NOT NULL, reason VARCHAR(200) NOT NULL,
- real_at DATETIME(3) NOT NULL COMMENT 'wall-clock time of the change', sim_at DATETIME(3) NOT NULL COMMENT 'market time of the change',
- created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
- KEY(competition_id,real_at), FOREIGN KEY(competition_id) REFERENCES competitions(id), FOREIGN KEY(actor_user_id) REFERENCES users(id),
- CHECK(new_rate BETWEEN 1 AND 120), CHECK(old_rate BETWEEN 1 AND 120)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        // Market time must never run backwards: a new anchor may not be earlier than the market time the old anchor
-        // had reached at the new wall-clock instant (1 ms of rounding allowed).
-        $db->exec('DROP TRIGGER IF EXISTS competitions_clock_guard_bu');
-        $db->exec("CREATE TRIGGER competitions_clock_guard_bu BEFORE UPDATE ON competitions FOR EACH ROW
-BEGIN
- DECLARE reached DATETIME(3);
- IF NOT (NEW.clock_sim_at<=>OLD.clock_sim_at) OR NOT (NEW.clock_real_at<=>OLD.clock_real_at) THEN
-  IF NEW.clock_sim_at IS NULL THEN
-   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='clock_backwards: the market clock anchor cannot be removed';
-  END IF;
-  -- Market time the old clock had reached at the new anchor's wall-clock instant.
-  SET reached=IF(OLD.clock_sim_at IS NULL,NEW.clock_real_at,
-      TIMESTAMPADD(MICROSECOND,TIMESTAMPDIFF(MICROSECOND,OLD.clock_real_at,NEW.clock_real_at)*OLD.clock_rate,OLD.clock_sim_at));
-  IF NEW.clock_real_at<COALESCE(OLD.clock_real_at,NEW.clock_real_at) OR NEW.clock_sim_at<TIMESTAMPADD(MICROSECOND,-1000,reached) THEN
-   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='clock_backwards: market time cannot run backwards';
-  END IF;
- END IF;
-END");
-    }
+    public static function migrate(PDO $db): void { Schema::migrate($db); }
 
     /** Market time for a competitions row at a wall-clock instant. */
     public static function at(array $comp,DateTimeImmutable $real): DateTimeImmutable {
@@ -101,7 +68,8 @@ END");
             if($rate!==$old){
                 $stamp=fn(DateTimeImmutable $t)=>$t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
                 $db->prepare('UPDATE competitions SET clock_rate=?,clock_real_at=?,clock_sim_at=? WHERE id=1')->execute([$rate,$stamp($real),$stamp($sim)]);
-                $db->prepare('INSERT INTO market_clock_changes(competition_id,actor_user_id,old_rate,new_rate,reason,real_at,sim_at) VALUES(1,?,?,?,?,?,?)')->execute([$actor,$old,$rate,$reason,$stamp($real),$stamp($sim)]);
+                $meta=json_encode(['old_rate'=>$old,'new_rate'=>$rate,'reason'=>$reason,'real_at'=>$stamp($real),'sim_at'=>$stamp($sim)],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                $db->prepare("INSERT INTO audit_log(category,user_id,meta,created_at) VALUES('clock',?,?,?)")->execute([$actor,$meta,$stamp($real)]);
                 $comp=$db->query('SELECT * FROM competitions WHERE id=1')->fetch(PDO::FETCH_ASSOC);
             }
             $db->commit();
@@ -112,8 +80,10 @@ END");
 
     /** Recent changes, newest first. */
     public static function history(PDO $db,int $limit=20): array {
-        return array_map(fn($r)=>['old_rate'=>(int)$r['old_rate'],'new_rate'=>(int)$r['new_rate'],'reason'=>$r['reason'],'actor'=>$r['actor'],'wall_time'=>str_replace(' ','T',$r['real_at']).'Z','market_time'=>str_replace(' ','T',$r['sim_at']).'Z'],
-            $db->query('SELECT c.*,u.name actor FROM market_clock_changes c JOIN users u ON u.id=c.actor_user_id WHERE c.competition_id=1 ORDER BY c.id DESC LIMIT '.max(1,min(100,$limit)))->fetchAll(PDO::FETCH_ASSOC));
+        return array_map(function(array $r): array {
+            $m=json_decode($r['meta'],true)?:[];
+            return ['old_rate'=>(int)($m['old_rate']??1),'new_rate'=>(int)($m['new_rate']??1),'reason'=>(string)($m['reason']??''),'actor'=>$r['actor'],'wall_time'=>str_replace(' ','T',(string)($m['real_at']??$r['created_at'])).'Z','market_time'=>str_replace(' ','T',(string)($m['sim_at']??$r['created_at'])).'Z'];
+        },$db->query("SELECT a.meta,a.created_at,u.name actor FROM audit_log a JOIN users u ON u.id=a.user_id WHERE a.category='clock' ORDER BY a.id DESC LIMIT ".max(1,min(100,$limit)))->fetchAll(PDO::FETCH_ASSOC));
     }
 
     private static function micros(DateTimeImmutable $t): int {return $t->getTimestamp()*1000000+(int)$t->format('u');}

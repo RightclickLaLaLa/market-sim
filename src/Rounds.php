@@ -20,19 +20,7 @@ final class Rounds {
 
     public function __construct(private PDO $db) {}
 
-    public static function migrate(PDO $db): void {
-        foreach (preg_split('/^--;;\s*$/m', file_get_contents(dirname(__DIR__).'/database/rounds.sql')) as $sql) {
-            if (trim($sql) !== '') {
-                $db->exec($sql);
-            }
-        }
-        if (!$db->query("SHOW COLUMNS FROM game_rounds LIKE 'manual_end'")->fetch()) {
-            $db->exec("ALTER TABLE game_rounds ADD COLUMN manual_end TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: ends when admin clicks stop', ADD CONSTRAINT rounds_manual_flag CHECK (manual_end IN (0, 1))");
-        }
-        if (!$db->query("SHOW INDEX FROM game_rounds WHERE Key_name = 'ends_at'")->fetch()) {
-            $db->exec('ALTER TABLE game_rounds ADD INDEX ends_at (ends_at)');
-        }
-    }
+    public static function migrate(PDO $db): void { Schema::migrate($db); }
 
     /** Starts a new round inside the caller's locked transaction. */
     public function start(int $userId, int $minutes, DateTimeImmutable $wall): void {
@@ -116,7 +104,7 @@ final class Rounds {
      */
     public function view(array $ranking, DateTimeImmutable $wall): ?array {
         $cutoff = $this->sql($wall->modify('-' . self::SHOWN_MINUTES . ' minutes'));
-        $round = $this->rows('SELECT ' . self::COLUMNS . ' FROM game_rounds WHERE ends_at > ? ORDER BY id DESC LIMIT 1', [$cutoff])[0] ?? null;
+        $round = $this->rows('SELECT ' . self::COLUMNS . ' FROM game_rounds WHERE is_final = 0 AND ends_at > ? ORDER BY id DESC LIMIT 1', [$cutoff])[0] ?? null;
         if (!$round) {
             return null;
         }
@@ -193,7 +181,7 @@ final class Rounds {
     }
 
     private function openRound(): ?array {
-        return $this->rows('SELECT ' . self::COLUMNS . ' FROM game_rounds WHERE settled_at IS NULL ORDER BY id DESC LIMIT 1')[0] ?? null;
+        return $this->rows('SELECT ' . self::COLUMNS . ' FROM game_rounds WHERE is_final = 0 AND settled_at IS NULL ORDER BY id DESC LIMIT 1')[0] ?? null;
     }
 
     private function dueRound(DateTimeImmutable $wall): ?array {

@@ -24,35 +24,7 @@ use PDO;
  * corporate_action_entries keeps every account's before/after, so IntegrityAudit can still reconcile all of it.
  */
 final class CorporateActions {
-    public static function migrate(PDO $db): void {
-        $db->exec("CREATE TABLE IF NOT EXISTS corporate_actions (
- id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, competition_id INT UNSIGNED NOT NULL, symbol VARCHAR(8) NOT NULL,
- kind ENUM('reverse_split') NOT NULL, ratio INT UNSIGNED NOT NULL COMMENT 'old shares merged into one new share',
- price_before_cents INT NOT NULL, price_after_cents INT NOT NULL,
- effective_at DATETIME(3) NOT NULL,
- last_fill_id BIGINT UNSIGNED NOT NULL COMMENT 'trade_fills up to this id are in pre-action units',
- last_order_id BIGINT UNSIGNED NOT NULL COMMENT 'statement rows (orders) up to this id are in pre-action units',
- last_batch_id BIGINT UNSIGNED NOT NULL COMMENT 'quotes up to this batch were rescaled by the action',
- cancelled_orders INT UNSIGNED NOT NULL, cash_in_lieu_cents BIGINT NOT NULL COMMENT 'paid by the market maker for fractions',
- retired_shares INT UNSIGNED NOT NULL COMMENT 'pre-action shares of the market maker left over after rounding',
- INDEX(symbol,id),
- FOREIGN KEY(competition_id) REFERENCES competitions(id), FOREIGN KEY(symbol) REFERENCES companies(symbol),
- CHECK(ratio>=2), CHECK(price_after_cents=price_before_cents*ratio)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        $db->exec("CREATE TABLE IF NOT EXISTS corporate_action_entries (
- action_id INT UNSIGNED NOT NULL, membership_id BIGINT UNSIGNED NOT NULL,
- long_before BIGINT NOT NULL, long_after BIGINT NOT NULL, short_before BIGINT NOT NULL, short_after BIGINT NOT NULL,
- cost_before_cents BIGINT NOT NULL, cost_after_cents BIGINT NOT NULL,
- cash_cents BIGINT NOT NULL COMMENT 'cash in lieu received (+) or paid (-)',
- PRIMARY KEY(action_id,membership_id), INDEX(membership_id),
- FOREIGN KEY(action_id) REFERENCES corporate_actions(id), FOREIGN KEY(membership_id) REFERENCES memberships(id),
- CHECK(long_after>=0 AND short_after>=0 AND long_after<=long_before AND short_after<=short_before)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        $type=$db->query("SHOW COLUMNS FROM cash_ledger LIKE 'entry_type'")->fetch(PDO::FETCH_ASSOC)['Type']??'';
-        if($type!==''&&!str_contains($type,"'corporate_action'"))$db->exec("ALTER TABLE cash_ledger MODIFY entry_type ENUM('initial','trade','admin_grant','corporate_action') NOT NULL DEFAULT 'trade'");
-        if(!$db->query("SHOW COLUMNS FROM cash_ledger LIKE 'corporate_action_id'")->fetch())
-            $db->exec('ALTER TABLE cash_ledger ADD COLUMN corporate_action_id INT UNSIGNED NULL, ADD CONSTRAINT fk_ledger_action FOREIGN KEY(corporate_action_id) REFERENCES corporate_actions(id)');
-    }
+    public static function migrate(PDO $db): void { Schema::migrate($db); }
 
     /** @return array<string,int> product of all ratios per symbol (shares in config/market.php are pre-action units). */
     public static function cumulativeRatios(PDO $db): array {
@@ -82,7 +54,7 @@ final class CorporateActions {
             if(!$one('SELECT symbol FROM companies WHERE symbol=?',[$symbol]))throw new \InvalidArgumentException("unknown symbol $symbol");
             $batch=(int)$one('SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1')['id'];
             $price=(int)$one('SELECT price_cents FROM prices WHERE batch_id=? AND symbol=?',[$batch,$symbol])['price_cents'];
-            $mm=(int)($one("SELECT m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1 WHERE b.kind='market_maker'")['id']??0);
+            $mm=(int)($one("SELECT m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind='market_maker'")['id']??0);
             if(!$mm)throw new \RuntimeException('market maker account missing');
             $stamp=$now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
 
@@ -150,7 +122,7 @@ final class CorporateActions {
             try{
                 $quotes=$run('UPDATE prices SET price_cents=price_cents*?,fair_cents=fair_cents*?,anchor_cents=anchor_cents*? WHERE symbol=? AND batch_id<=?',[$ratio,$ratio,$ratio,$symbol,$batch]);
             }finally{$db->exec('SET @market_rescale=NULL');}
-            foreach(['price_bars_1m','price_bars_1h'] as $t)$run("UPDATE $t SET open_cents=open_cents*?,high_cents=high_cents*?,low_cents=low_cents*?,close_cents=close_cents*? WHERE symbol=?",[$ratio,$ratio,$ratio,$ratio,$symbol]);
+            $run('UPDATE price_bars SET open_cents=open_cents*?,high_cents=high_cents*?,low_cents=low_cents*?,close_cents=close_cents*? WHERE symbol=?',[$ratio,$ratio,$ratio,$ratio,$symbol]);
             $run('UPDATE daily_reference SET ref_cents=ref_cents*? WHERE symbol=?',[$ratio,$symbol]);
             $run('UPDATE companies SET initial_price_cents=initial_price_cents*?,long_run_cents=long_run_cents*?,shares_outstanding=shares_outstanding DIV ? WHERE symbol=?',[$ratio,$ratio,$ratio,$symbol]);
 

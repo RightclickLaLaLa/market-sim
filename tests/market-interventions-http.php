@@ -5,7 +5,7 @@ $db=gameDb();if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchCol
 $ids=[];$server=null;$checks=0;
 function httpEventCheck(bool $v,string $m):void{global $checks;if(!$v)throw new RuntimeException($m);$checks++;}
 try{
- MarketSim\MarketInterventionMigration::migrate($db);$name='http_ev_'.bin2hex(random_bytes(5));$db->prepare("INSERT INTO users(name,username,password_hash,role) VALUES(?,?,'unused','admin')")->execute([$name,$name]);$uid=(int)$db->lastInsertId();$ids[]=$uid;
+ MarketSim\Schema::migrate($db);$name='http_ev_'.bin2hex(random_bytes(5));$db->prepare("INSERT INTO users(name,username,password_hash,role) VALUES(?,?,'unused','admin')")->execute([$name,$name]);$uid=(int)$db->lastInsertId();$ids[]=$uid;
  $keys=new MarketSim\ApiKeys($db);$event=$keys->create($uid,'events','market_events');$read=$keys->create($uid,'read','read');$trade=$keys->create($uid,'trade','trade');
  $db->exec("UPDATE competitions SET status='active',ends_at=NULL,starts_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR,next_tick_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE id=1");gameService($db)->tick(utcNow());
  $port=random_int(19000,23000);$null=PHP_OS_FAMILY==='Windows'?'NUL':'/dev/null';$server=proc_open([PHP_BINARY,'-S','127.0.0.1:'.$port,'-t',dirname(__DIR__).'/public'],[['pipe','r'],['file',$null,'a'],['file',$null,'a']],$pipes,dirname(__DIR__));
@@ -26,5 +26,5 @@ try{
  echo "PASS: $checks event HTTP authorization/lifecycle assertions\n";
 }finally{
  if(is_resource($server)){proc_terminate($server);foreach($pipes as $p)fclose($p);proc_close($server);}
- foreach($ids as $uid){$q=$db->prepare('SELECT event_id FROM market_interventions WHERE actor_user_id=?');$q->execute([$uid]);$events=$q->fetchAll(PDO::FETCH_COLUMN);$db->prepare('DELETE FROM market_interventions WHERE actor_user_id=?')->execute([$uid]);foreach($events as $id){$db->prepare('DELETE FROM event_impacts WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM game_events WHERE id=?')->execute([$id]);}$db->prepare('DELETE FROM agent_audit WHERE user_id=?')->execute([$uid]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$uid]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$uid]);}
+ foreach($ids as $uid){$q=$db->prepare('SELECT id FROM game_events WHERE actor_user_id=?');$q->execute([$uid]);$events=$q->fetchAll(PDO::FETCH_COLUMN);foreach($events as $id){$db->prepare('DELETE FROM event_impacts WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM game_events WHERE id=?')->execute([$id]);}$db->prepare('DELETE FROM audit_log WHERE user_id=?')->execute([$uid]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$uid]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$uid]);}
 }

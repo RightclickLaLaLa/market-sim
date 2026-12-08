@@ -2,9 +2,9 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/src/game-bootstrap.php';
 $db=gameDb();if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test'))throw new RuntimeException('Isolated test database required');
-if(!class_exists('MarketSim\\MarketInterventionMigration')){fwrite(STDERR,"FAIL: additive event intervention migration is missing\n");exit(1);}
+if(!class_exists('MarketSim\\Schema')){fwrite(STDERR,"FAIL: unified schema migration is missing\n");exit(1);}
 $before=$db->query('SELECT id,payload,active_at,expires_at,generation_slot FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
-MarketSim\MarketInterventionMigration::migrate($db);MarketSim\MarketInterventionMigration::migrate($db);
+MarketSim\Schema::migrate($db);MarketSim\Schema::migrate($db);
 if($before!==$db->query('SELECT id,payload,active_at,expires_at,generation_slot FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC))throw new RuntimeException('Migration changed existing events');
 if(!class_exists('MarketSim\\MarketInterventions')){fwrite(STDERR,"FAIL: market intervention service is missing\n");exit(1);}
 $checks=0;function eventCheck(bool $v,string $m):void{global $checks;if(!$v)throw new RuntimeException($m);$checks++;}
@@ -42,19 +42,19 @@ try{
  eventCheck((int)$db->query("SELECT COUNT(*) FROM event_impacts WHERE event_id='{$e['event_id']}'")->fetchColumn()===2,'cancellation preserves impact history');
  eventCheck(!str_contains(json_encode($c['event']),'isolated test reason')&&!isset($c['event']['key_label']),'public event excludes private audit');
  foreach([['scope'=>'market','target_id'=>'all','sentiment'=>'neutral','strength'=>'none'],['scope'=>'sector','target_id'=>'tech','sentiment'=>'negative','strength'=>'medium']] as $i=>$change){$p=$s->preview($ids[1],$other['key']['id'],array_replace($input,$change,['idempotency_key'=>'range-preview-'.$i]),$now);eventCheck($p['impact_range_bps']===($i===0?[0,0]:[-60,-26]),'signed neutral/sector ranges');eventCheck(count($p['direct_symbols'])===($i===0?10:2),'market/sector targets');}
- foreach([[0,$a,3],[1,$other,2]] as [$owner,$key,$count])for($j=0;$j<$count;$j++){$db->prepare('UPDATE market_interventions SET created_at=? WHERE actor_user_id=?')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[$owner]]);$r=$s->publish($ids[$owner],$key['key']['id'],array_replace($input,['idempotency_key'=>'quota-'.$owner.'-'.$j]),$now);$eventIds[]=$r['event_id'];eventCheck($r['status']==='scheduled','future event counts toward quota');}
- $db->prepare('UPDATE market_interventions SET created_at=? WHERE actor_user_id IN (?,?)')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[0],$ids[1]]);
+ foreach([[0,$a,3],[1,$other,2]] as [$owner,$key,$count])for($j=0;$j<$count;$j++){$db->prepare('UPDATE game_events SET created_at=? WHERE actor_user_id=?')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[$owner]]);$r=$s->publish($ids[$owner],$key['key']['id'],array_replace($input,['idempotency_key'=>'quota-'.$owner.'-'.$j]),$now);$eventIds[]=$r['event_id'];eventCheck($r['status']==='scheduled','future event counts toward quota');}
+ $db->prepare('UPDATE game_events SET created_at=? WHERE actor_user_id IN (?,?)')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[0],$ids[1]]);
  eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],array_replace($input,['idempotency_key'=>'quota-actor-over']),$now),'actor_event_limit');
  eventDeny(fn()=>$s->publish($ids[1],$other['key']['id'],array_replace($input,['idempotency_key'=>'quota-global-over']),$now),'market_event_limit');
  $listed=array_column($s->listAdmin($ids[1],$now),'status','event_id');eventCheck(count(array_filter($listed,fn($v)=>$v==='scheduled'))===5,'admin listing shows every outstanding event');
  $late=$now->modify('+600 seconds');$x=$s->cancel($ids[1],$other['key']['id'],$r['event_id'],'Too late to stop',$late);
  eventCheck($x['status']==='expired'&&$x['cancelled_at']===null&&$x['cancel_reason']===null,'cancelling an expired event is a no-op');
- eventCheck($db->query("SELECT cancelled_at FROM market_interventions WHERE event_id='{$r['event_id']}'")->fetchColumn()===null,'expired event audit untouched');
+ eventCheck($db->query("SELECT cancelled_at FROM game_events WHERE id='{$r['event_id']}'")->fetchColumn()===null,'expired event audit untouched');
  $db->prepare("UPDATE users SET role='player' WHERE id=?")->execute([$ids[0]]);eventDeny(fn()=>$keys->authenticate($a['token'],$now),'admin_required');eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],$input,$now),'admin_required');
  $db->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$ids[0]]);$keys->revoke($ids[0],$a['key']['id']);eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],$input,$now),'invalid_token');
  // One-tap news from the website: admins only, its own key, one event per idempotency key, Chinese cooldown message.
  $in=implode(',',array_fill(0,count($eventIds),'?'));$db->prepare("UPDATE game_events SET expires_at=? WHERE id IN ($in)")->execute([$now->modify('-1 second')->format('Y-m-d H:i:s'),...$eventIds]);
- $db->prepare('UPDATE market_interventions SET created_at=? WHERE actor_user_id IN (?,?)')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[0],$ids[1]]);
+ $db->prepare('UPDATE game_events SET created_at=? WHERE actor_user_id IN (?,?)')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[0],$ids[1]]);
  eventDeny(fn()=>$s->publishFromSite($ids[2],'RCAI','positive','site-test-0001',$now),'admin_required');
  foreach([['NOPE','positive'],['RCAI','neutral'],['all','up']] as [$t,$d])eventDeny(fn()=>$s->publishFromSite($ids[0],$t,$d,'site-test-0001',$now),'invalid_event');
  $one=$s->publishFromSite($ids[0],'RCAI','negative','site-test-0001',$now);$eventIds[]=$one['event_id'];
@@ -65,7 +65,7 @@ try{
  eventCheck((int)$db->query("SELECT COUNT(*) FROM api_keys WHERE user_id={$ids[0]} AND label=".$db->quote(MarketSim\MarketInterventions::SITE_KEY_LABEL))->fetchColumn()===1,'one site key per admin');
  echo "PASS: $checks market intervention assertions\n";
 }finally{
- foreach($eventIds as $id){$db->prepare('DELETE FROM market_interventions WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM event_impacts WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM game_events WHERE id=?')->execute([$id]);}
- foreach($ids as $id){$db->prepare('DELETE FROM agent_audit WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
+ foreach($eventIds as $id){$db->prepare('DELETE FROM event_impacts WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM game_events WHERE id=?')->execute([$id]);}
+ foreach($ids as $id){$db->prepare('DELETE FROM audit_log WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
  if($original){$fields=['status','starts_at','ends_at','last_tick_at','worker_heartbeat_at'];$db->prepare('UPDATE competitions SET '.implode(',',array_map(fn($f)=>"$f=?",$fields)).' WHERE id=1')->execute(array_map(fn($f)=>$original[$f],$fields));}
 }

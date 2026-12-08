@@ -27,4 +27,4 @@ try{
     $legacy='legacy_'.bin2hex(random_bytes(5));$u=$users->register('舊顯示名稱',$legacy,'test-password');$ids[]=$u['id'];
     authCheck($users->login(strtoupper($legacy),'test-password')['id']===$u['id'],'legacy Latin identifier still works');
     echo "PASS: $checks simple auth assertions\n";
-}finally{foreach($ids as $id){$db->prepare('DELETE FROM admin_role_audit WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}}
+}finally{foreach($ids as $id){$db->prepare('DELETE FROM audit_log WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}}

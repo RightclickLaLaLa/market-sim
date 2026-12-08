@@ -23,7 +23,7 @@ ok($iso(MarketClock::now($db,$R0))===$iso($R0)&&MarketClock::rate($comp())===1,'
 denied(fn()=>MarketClock::setRate($db,$player,60,'not allowed',$R0),'admin_required');
 denied(fn()=>MarketClock::setRate($db,$admin,7,'odd rate',$R0),'invalid_clock_rate');
 denied(fn()=>MarketClock::setRate($db,$admin,60,'x',$R0),'invalid_reason');
-ok((int)$val('SELECT COUNT(*) FROM market_clock_changes')===0,'refused changes are not logged');
+ok((int)$val("SELECT COUNT(*) FROM audit_log WHERE category='clock'")===0,'refused changes are not logged');
 
 // Rate changes re-anchor at "now": continuous, never backwards.
 $v=MarketClock::setRate($db,$admin,60,'class demo',$R0);
@@ -31,7 +31,7 @@ ok($v['rate']===60&&$iso(MarketClock::now($db,$R0))===$iso($R0),'switching to 60
 ok($iso(MarketClock::now($db,$R0->modify('+10 seconds')))===$iso($R0->modify('+600 seconds')),'10 wall seconds at 60x are 10 market minutes');
 ok($iso(MarketClock::now($db,$R0->modify('+250 milliseconds')))===$iso($R0->modify('+15 seconds')),'sub-second wall time scales too');
 MarketClock::setRate($db,$admin,60,'same rate',$R0->modify('+5 seconds'));
-ok((int)$val('SELECT COUNT(*) FROM market_clock_changes')===1,'setting the same rate changes nothing');
+ok((int)$val("SELECT COUNT(*) FROM audit_log WHERE category='clock'")===1,'setting the same rate changes nothing');
 $back=MarketClock::setRate($db,$admin,1,'back to real speed',$R0->modify('+10 seconds'));
 ok($back['rate']===1&&$iso(MarketClock::now($db,$R0->modify('+20 seconds')))===$iso($R0->modify('+610 seconds')),'slowing to 1x keeps the lead (market time never jumps back)');
 $log=MarketClock::history($db);

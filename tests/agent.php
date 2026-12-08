@@ -4,7 +4,7 @@ require dirname(__DIR__).'/src/game-bootstrap.php';
 if (!class_exists('MarketSim\\ApiKeys')) { fwrite(STDERR,"FAIL: agent API key service is not implemented\n"); exit(1); }
 $db=gameDb();
 if (!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test')) throw new RuntimeException('Use an isolated _test database.');
-$db->exec(file_get_contents(dirname(__DIR__).'/database/agent-schema.sql'));
+MarketSim\Schema::migrate($db);
 $checks=0;
 function checkAgent(bool $value,string $label): void { global $checks; if(!$value)throw new RuntimeException('FAIL: '.$label);$checks++; }
 function denyAgent(callable $call,string $tag,int $status): void {try{$call();}catch(MarketSim\GameError $e){checkAgent($e->tag===$tag&&$e->status===$status,$tag);return;}throw new RuntimeException('Expected '.$tag);}
@@ -75,10 +75,11 @@ try {
     $db->prepare('UPDATE users SET username=NULL WHERE id=?')->execute([$ids[1]]);
     denyAgent(fn()=>$keys->authenticate($trade['token'],$now),'invalid_token',401);
     (new MarketSim\AgentAudit($db))->record($identity,'portfolio','GET',200,null,$now);
-    $audit=$db->query('SELECT * FROM agent_audit WHERE api_key_id='.(int)$identity['id'].' ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
-    checkAgent($audit['resource']==='portfolio'&&(int)$audit['status_code']===200&&!str_contains(json_encode($audit),$read['token']),'audit safe request metadata');
+    $audit=$db->query("SELECT meta, api_key_id FROM audit_log WHERE category='agent' AND api_key_id=".(int)$identity['id'].' ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+    $meta=json_decode($audit['meta'],true);
+    checkAgent(($meta['resource']??null)==='portfolio'&&(int)($meta['status_code']??0)===200&&!str_contains(json_encode($audit),$read['token']),'audit safe request metadata');
     echo "PASS: $checks agent integration assertions\n";
 } finally {
-    foreach($ids as $id){$db->prepare('DELETE FROM agent_audit WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
+    foreach($ids as $id){$db->prepare("DELETE FROM audit_log WHERE user_id=?")->execute([$id]);$db->prepare('DELETE FROM api_keys WHERE user_id=?')->execute([$id]);$db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
 }
 
