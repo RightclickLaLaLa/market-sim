@@ -19,14 +19,15 @@ SELECT m.id AS membership_id, m.competition_id, m.user_id, u.name, u.username, u
        m.cash_cents, m.initial_cash_cents,
        COALESCE(g.total, 0) AS grants_cents,
        COALESCE(h.value, 0) AS holdings_value_cents,
+       COALESCE(h.loan, 0) AS margin_loan_cents,
        COALESCE(s.locked, 0) AS short_locked_cents,
        COALESCE(s.liability, 0) AS short_liability_cents,
-       m.cash_cents + COALESCE(h.value, 0) + COALESCE(s.locked, 0) - COALESCE(s.liability, 0) AS equity_cents
+       m.cash_cents + COALESCE(h.value, 0) - COALESCE(h.loan, 0) + COALESCE(s.locked, 0) - COALESCE(s.liability, 0) AS equity_cents
 FROM memberships m
 JOIN users u ON u.id = m.user_id
 LEFT JOIN market_bots bt ON bt.user_id = u.id
 LEFT JOIN (SELECT membership_id, SUM(amount_cents) AS total FROM admin_grants GROUP BY membership_id) g ON g.membership_id = m.id
-LEFT JOIN (SELECT p.membership_id, SUM(p.quantity * q.price_cents) AS value
+LEFT JOIN (SELECT p.membership_id, SUM(p.quantity * q.price_cents) AS value, SUM(p.loan_cents) AS loan
            FROM positions p JOIN v_latest_quotes q ON q.symbol = p.symbol GROUP BY p.membership_id) h ON h.membership_id = m.id
 LEFT JOIN (SELECT s.membership_id, SUM(s.collateral_cents + s.proceeds_cents) AS locked, SUM(s.quantity * q.price_cents) AS liability
            FROM short_positions s JOIN v_latest_quotes q ON q.symbol = s.symbol WHERE s.quantity > 0 GROUP BY s.membership_id) s ON s.membership_id = m.id;

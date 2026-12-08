@@ -23,7 +23,7 @@ function roll(el,text,animate=true){
   // The ghost sits inside the digit, so it has to travel twice as far to leave the other way.
   ghost.animate([{transform:`translateY(${near})`,opacity:1},{transform:`translateY(calc(${near} * 2))`,opacity:0}],{...timing,fill:'both'}).finished.catch(()=>{}).then(()=>ghost.remove());
   return s}));
- if(turn)el.animate([{color:`var(--${up?'up':'down'})`},{color:`var(--${up?'up':'down'})`,offset:.4},{}],{duration:900});
+ if(turn&&el.dataset.plain===undefined)el.animate([{color:`var(--${up?'up':'down'})`},{color:`var(--${up?'up':'down'})`,offset:.4},{}],{duration:900});
 }
 
 const parser=document.createElement('template');
@@ -46,6 +46,13 @@ function syncNode(a,b){
  for(const {name} of [...a.attributes])if(!b.hasAttribute(name)&&!['style','open','data-roll'].includes(name))a.removeAttribute(name);
  if(b.dataset.roll!==undefined){roll(a,b.dataset.roll,b.dataset.still===undefined);return}
  syncChildren(a,b,false);
+}
+
+/** Runs `update` and lets rows that changed places (data-key) glide from the old one to the new one. */
+function glide(box,update){
+ if(calm.matches||document.hidden||!box.offsetParent){update();return}
+ const rows=()=>[...box.querySelectorAll('li[data-key]')],was=new Map(rows().map(e=>[e.dataset.key,e.offsetTop]));update();
+ for(const e of rows()){const from=was.get(e.dataset.key),by=from-e.offsetTop;if(from===undefined||!by)continue;e.animate([{transform:`translateY(${by}px)`,zIndex:by>0?1:0},{transform:'none',zIndex:by>0?1:0}],{duration:520,easing:'cubic-bezier(.2,.8,.2,1)'})}
 }
 
 /** Runs `update` as a view transition. `from` (an element) grows into `to` (found after the update); `way` names the rest. */

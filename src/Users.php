@@ -35,7 +35,7 @@ final class Users {
     }
     public const NO_PASSWORD='!';
     public function login(string $username, string $password): array {
-        $q=$this->db->prepare('SELECT * FROM users WHERE username=?'); $q->execute([strtolower(trim($username))]); $user=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare('SELECT id, password_hash, is_demo, username FROM users WHERE username=?'); $q->execute([strtolower(trim($username))]); $user=$q->fetch(PDO::FETCH_ASSOC);
         // Always perform a password check, including unknown accounts.
         $hash=$user['password_hash']??'$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
         $legacyTooLong=str_starts_with($hash,'$2y$') && strlen($password)>72;
@@ -47,7 +47,7 @@ final class Users {
         return $this->get((int)$user['id']);
     }
     public function get(int $id): ?array {
-        $q=$this->db->prepare('SELECT id,name,username,is_demo,role,password_hash=\'!\' AS quick FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare('SELECT id,name,username,is_demo,role,avatar,password_hash=\'!\' AS quick FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
         $row['id']=(int)$row['id']; $row['is_demo']=(bool)$row['is_demo'];$row['quick']=(bool)$row['quick']; return $row;
     }

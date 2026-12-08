@@ -27,6 +27,11 @@ final class ResultCache {
     }
     /** Drops a stored value; the next remember() computes it again. */
     public static function forget(string $key): void {$file=self::file($key);if(is_file($file))@unlink($file);clearstatcache(true,$file);}
+    /** Lowercase active schema name for $db, memoized once per PDO instance so cache keys never repeat SELECT DATABASE(). */
+    public static function dbName(\PDO $db): string {
+        static $names=new \WeakMap();
+        return $names[$db]??=strtolower((string)$db->query('SELECT DATABASE()')->fetchColumn());
+    }
     private static function file(string $key): string {
         if(!preg_match('/^[a-z0-9_.-]+$/',$key))throw new \InvalidArgumentException('cache key');
         $dir=dirname(__DIR__).'/storage/cache';if(!is_dir($dir))@mkdir($dir,0775,true);

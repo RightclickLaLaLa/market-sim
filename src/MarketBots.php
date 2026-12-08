@@ -28,17 +28,17 @@ final class MarketBots {
      * The first level (2026-12-04) is the touch: bid and ask one tick apart around the centre, like a liquid TWSE
      * stock, instead of a 0.3% spread; the size at each old offset is unchanged.
      */
-    public const LADDER_PPM=[500,1500,4000,8000,15000,25000,40000,60000,100000];
+    public const LADDER_PPM=[500,1500,4000,8000,15000,25000,40000,60000,80000,100000];
     /** Offset whose quote size is the bots' order unit (the old first level), so bot trading keeps its scale. */
     private const UNIT_PPM=1500;
     /**
-     * Market maker's resting notional per 1% of price on each side, for a stock of average market cap (2026-12-04:
-     * 4x deeper, NT$200,000 per 1%). A large cap absorbs a whole NT$100,000 starting balance within about 0.4%,
-     * a small cap moves 1-2%. Before, a full balance could empty the near levels of any stock.
+     * Players going all-in with initial cash needed to sweep an average company to the +-10% daily limit (2026-12-08).
+     * At NT$100,000 starting cash, 5 players = NT$500,000 across 10% -> NT$50,000 resting notional per 1% of price.
      */
-    public const NOTIONAL_PER_PCT_CENTS=20000000;
-    /** The other bots' order size keeps the old scale, so their trading (and the price dynamics) is unchanged. */
-    public const BOT_NOTIONAL_PER_PCT_CENTS=5000000;
+    public const PLAYERS_TO_LIMIT=4;
+    public const NOTIONAL_PER_PCT_CENTS=4000000;
+    /** Gentle bot order scale so bots provide background motion without drowning out real players. */
+    public const BOT_NOTIONAL_PER_PCT_CENTS=2000000;
     /** Share of the gap between last trade and fair value the maker's centre closes each tick. */
     public const CENTRE_PULL_PCT=30;
     public const NOISE_CHANCE_PCT=60;
@@ -53,8 +53,10 @@ final class MarketBots {
      */
     public const BUY_CASH_FLOOR_PCT=25;
 
-    /** Depth of the symbol being processed, percent of NOTIONAL_PER_PCT_CENTS (see CompanyProfiles::depthPct). */
+    /** Depth of the symbol being processed, percent of perPct (see CompanyProfiles::depthPct). */
     private int $depth=100;
+    /** Resting notional per 1% of price, scaled from competitions.initial_cash_cents. */
+    private int $perPct=self::NOTIONAL_PER_PCT_CENTS;
     /** Recent quotes per symbol, newest first (see trend()). */
     private ?array $recent=null;
     public function __construct(private PDO $db,private TradingEngine $engine,private Randomizer $random=new Randomizer()) {}
@@ -86,9 +88,11 @@ final class MarketBots {
     }
 
     /** One tick of bot activity; runs inside the worker transaction after fair values were updated. */
-    public function run(int $batch,array $fair,DateTimeImmutable $now): void {
+    public function run(int $batch,array $fair,DateTimeImmutable $now,?int $initialCashCents=null): void {
         $bots=[];foreach($this->db->query("SELECT b.kind,m.id FROM market_bots b JOIN memberships m ON m.user_id=b.user_id AND m.competition_id=1")->fetchAll(PDO::FETCH_ASSOC) as $b)$bots[$b['kind']]=(int)$b['id'];
         if(!isset($bots['market_maker']))return;
+        $initialCashCents??=(int)($this->db->query('SELECT initial_cash_cents FROM competitions WHERE id=1')->fetchColumn()?:10000000);
+        $this->perPct=max(100000,intdiv($initialCashCents*self::PLAYERS_TO_LIMIT,10));
         $panicNews=$this->panicNews($now);
         // Bigger companies get deeper quotes (sqrt of market cap), so they take more money to move.
         $depth=CompanyProfiles::depthPct(CompanyProfiles::all($this->db),$fair);
@@ -123,7 +127,7 @@ final class MarketBots {
         $cash=min((int)$cash,intdiv((int)$total,max(1,(int)$n)));
         $bids=[];$asks=[];$prevBid=$centre;$prevAsk=$centre;$prevPpm=0;
         foreach(self::LADDER_PPM as $ppm){
-            $qty=max(1,intdiv(self::NOTIONAL_PER_PCT_CENTS*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
+            $qty=max(1,intdiv($this->perPct*$this->depth*($ppm-$prevPpm),100*10000*$centre));$prevPpm=$ppm;
             // The touch is exactly one tick wide around the centre (bid at or just below it), like a liquid TWSE stock;
             // deeper levels sit at the ppm offsets, always at least one tick beyond the previous level.
             if($ppm===self::LADDER_PPM[0]){$bid=MarketRules::floorTick($centre);$ask=MarketRules::tickUp($bid);}

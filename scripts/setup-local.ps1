@@ -7,7 +7,7 @@ $mysqlRoot=Join-Path $runtimeRoot 'mysql/mysql-8.4.13-winx64'
 if(-not(Test-Path -LiteralPath (Join-Path $phpRoot 'php.exe'))){
     New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
     $phpArchive=Join-Path $runtimeRoot 'php.zip'
-    if(-not(Test-Path -LiteralPath $phpArchive)){Invoke-WebRequest -Uri 'https://downloads.php.net/~windows/releases/php-8.4.27-1-nts-Win32-vs17-x64.zip' -OutFile $phpArchive}
+    if(-not(Test-Path -LiteralPath $phpArchive)){Invoke-WebRequest -Uri 'https://downloads.php.net/~windows/releases/archives/php-8.4.27-1-nts-Win32-vs17-x64.zip' -OutFile $phpArchive}
     Expand-Archive -LiteralPath $phpArchive -DestinationPath $phpRoot -Force
 }
 if(-not(Test-Path -LiteralPath (Join-Path $mysqlRoot 'bin/mysqld.exe'))){

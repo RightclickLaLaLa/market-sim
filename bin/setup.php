@@ -9,11 +9,10 @@ $agentSchema=dirname(__DIR__).'/database/agent-schema.sql';if(is_file($agentSche
 require dirname(__DIR__).'/src/migrate.php';migrateFundingSchema($db);
 MarketSim\TradingMigration::migrate($db);
 MarketSim\MarketInterventionMigration::migrate($db);
-// Order book first: it creates trade_fills, which the HistoryBars triggers read (a fresh database failed here).
 MarketSim\OrderBookMigration::migrate($db);
 MarketSim\HistoryBars::migrate($db);
 MarketSim\Warehouse::migrate($db);
-MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);MarketSim\OAuth::migrate($db);MarketSim\LoginLog::migrate($db);MarketSim\CompanyFundamentals::migrate($db);
+MarketSim\CorporateActions::migrate($db);MarketSim\MarketClock::migrate($db);MarketSim\OAuth::migrate($db);MarketSim\LoginLog::migrate($db);MarketSim\CompanyFundamentals::migrate($db);MarketSim\Rounds::migrate($db);MarketSim\Avatars::migrate($db);MarketSim\Leverage::migrate($db);
 $db->exec(file_get_contents(dirname(__DIR__).'/database/views.sql'));
 // Before seed(), which would list the new symbols as new companies.
 if($renamed=MarketSim\SymbolRename::apply($db,(require dirname(__DIR__).'/config/market.php')['renamed_symbols']??[]))echo 'Stock symbols renamed, rows: ',json_encode($renamed),"\n";

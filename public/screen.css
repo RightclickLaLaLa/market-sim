@@ -1,0 +1,43 @@
+/* The big screen. Everything is in rem and 1rem follows the size of the projector: 16px at 1280 by 720. Always light, for lit rooms. */
+:root{color-scheme:light;font-size:min(1.25vw,2.2222vh);--surface:#fff;--surface-3:#edf1f6;--ink:#122033;--ink-2:#33475d;--muted:#5f6f82;--line:#e1e6ed;--line-strong:#cdd5df;--up:#d1303d;--down:#0d8250;--flat:#5f6f82;--buy:var(--up);--sell:var(--down);--brand:#1d4f86;--brand-soft:#e6eef8;--sea:#1d4f86}
+*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;background:var(--surface);color:var(--ink);font:1rem/1.45 Barlow,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;font-variant-numeric:tabular-nums;display:grid;gap:1.5rem 2.25rem;padding:2rem 2.5rem}
+h1,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--flat)}
+body>*{min-width:0;min-height:0}
+#map{grid-area:map;height:auto;margin:0}#map .tile{pointer-events:none;padding:.1rem}#map .tile>span{padding:.7rem .85rem;border-radius:.7rem}
+#map .tile b{font-size:min(1.5rem,17cqw)}#map .tile em{font-size:1.35rem}#map .tile.small b{font-size:min(1.05rem,17cqw)}#map .tile.small em{font-size:1rem}
+#head{grid-area:head}#join{grid-area:join}#race{grid-area:race;overflow:hidden}#result{grid-area:result}#crowd{grid-area:crowd}#ticker{grid-area:ticker}
+#qr{background:#fff;line-height:0}#qr svg{width:100%}#address{font-weight:600}
+
+/* Lobby: the code is the first thing to see; the tide rises with every player */
+body[data-scene=lobby]{grid-template:auto minmax(0,1fr) calc(9.5rem + 7rem*var(--tide,0))/25rem minmax(0,1fr);grid-template-areas:"head map" "join map" "crowd crowd";padding-bottom:0;transition:grid-template-rows 1.2s cubic-bezier(.2,.8,.2,1)}
+[data-scene=lobby] #head h1{font-size:2.5rem;line-height:1.3}[data-scene=lobby] #head p{margin-top:.5rem;font-size:1.5rem;color:var(--ink-2)}
+[data-scene=lobby] #join{display:flex;flex-direction:column;align-items:flex-start}[data-scene=lobby] #qr{flex:1;min-height:0;aspect-ratio:1;margin:-.8rem 0 0 -1rem;max-width:100%}[data-scene=lobby] #qr svg{height:100%}[data-scene=lobby] #address{font-size:1.3rem;margin-bottom:.8rem}
+#crowd{position:relative;margin:0 -2.5rem;padding:1.6rem 2.5rem 0;color:#fff;isolation:isolate}
+#crowd::before{content:"";position:absolute;z-index:-1;inset:-.4rem 0 0;background:var(--sea);-webkit-mask:url("wave.svg") 0 0/22rem 1.5rem repeat-x,linear-gradient(#000 0 0) 0 1.45rem/100% 100% no-repeat;mask:url("wave.svg") 0 0/22rem 1.5rem repeat-x,linear-gradient(#000 0 0) 0 1.45rem/100% 100% no-repeat;animation:sea 9s linear infinite}
+@keyframes sea{to{-webkit-mask-position:-22rem 0,0 1.45rem;mask-position:-22rem 0,0 1.45rem}}
+#count{font-size:1.6rem;font-weight:600}#count b{font-size:2.1rem}
+#players{display:flex;flex-wrap:wrap;gap:.5rem .6rem;margin-top:.6rem;max-height:10rem;overflow:hidden}#players li{display:flex;align-items:center;gap:.45rem;padding:.2rem .9rem .2rem .25rem;border-radius:9rem;background:rgba(255,255,255,.16);font-size:1.15rem}#players .face{width:1.9rem;height:1.9rem;font-size:.95rem}
+#players .arrived{animation:surface .9s cubic-bezier(.2,1.4,.4,1)}@keyframes surface{from{opacity:0;transform:translateY(3rem) scale(.7)}}
+
+/* Race */
+body[data-scene=race]{grid-template:6.5rem minmax(0,1fr) 3.4rem/minmax(0,1fr) 27rem;grid-template-areas:"head join" "map race" "ticker ticker"}
+[data-scene=race] #head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}[data-scene=race] #head h1{font-size:2.4rem}[data-scene=race] #head>span{justify-self:end;font-size:1.5rem}
+#clock{font-size:6.4rem;line-height:1;font-weight:600;letter-spacing:-.02em;overflow:hidden;padding-block:.04em}#clock.last{color:#b97800;animation:beat 1s infinite}@keyframes beat{0%{scale:1.14}30%{scale:1}}
+:is([data-scene=race],[data-scene=over]) #join{display:flex;align-items:center;justify-content:flex-end;gap:1rem;text-align:right}:is([data-scene=race],[data-scene=over]) #qr{width:6.5rem;flex:none;margin:-.5rem}:is([data-scene=race],[data-scene=over]) #address{order:-1;font-size:1.05rem}
+.holders li{display:flex;align-items:center;gap:.9rem;min-height:0;padding:.55rem 0;border-bottom:1px solid var(--line);font-size:1.45rem;background:var(--surface)}.holders li>span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.holders .face{width:2.4rem;height:2.4rem;font-size:1.1rem}.holders .place,.holders .place:is(.p1,.p2,.p3){width:2rem;font-size:1.5rem}
+#race .holders{margin:0}.holders .wait{color:var(--muted);border:0;font-size:1.3rem}
+#ticker{display:flex;align-items:center;justify-content:center;margin:0 -2.5rem -2rem;padding-bottom:.6rem;font-size:1.5rem;transition:background .4s,color .4s}#ticker span{display:flex;align-items:center;gap:.6rem}#ticker .face{width:2rem;height:2rem;font-size:1rem}
+#ticker[data-tone=positive]{background:var(--up);color:#fff;padding:0}#ticker[data-tone=negative]{background:var(--down);color:#fff;padding:0}#ticker:is([data-tone=positive],[data-tone=negative]){font-size:1.8rem;font-weight:600}
+
+/* Over */
+body[data-scene=over]{grid-template:6.5rem minmax(0,1fr)/minmax(0,1fr) 27rem;grid-template-areas:"head join" "result result"}
+[data-scene=over] #head h1{font-size:3.2rem;line-height:6.5rem}
+#result{display:grid;grid-template-columns:minmax(0,1fr) 27rem;gap:2.25rem;align-items:stretch}#result>:only-child{grid-column:1/-1}#result .podium{font-size:1.75rem;height:100%;--rise:1.6s;--beat:1.9s;gap:.6em}#result .podium .water{margin-bottom:-2rem}#result .podium .water::before{border-radius:0}
+#result .holders{align-self:center;animation:podium-who .6s 6s backwards}#result>p{font-size:2rem;align-self:center;text-align:center}
+[data-scene=lobby] :is(#race,#result,#ticker),[data-scene=race] :is(#result,#crowd),[data-scene=over] :is(#map,#race,#crowd,#ticker){display:none}
+[data-scene=lobby]>:is(#race,#result,#ticker){display:none}
+
+#full{position:fixed;right:1rem;bottom:1rem;border:0;border-radius:9rem;padding:.5rem 1.1rem;font:inherit;background:rgba(18,32,51,.75);color:#fff;opacity:0;transition:opacity .3s;cursor:pointer}[data-hand] #full,#full:focus-visible{opacity:1}body:not([data-hand]){cursor:none}
+#map{view-transition-name:map}#join{view-transition-name:join}#head{view-transition-name:head}
+::view-transition-group(*){animation-duration:.9s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}::view-transition-old(*),::view-transition-new(*){animation-duration:.5s}
+@media (prefers-reduced-motion:reduce){*,::before{animation:none!important}}
