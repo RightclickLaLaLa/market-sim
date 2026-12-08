@@ -6,8 +6,8 @@ return [
     // issued shares (market cap = shares x price, the weight in the TIDE index and how deep the market maker quotes);
     // 'volatility_pct' scales the stock's sentiment and trend noise (100 = market average).
     'companies' => [
-        'NOVA' => ['name' => '星河科技', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120],
-        'CHIP' => ['name' => '晶禾電子', 'sector' => 'tech', 'initial_price_cents' => 8600, 'shares' => 180000000, 'volatility_pct' => 130],
+        'NOVA' => ['name' => '右鍵AI', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120],
+        'CHIP' => ['name' => '元智AI', 'sector' => 'tech', 'initial_price_cents' => 8600, 'shares' => 180000000, 'volatility_pct' => 130],
         'SUN' => ['name' => '日曜能源', 'sector' => 'energy', 'initial_price_cents' => 6400, 'shares' => 90000000, 'volatility_pct' => 140],
         'GRID' => ['name' => '綠川電力', 'sector' => 'energy', 'initial_price_cents' => 4200, 'shares' => 120000000, 'volatility_pct' => 90],
         'MORI' => ['name' => '森日生活', 'sector' => 'consumer', 'initial_price_cents' => 9800, 'shares' => 110000000, 'volatility_pct' => 85],

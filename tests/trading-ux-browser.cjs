@@ -29,8 +29,10 @@ const tickOf=p=>p<1000?1:p<5000?5:p<10000?10:p<50000?50:p<100000?100:500;
  assert((await page.locator('#company-detail').innerText()).includes('較參考價'));
  assert((await page.locator('#companies').innerText()).includes('平盤'));
  await page.locator('[data-ticket-side=short]').click();assert.equal(await page.locator('#ticket-side').inputValue(),'short');
- await page.locator('#ticket-stock').selectOption(fixture.companies[1].symbol);assert((await page.locator('#ticket-symbol').innerText()).includes(fixture.companies[1].symbol));
- await page.locator('#ticket-stock').selectOption(first.symbol);
+ await page.locator(`#companies [data-symbol=${fixture.companies[1].symbol}]`).click();assert((await page.locator('#ticket-symbol').innerText()).includes(fixture.companies[1].symbol));
+ await page.locator(`#companies [data-symbol=${first.symbol}]`).click();
+ // The whole ticket fits a laptop screen: the submit button is not cut off.
+ await page.setViewportSize({width:1440,height:900});assert(await page.locator('#ticket-submit').evaluate(e=>{const r=e.getBoundingClientRect(),t=document.querySelector('#order-ticket').getBoundingClientRect();return r.bottom<=t.bottom&&r.bottom<=innerHeight}),'submit button visible at 1440x900');await page.setViewportSize({width:1440,height:1000});
  await page.locator('[data-tab=holdings]').click();await page.locator('#holdings-content [data-position-side=sell]').focus();await page.waitForTimeout(1250);assert(await page.locator('#holdings-content [data-position-side=sell]').evaluate(e=>document.activeElement===e),'position shortcut focus survives polling');await page.locator('#holdings-content [data-position-side=sell]').click();
  assert(await page.locator('#trade-dialog').evaluate(d=>d.open),'holdings sell opens the quick sheet in place');assert.equal(await page.locator('#quick-quantity').inputValue(),'3','sell uses unreserved shares');
  await page.locator('[data-quick-fraction="0.5"]').click();assert.equal(await page.locator('#quick-quantity').inputValue(),'1','half rounds down');assert((await page.locator('.quick-estimate').innerText()).includes('預估入帳'));

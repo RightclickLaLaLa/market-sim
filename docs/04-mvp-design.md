@@ -21,9 +21,9 @@ GET 回傳：
   "competition":{"id":1,"name":"秋季模擬投資挑戰","status":"active","starts_at":"ISO","ends_at":"ISO","initial_cash_cents":100000000,"last_tick_at":"ISO","next_tick_at":"ISO","next_event_at":"ISO"},
   "membership":{"id":1,"cash_cents":100000000},
   "portfolio":{"cash_cents":100000000,"holdings_value_cents":0,"equity_cents":100000000,"profit_cents":0,"return_pct":0,"rank":1,"positions":[]},
-  "companies":[{"symbol":"NOVA","name":"星河科技","sector":"科技","price_cents":12500,"change_bps":12,"history":[{"at":"ISO","price_cents":12500}],"owned_quantity":0}],
+  "companies":[{"symbol":"NOVA","name":"右鍵AI","sector":"科技","price_cents":12500,"change_bps":12,"history":[{"at":"ISO","price_cents":12500}],"owned_quantity":0}],
   "events":[{"id":"uuid","title":"...","sentiment":"positive","scope":"market","target_name":"全市場","affected_symbols":["NOVA"],"impact_bps":10,"active_at":"ISO","expires_at":"ISO","trigger":"scheduled"}],
-  "orders":[{"id":1,"symbol":"NOVA","company_name":"星河科技","side":"buy","quantity":10,"price_cents":12500,"amount_cents":125000,"created_at":"ISO"}],
+  "orders":[{"id":1,"symbol":"NOVA","company_name":"右鍵AI","side":"buy","quantity":10,"price_cents":12500,"amount_cents":125000,"created_at":"ISO"}],
   "leaderboard":[{"rank":1,"name":"玩家","is_me":true,"is_demo":false,"equity_cents":100000000,"return_pct":0}]
 }
 ```

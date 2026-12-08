@@ -4,7 +4,7 @@ const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-pri
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],posts=[];page.on('pageerror',e=>errors.push(e.message));
  const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const state=await(await page.request.get(base+'/game-api.php?view=lite')).json();let role='admin';
  const eventId='11111111-1111-4111-8111-111111111111',now=new Date().toISOString(),expires=new Date(Date.now()+120000).toISOString();
- const event={id:eventId,source:'admin_agent',actor_name:'測試管理員',title:'測試管理員事件',scope:'company',target_id:'NOVA',target_name:'星河科技',sentiment:'positive',effects:[],affected_symbols:['NOVA'],active_at:now,expires_at:expires};
+ const event={id:eventId,source:'admin_agent',actor_name:'測試管理員',title:'測試管理員事件',scope:'company',target_id:'NOVA',target_name:'右鍵AI',sentiment:'positive',effects:[],affected_symbols:['NOVA'],active_at:now,expires_at:expires};
  const row={event_id:eventId,status:'active',actor_name:'測試管理員',key_label:'事件 Agent',title:'<img src=x onerror=alert(1)>',scope:'company',target_id:'NOVA',sentiment:'positive',strength:'medium',impact_bps:40,reason:'隔離操作驗證原因',active_at:now,expires_at:expires,created_at:now,cancelled_at:null,event};
  await page.route('**/game-api.php*',async route=>{const request=route.request(),resource=new URL(request.url()).searchParams.get('resource');
   if(request.method()==='POST'){const data=request.postDataJSON();posts.push(data);assert.equal(data.action,'admin_cancel_market_event');assert.equal(data.event_id,eventId);row.status='cancelled';row.cancelled_at=new Date().toISOString();return route.fulfill({json:{ok:true,intervention:row}});}

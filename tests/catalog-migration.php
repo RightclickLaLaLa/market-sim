@@ -22,7 +22,9 @@ try {
     $beforePrices=$db->query('SELECT * FROM prices ORDER BY batch_id,symbol')->fetchAll(PDO::FETCH_ASSOC);
     $beforePositions=$db->query('SELECT * FROM positions ORDER BY membership_id,symbol')->fetchAll(PDO::FETCH_ASSOC);
     $beforeMemberships=$db->query('SELECT * FROM memberships ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $db->exec("UPDATE companies SET name='old name' WHERE symbol='NOVA'");
     MarketSim\MarketCatalog::sync($db,$market);
+    if($db->query("SELECT name FROM companies WHERE symbol='NOVA'")->fetchColumn()!==$market['companies']['NOVA']['name'])throw new RuntimeException('FAIL: a rename in config must reach the catalog');
     if((int)$db->query('SELECT COUNT(*) FROM companies')->fetchColumn()!==10)throw new RuntimeException('FAIL: ten catalog rows');
     if((int)$db->query('SELECT COUNT(*) FROM company_relationships')->fetchColumn()!==10)throw new RuntimeException('FAIL: ten directed relationships');
     $batches=(int)$db->query('SELECT COUNT(*) FROM market_batches')->fetchColumn();

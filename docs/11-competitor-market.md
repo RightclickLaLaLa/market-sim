@@ -4,7 +4,7 @@
 
 | 產業 | 公司 | 競爭公司 |
 | --- | --- | --- |
-| 科技 | NOVA 星河科技 | CHIP 晶禾電子 |
+| 科技 | NOVA 右鍵AI | CHIP 元智AI |
 | 能源 | SUN 日曜能源 | GRID 綠川電力 |
 | 消費 | MORI 森日生活 | TASTE 味境食品 |
 | 移動 | APEX 峰岳汽車 | VOLT 伏特動力 |
@@ -16,6 +16,6 @@
 
 `config/market.php` 定義公司起始價格、五個產業及雙向 `rivals`（`symbol`、`ratio_bps`）。事件保留 `impact_bps` 作為主要直接效果，並提供 `direct_symbols`、`affected_symbols`、`effects`（`symbol`、有正負號的 `impact_bps`、`kind`）及 `rival_impacts`。`affected_symbols` 包含直接公司及受到影響的競爭公司；事件資料可追溯兩者。資料庫 `event_impacts` 儲存各公司的實際有號效果，價格程序逐檔加總。
 
-新安裝由 `GameService::seed()` 建立十家公司的三十筆暖身行情。既有安裝先建立 `database/relationships.sql`，再於 seed 後執行 `MarketSim\MarketCatalog::sync(PDO $db, array $market): void`。此方法在交易內鎖定 competition rows（與 worker 使用相同鎖），補足公司、雙向關係，以及所有既有批次缺少的價格。新增股票的歷史補值使用公司起始價格，變動、雜訊與事件基點皆為零；這些平坦歷史是補值，並非已發生的交易走勢。已存在的公司資料、報價、持倉、訂單及玩家資金不會重寫。重複執行不改變既有價格。若呼叫端已開啟交易，sync 使用該交易，由呼叫端負責提交或回復；否則 sync 自行管理交易。DDL 必須在 sync 交易之前完成。
+新安裝由 `GameService::seed()` 建立十家公司的三十筆暖身行情。既有安裝先建立 `database/relationships.sql`，再於 seed 後執行 `MarketSim\MarketCatalog::sync(PDO $db, array $market): void`。此方法在交易內鎖定 competition rows（與 worker 使用相同鎖），補足公司、雙向關係，以及所有既有批次缺少的價格。新增股票的歷史補值使用公司起始價格，變動、雜訊與事件基點皆為零；這些平坦歷史是補值，並非已發生的交易走勢。公司名稱以 `config/market.php` 為準，改名後執行 `bin/setup.php` 就會更新（代號不變）；其他已存在的公司資料、報價、持倉、訂單及玩家資金不會重寫。重複執行不改變既有價格。若呼叫端已開啟交易，sync 使用該交易，由呼叫端負責提交或回復；否則 sync 自行管理交易。DDL 必須在 sync 交易之前完成。
 
 驗證：`tests/competition-events.php` 覆蓋十家公司、五組雙向關係、利多利空與中立、全市場與產業範圍、事件完整影響清單及 seeded Randomizer 可重現性；`tests/catalog-migration.php` 在隔離 `_test` 資料庫的回復交易中，覆蓋升級補值、原行情／持倉／資金保留及重跑不變性。

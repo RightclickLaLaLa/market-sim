@@ -4,21 +4,22 @@
 .mh-chart button,.mh-chart select{font:inherit;min-height:40px;border:1px solid var(--line,#e1e6ed);border-radius:3px;background:var(--surface,#fff);color:var(--ink,#122033)}
 .mh-chart button{padding:6px 10px;cursor:pointer;font-weight:600}.mh-chart button:hover{border-color:var(--brand,#1d4f86)}
 .mh-chart :focus-visible{outline:3px solid var(--accent,#c98a1b);outline-offset:2px}.mh-chart [hidden]{display:none!important}
-.mh-presets{display:flex;flex-wrap:wrap;gap:3px;border-bottom:1px solid var(--line,#e1e6ed);padding-bottom:8px}
-.mh-presets button{flex:1;min-width:44px;border-color:transparent;font-size:12px;padding-inline:5px;white-space:nowrap}
+.mh-toolbar{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line,#e1e6ed);padding-bottom:8px}
+.mh-presets{display:flex;flex:1;gap:2px;min-width:0;max-width:460px}
+.mh-presets button{flex:1;min-width:0;border-color:transparent;font-size:13px;padding-inline:4px;white-space:nowrap}
 .mh-presets button[aria-pressed=true]{background:var(--brand,#1d4f86);border-color:var(--brand,#1d4f86);color:#fff}
-.mh-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:9px}
-.mh-tools>label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--muted,#5f6f82);font-weight:500}
-.mh-tools select{width:auto;max-width:150px;padding:5px 7px}.mh-check input{width:16px;height:16px;accent-color:var(--brand,#1d4f86)}
-.mh-live{margin-left:auto;font-size:12px;color:var(--brand,#1d4f86)}
-.mh-stage{position:relative;min-width:0;margin-top:8px}.mh-canvas{height:420px;min-height:260px;touch-action:pan-y}
-.mh-legend{position:absolute;top:6px;left:8px;z-index:3;pointer-events:none;font:12px/1.6 Consolas,'Microsoft JhengHei',monospace;color:var(--ink,#122033);max-width:calc(100% - 90px);background:color-mix(in srgb,var(--surface,#fff) 82%,transparent);padding:3px 6px;border-radius:3px}
-.mh-legend b{font-size:13px}.mh-when{color:var(--muted,#5f6f82)}.mh-ohlc span{font-weight:600}
-.mh-legend .up{color:var(--up,#d1303d)}.mh-legend .down{color:var(--down,#0d8250)}.mh-legend .flat{color:var(--muted,#5f6f82)}
+.mh-live{font-size:12px;color:var(--brand,#1d4f86);white-space:nowrap}
+.mh-settings{position:relative;margin-left:auto}.mh-settings summary{list-style:none;cursor:pointer;font-size:13px;font-weight:600;color:var(--muted,#5f6f82);padding:8px;white-space:nowrap}.mh-settings summary::-webkit-details-marker{display:none}.mh-settings summary::after{content:" ▾"}
+.mh-tools{position:absolute;right:0;top:100%;z-index:6;display:grid;gap:4px;width:230px;padding:12px 14px;background:var(--surface,#fff);border:1px solid var(--line-strong,#cdd5df);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.mh-tools>label{display:flex;align-items:center;gap:8px;min-height:36px;margin:0;font-size:13px;color:var(--ink,#122033);font-weight:500}
+.mh-tools select{flex:1;width:auto;padding:5px 7px}.mh-check input{width:18px;height:18px;min-height:0;accent-color:var(--brand,#1d4f86)}
+.mh-legend{display:flex;flex-wrap:wrap;gap:0 14px;align-content:center;min-height:34px;padding-top:6px;font-size:13px;line-height:1.6;color:var(--muted,#5f6f82)}.mh-legend b{color:var(--ink,#122033);font-weight:600}.mh-legend>span{white-space:nowrap}
+.mh-legend b.up{color:var(--up,#d1303d)}.mh-legend b.down{color:var(--down,#0d8250)}.mh-legend b.flat{color:var(--muted,#5f6f82)}
+.mh-stage{position:relative;min-width:0}.mh-canvas{height:clamp(300px,calc(100vh - 480px),620px);touch-action:pan-y}
+.mh-note{position:absolute;top:4px;left:4px;z-index:3;pointer-events:none;max-width:calc(100% - 80px);padding:4px 8px;border-radius:4px;font-size:12px;line-height:1.6;background:color-mix(in srgb,var(--surface,#fff) 90%,transparent)}
 .mh-news{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mh-status{font-size:12px;color:var(--up,#d1303d);line-height:1.6}.mh-status:empty{display:none}.mh-status button{margin:6px;font-size:12px}
-.mh-meta{color:var(--muted,#5f6f82);font-size:11px;line-height:1.7;margin:10px 0 3px;overflow-wrap:anywhere}
-.mh-help{font-size:11px;color:var(--muted,#5f6f82);margin:0 0 14px;line-height:1.65}
-@media(max-width:600px){.mh-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.mh-tools{gap:8px}.mh-tools>label{font-size:11px}.mh-tools select{max-width:110px;font-size:12px}.mh-canvas{height:320px}.mh-legend{font-size:11px;max-width:calc(100% - 70px)}.mh-live{margin-left:0}}
+.mh-help{font-size:12px;color:var(--muted,#5f6f82);margin:4px 0 0;line-height:1.6}
+@media(max-width:600px){.mh-toolbar{gap:4px}.mh-presets button{font-size:12px;padding-inline:1px}.mh-settings summary{padding:8px 2px;font-size:12px}.mh-canvas{height:300px}.mh-legend{min-height:50px;gap:0 10px;font-size:12px}}
 /* Own pending limit orders under the chart, and own fills in the legend (2026-12-04). */
 .mh-orders{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mh-order{display:inline-flex;align-items:center;gap:8px;font-size:12px;padding:2px 2px 2px 10px;border:1px dashed currentColor;border-radius:3px}.mh-order.up{color:var(--up,#d1303d)}.mh-order.down{color:var(--down,#0d8250)}.mh-chart .mh-order button{min-height:32px;padding:3px 10px;font-size:12px;color:var(--ink,#122033)}.mh-mine{color:var(--brand,#1d4f86);font-weight:600}
