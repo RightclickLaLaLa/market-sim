@@ -12,10 +12,10 @@ final class Users {
     public function register(string $name, string $username, string $password, bool $demo = false): array {
         $name = trim($name);
         $username = strtolower(trim($username));
-        if (!preg_match('/^.{1,40}$/usD', $name)) throw new GameError('名稱請填寫 1–40 個字。', 'invalid_name');
+        if (!preg_match('/^.{1,40}$/usD', $name)) throw new GameError('名稱要 1–40 個字。', 'invalid_name');
         self::checkUsername($username);
-        if (strlen($password) < 8 || strlen($password) > 128) throw new GameError('密碼請使用 8–128 個字元。', 'invalid_password');
-        return $this->create($name, $username, password_hash($password, PASSWORD_ARGON2ID), $demo) ?? throw new GameError('此名稱已被使用，名稱不可重複；請改用其他名稱或登入。', 'username_exists', 409);
+        if (strlen($password) < 8 || strlen($password) > 128) throw new GameError('密碼要 8–128 個字元。', 'invalid_password');
+        return $this->create($name, $username, password_hash($password, PASSWORD_ARGON2ID), $demo) ?? throw new GameError('這個名稱有人用了，換一個，或直接登入。', 'username_exists', 409);
     }
 
     /** 只填名字：撞名就在後面加數字。 */
@@ -45,7 +45,7 @@ final class Users {
     }
 
     public static function checkUsername(string $username): void {
-        if (!preg_match('/^\P{Cc}{1,40}$/uD', $username)) throw new GameError('名稱請填寫 1–40 個字，且不可包含控制字元。', 'invalid_username');
+        if (!preg_match('/^\P{Cc}{1,40}$/uD', $username)) throw new GameError('名稱要 1–40 個字，不能有控制字元。', 'invalid_username');
     }
 
     private function create(string $name, string $username, string $hash, bool $demo = false): ?array {
@@ -76,10 +76,10 @@ final class Avatars {
     }
 
     public function saveUpload(int $userId, string $bytes): string {
-        if (strlen($bytes) > self::MAX_BYTES) throw new GameError('圖片太大，請換一張小一點的圖片。', 'avatar_too_large', 413);
+        if (strlen($bytes) > self::MAX_BYTES) throw new GameError('圖片太大了，換一張小一點的。', 'avatar_too_large', 413);
         [$width, $height, $type] = (strlen($bytes) >= 64 ? @getimagesizefromstring($bytes) : null) ?: [0, 0, 0];
         $mime = self::TYPES[$type] ?? throw new GameError('只支援 JPG、PNG 或 WebP 圖片。', 'invalid_avatar');
-        if (min($width, $height) < 16 || max($width, $height) > self::MAX_DIM) throw new GameError('圖片尺寸不合規定（需介於 16 至 ' . self::MAX_DIM . ' 像素）。', 'invalid_avatar');
+        if (min($width, $height) < 16 || max($width, $height) > self::MAX_DIM) throw new GameError('圖片大小不對，邊長要在 16 到 ' . self::MAX_DIM . ' 像素之間。', 'invalid_avatar');
         return $this->save($userId, 'u:' . bin2hex(random_bytes(8)), $mime, $bytes);
     }
 
@@ -112,7 +112,7 @@ final class AuthLimits {
                 $state[$key] ??= ['n' => 0, 'win' => $time];
                 if (++$state[$key]['n'] > $limit) {
                     $this->retryAfter = max(1, 600 - $time + $state[$key]['win']);
-                    throw new GameError('登入或註冊嘗試過於頻繁，請稍後再試。', 'auth_rate_limited', 429);
+                    throw new GameError('試太多次了，等一下再試。', 'auth_rate_limited', 429);
                 }
             }
             return $state;

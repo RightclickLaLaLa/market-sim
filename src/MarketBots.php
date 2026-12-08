@@ -13,7 +13,7 @@ final class MarketBots {
     public const BOTS = [
         'market_maker' => ['name' => '造市商', 'cash' => 2000000000, 'stock_value' => 300000000, 'description' => '在合理價上下掛 8 檔買賣單，提供流動性'],
         'noise' => ['name' => '散戶', 'cash' => 500000000, 'stock_value' => 50000000, 'description' => '隨機小額市價單，讓價格持續成交'],
-        'momentum' => ['name' => '動能派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '最近 6 次報價多數上漲（下跌）就追買（賣）'],
+        'momentum' => ['name' => '動能派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '最近 6 次報價多半在漲就追買，多半在跌就追賣'],
         'value' => ['name' => '價值派', 'cash' => 100000000, 'stock_value' => 10000000, 'description' => '價格偏離合理價 2% 以上就反向交易'],
         'panic' => ['name' => '恐慌賣壓', 'cash' => 100000000, 'stock_value' => 20000000, 'description' => '重大利空後連續拋售持股 20 秒'],
     ];

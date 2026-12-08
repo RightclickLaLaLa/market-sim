@@ -61,12 +61,12 @@ function renderChart(s,c,ix){
  historyChart.updateQuote(ix?{symbol,reference_cents:ix.reference_cents,...(simpleMode&&{price_cents:ix.value_cents})}:c,s.competition.last_tick_at,held?Math.round(held.cost_basis_cents/held.quantity):null);
  historyChart.setTrades(ix?[]:s.orders);historyChart.setOrders(ix?[]:s.instructions||[])}
 function updateConnection(){
- if(!state){$('#network').hidden=!connectionFailed;$('#network').textContent='無法連線市場，系統將自動重試。';return}
+ if(!state){$('#network').hidden=!connectionFailed;$('#network').textContent='連不上市場，正在自動重試。';return}
  const ended=state.competition.status!=='active',stale=!isFresh(),fast=clockRate()>1,seconds=Math.max(0,Math.ceil((Date.parse(state.competition.next_tick_at)-marketMs())/1000/clockRate())),locked=busy||!canTrade()||!!pendingOrder();
  $('#connection').textContent=ended?'競賽已結束':stale?'行情暫停更新':'市場運行中';
  $('#updated').hidden=$('#clock-rate').hidden=!fast;$('#updated').textContent='市場時間 '+date(state.server_time);$('#clock-rate').textContent=clockRate()+'× 加速';
- $('#countdown').textContent=ended?'僅供查閱':fast&&seconds<=1?'每秒更新報價':`下次報價 ${seconds} 秒`;
- $('#network').hidden=!stale;$('#network').textContent=connectionFailed?'無法連線市場，系統將自動重試。':'行情更新延遲，交易暫停。系統將自動重新連線。';
+ $('#countdown').textContent=ended?'只能看':fast&&seconds<=1?'每秒更新報價':`下次報價 ${seconds} 秒`;
+ $('#network').hidden=!stale;$('#network').textContent=connectionFailed?'連不上市場，正在自動重試。':'行情沒有更新，先暫停交易，恢復後會自動繼續。';
  document.body.classList.toggle('is-stale',stale||ended);
  $$('#ticket-submit,[data-cancel-order],[data-position-side]').forEach(b=>b.disabled=locked||'blocked' in b.dataset)}
 
@@ -88,7 +88,7 @@ function route(){
  if(stock)selectStock(stock);else if(simpleMode)indexView=true;
  body.view=view;body.page=view==='market'?indexView?'home':'stock':view;
  $$('.view').forEach(v=>v.hidden=v.id!==view);
- $$('nav a').forEach(a=>{const here=a.hash==='#'+view;markPage(a,here);if(here)$('#page-title').textContent=(a.querySelector(simpleMode?'.simple-only':'.advanced-only')||a).textContent});
+ $$('nav a').forEach(a=>{const here=a.hash==='#'+view;markPage(a,here);if(here)$('#page-title').textContent=a.textContent});
  showMobile({portfolio:'account',leaderboard:simpleMode?'ranking':'',market:body.mobile==='trade'?'trade':'market'}[view]||'');
  loadPage()}
 /** 顯示網址的頁面。from 是點到的格子，會長大變成那家公司，返回時再縮回去。 */
@@ -117,10 +117,10 @@ for(const type of ['popstate','hashchange'])addEventListener(type,e=>{
 /** next.payload 是要送出的內容；也可以給 prepare()，按下送出才算出內容，有問題就回傳錯誤訊息。 */
 function openTrade(title,html,submit,next,back='返回修改'){
  const box=$('#trade-review');trade=next;$('#trade-title').textContent=title;box.innerHTML=html;box.onclick=box.oninput=null;
- $('#trade-error').textContent=next.unsure?'上次回應未確認。重試會沿用同一筆委託，不會重複建立。':'';$('#trade-submit').textContent=submit;$('#trade-back').textContent=back;lockTrade();$('#trade-dialog').showModal()}
+ $('#trade-error').textContent=next.unsure?'上次沒收到確認。重試會用同一筆委託，不會重複下單。':'';$('#trade-submit').textContent=submit;$('#trade-back').textContent=back;lockTrade();$('#trade-dialog').showModal()}
 function lockTrade(){$('#trade-dialog').toggleAttribute('data-busy',busy);$$('#trade-dialog :is(button,input,select)').forEach(x=>x.disabled=busy||trade.unsure&&!x.matches('#trade-submit,[data-close]'))}
 on('#trade-submit',async()=>{
- const error=trade.unsure?'':canTrade()?trade.prepare?.()||'':'行情尚未更新，請恢復連線後再送出。';
+ const error=trade.unsure?'':canTrade()?trade.prepare?.()||'':'行情還沒更新，等連線恢復再送出。';
  $('#trade-error').textContent=error;if(error||busy)return;
  const {payload}=trade,water=simpleMode&&payload.action==='order';busy=true;lockTrade();if(water)tide.rise(payload.side);
  try{
@@ -128,8 +128,8 @@ on('#trade-submit',async()=>{
   const d=await api(payload),result=d.order||d.instruction;savePending(null);trade.unsure=false;await refreshAfterWrite();
   if(!water||!celebrate(payload,result)){$('#trade-dialog').close();notify(water?`沒有成交：${result.reason?reasonText(result.reason):'價格剛好變動'}。錢和股票都沒有動，可以再試一次。`:resultText(payload,result))}
  }catch(e){
-  tide.fall();trade.unsure=!!e.uncertain;if(!e.uncertain)savePending(null);else $('#trade-submit').textContent='重試確認同一筆委託';
-  $('#trade-error').textContent=e.message+(e.uncertain?' 狀態尚未確認，請重試同一筆委託。':'')
+  tide.fall();trade.unsure=!!e.uncertain;if(!e.uncertain)savePending(null);else $('#trade-submit').textContent='再確認一次這筆委託';
+  $('#trade-error').textContent=e.message+(e.uncertain?' 還不確定有沒有送出，再試一次同一筆委託。':'')
  }finally{busy=false;lockTrade();renderPending()}});
 on('#trade-back',()=>$('#trade-dialog').close());
 $('#trade-dialog').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
@@ -144,12 +144,12 @@ const pendingKey=()=>'market-pending-'+state.user?.id, pendingOrder=()=>state?.u
 function savePending(payload){if(payload)sessionStorage.setItem(pendingKey(),JSON.stringify(payload));else sessionStorage.removeItem(pendingKey());renderPending()}
 const pendingText=p=>p.action==='cancel_order'?`撤單 #${p.instruction_id}`:`${sideName[p.side]} ${p.symbol} ${p.quantity} 股 · ${p.order_type==='limit'?'限價 '+money(p.limit_price_cents):'市價'}`;
 function renderPending(){const p=pendingOrder();$('#pending-order').hidden=!p||simpleMode&&busy;if(p)$('#pending-order-text').textContent='待確認：'+pendingText(p);updateConnection()}
-function resumePending(){const p=pendingOrder();openTrade('確認待處理委託',esc(pendingText(p)),'重試確認同一筆委託',{payload:p,unsure:true})}
+function resumePending(){const p=pendingOrder();openTrade('確認待處理委託',esc(pendingText(p)),'再確認一次這筆委託',{payload:p,unsure:true})}
 on('#retry-pending',resumePending);
-on('[data-cancel-order]',b=>{const id=Number(b.dataset.cancelOrder);if(readyToTrade())openTrade('確認撤單',`撤銷委託 #${id}，釋放未成交圈存。`,'確認撤單',{payload:{action:'cancel_order',instruction_id:id}})});
+on('[data-cancel-order]',b=>{const id=Number(b.dataset.cancelOrder);if(readyToTrade())openTrade('確認撤單',`撤銷委託 #${id}，退回還沒成交的圈存。`,'確認撤單',{payload:{action:'cancel_order',instruction_id:id}})});
 on('[data-position-side]',({dataset:{positionSide:side,positionSymbol:symbol}})=>{
  if(!readyToTrade())return;const c=state.companies.find(c=>c.symbol===symbol);
- if(owns(c,side)<1)notify('沒有未圈存的可操作股數。');else simpleMode?simpleOrder(symbol,side):quickOrder(c,side)});
+ if(owns(c,side)<1)notify('沒有可以操作的股數，都被掛單圈存了。');else simpleMode?simpleOrder(symbol,side):quickOrder(c,side)});
 
 /* ---- 其他 ---- */
 on('[data-close]',b=>$('#'+b.dataset.close).close());

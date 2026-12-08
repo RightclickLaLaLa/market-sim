@@ -52,7 +52,7 @@ const assert=require('node:assert/strict');
  const news=posts.pop();assert.equal(news.action,'admin_publish_news');assert.equal(news.sentiment,'negative');assert(await page.locator('[data-news]').first().isDisabled());await fits('admin');
  await page.locator('[data-lively="1"]').tap();await page.locator('[data-lively="0"]').waitFor();assert.deepEqual(posts.pop(),{action:'admin_set_lively',on:true});
  // Advanced and back.
- await page.locator('#back').tap();await settle();await page.locator('button[data-mobile=account]').tap();await settle();await page.locator('footer [data-mode-switch]').tap();await page.waitForFunction(()=>document.body.dataset.mode==='advanced');await page.locator('button[data-mobile=trade]').tap();assert(await page.locator('#ticket-form').isVisible());assert(await page.locator('#simple-trade').isHidden());await fits('advanced');
- await page.locator('.mode-switch').tap();await page.waitForFunction(()=>document.body.dataset.mode==='simple');
+ await page.locator('#back').tap();await settle();await page.locator('button[data-mobile=account]').tap();await settle();await page.locator('.mode-toggle [data-mode-switch=advanced]').tap();await page.waitForFunction(()=>document.body.dataset.mode==='advanced');await page.locator('button[data-mobile=trade]').tap();assert(await page.locator('#ticket-form').isVisible());assert(await page.locator('#simple-trade').isHidden());await fits('advanced');
+ await page.locator('.mode-toggle [data-mode-switch=simple]').tap();await page.waitForFunction(()=>document.body.dataset.mode==='simple');
  assert.deepEqual(errors,[]);console.log('PASS: simple mode on a phone');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

@@ -44,7 +44,7 @@ function renderInsight(){
  const symbol=shownSymbol(),d=insights[symbol],c=current(),a=d?.company;
  const show=(id,html)=>{$(id).hidden=!html;if(html)morph($(id),html)};
  show('#home-feed',indexView&&simpleMode&&d&&`<h3>大家剛剛買了什麼</h3>${activityHTML(d.activity.slice(0,6),true)}`);
- show('#company-about',indexView?'':a?aboutHTML(c,a):insightFailed[symbol]?`<p class="empty">暫時無法載入公司資料。<button type="button" class="link" data-retry-insight>點此重試</button></p>`:'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
+ show('#company-about',indexView?'':a?aboutHTML(c,a):insightFailed[symbol]?`<p class="empty">公司資料載入失敗。<button type="button" class="link" data-retry-insight>再試一次</button></p>`:'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
  show('#company-people',a&&!indexView&&peopleHTML(d));
  show('#company-money',a&&!indexView&&moneyHTML(c,d));
  if(a)historyChart.setRecord(d.record)}

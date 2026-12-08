@@ -55,7 +55,7 @@ final class OAuth {
     /** 第二步：檢查授權請求。工具或回傳網址不對就顯示錯誤頁，其他問題送回給工具。 */
     public function checkRequest(array $q): array {
         $text = fn(string $name) => is_string($q[$name] ?? null) ? $q[$name] : null;
-        $client = $this->client($text('client_id') ?? '') ?? throw new OAuthPageError('這個 AI 工具尚未在本站登記，或登記資料已失效。請回到 AI 工具重新連線。');
+        $client = $this->client($text('client_id') ?? '') ?? throw new OAuthPageError('這個 AI 工具還沒在這裡登記，或登記已經失效，回到 AI 工具重新連線。');
         $redirect = $q['redirect_uri'] ?? (count($client['redirect_uris']) === 1 ? $client['redirect_uris'][0] : null);
         if (!is_string($redirect) || !self::matchRedirect($client['redirect_uris'], $redirect)) throw new OAuthPageError('回傳網址與這個 AI 工具登記的不符，為了安全已停止授權。');
         $state = $text('state');

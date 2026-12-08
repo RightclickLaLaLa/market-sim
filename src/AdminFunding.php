@@ -23,7 +23,7 @@ final class AdminFunding {
             Check::admin($this->db, $actor);
             $username = strtolower(trim($username));
             Users::checkUsername($username);
-            if ($amount < 100 || $amount > 10000000) throw new GameError('每筆發放須為 1 至 100,000 元。', 'invalid_amount');
+            if ($amount < 100 || $amount > 10000000) throw new GameError('每筆要在 1 到 100,000 元之間。', 'invalid_amount');
             $reason = Check::reason($reason);
             Check::key($key);
             $hash = hash('sha256', json([$username, $amount, $reason]));
@@ -34,7 +34,7 @@ final class AdminFunding {
             }
             Check::open($comp, $now);
             $member = $this->db->row('SELECT m.id,m.cash_cents FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.competition_id=1 AND u.username=? AND u.is_demo=0', [$username])
-                ?? throw new GameError('此正式帳號尚未參賽。', 'recipient_not_joined', 409);
+                ?? throw new GameError('這個帳號還沒加入競賽。', 'recipient_not_joined', 409);
 
             // 三步一起成功：記錄發放 → 加現金 → 寫總帳
             $balance = $member['cash_cents'] + $amount;

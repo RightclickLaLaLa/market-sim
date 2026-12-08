@@ -55,7 +55,7 @@ function sessionUser(Db $db): ?array {
 
 /** 只接受從本站網頁送出的請求（防 CSRF）：網頁裡有一組別的網站讀不到的密碼。 */
 function checkCsrf(): void {
-    if (empty($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) reply(403, ['error' => '驗證已失效，請重新整理頁面後再試。']);
+    if (empty($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) reply(403, ['error' => '頁面放太久了，重新整理後再試一次。']);
 }
 
 /** API 金鑰所在的標頭；有些 Apache 設定會改名。 */

@@ -54,24 +54,24 @@ $actions = [
     }],
     'cancel_order' => [['instruction_id' => 'int'], '委託編號不正確。', static fn(Db $db, int $me, array $d): array => ['instruction' => gameService($db)->cancelOrder($me, $d['instruction_id'], marketNow($db))]],
     'set_avatar' => [['preset' => '?string'], '頭像格式不正確。', static fn(Db $db, int $me, array $d): array => ['avatar' => (new Avatars($db))->setPreset($me, $d['preset'])]],
-    'create_api_key' => [['label' => 'string', 'scope' => 'string'], '請指定金鑰名稱與權限。', static fn(Db $db, int $me, array $d): array => (new ApiKeys($db))->create($me, $d['label'], $d['scope'])],
+    'create_api_key' => [['label' => 'string', 'scope' => 'string'], '要填金鑰名稱和權限。', static fn(Db $db, int $me, array $d): array => (new ApiKeys($db))->create($me, $d['label'], $d['scope'])],
     'revoke_api_key' => [['id' => 'int'], '金鑰編號不正確。', static function (Db $db, int $me, array $d): array { (new ApiKeys($db))->revoke($me, $d['id']); return []; }],
-    'admin_publish_news' => [['target' => 'string', 'sentiment' => 'string', 'idempotency_key' => 'string'], '請指定消息的對象與方向。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->publishFromSite($me, $d['target'], $d['sentiment'], $d['idempotency_key'], marketNow($db))]],
-    'admin_cancel_market_event' => [['event_id' => 'string', 'reason' => 'string'], '請提供事件編號及終止原因。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->cancel($me, null, $d['event_id'], $d['reason'], marketNow($db), true)]],
-    'admin_set_lively' => [['on' => 'bool'], '請指定開始或結束。', static fn(Db $db, int $me, array $d): array => ['lively_until' => gameService($db)->setLively($me, $d['on'], marketNow($db))]],
-    'admin_set_round' => [['minutes' => '?int'], '請指定一局幾分鐘。', static function (Db $db, int $me, array $d): array { gameService($db)->setRound($me, $d['minutes'], marketNow($db), utcNow()); return []; }],
-    'admin_grant' => [['username' => 'string', 'amount_cents' => 'int', 'reason' => 'string', 'idempotency_key' => 'string'], '請填寫帳號、整數金額、原因與請求識別碼。', static fn(Db $db, int $me, array $d): array => ['grant' => (new AdminFunding($db))->grant($me, $d['username'], $d['amount_cents'], $d['reason'], $d['idempotency_key'], marketNow($db))]],
-    'admin_set_clock_rate' => [['rate' => 'int', 'reason' => 'string'], '請提供整數倍率與原因。', static fn(Db $db, int $me, array $d): array => ['clock' => MarketClock::setRate($db, $me, $d['rate'], $d['reason'], utcNow())]],
+    'admin_publish_news' => [['target' => 'string', 'sentiment' => 'string', 'idempotency_key' => 'string'], '要選消息的對象和好壞。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->publishFromSite($me, $d['target'], $d['sentiment'], $d['idempotency_key'], marketNow($db))]],
+    'admin_cancel_market_event' => [['event_id' => 'string', 'reason' => 'string'], '要填事件編號和終止原因。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->cancel($me, null, $d['event_id'], $d['reason'], marketNow($db), true)]],
+    'admin_set_lively' => [['on' => 'bool'], '要選開始或結束。', static fn(Db $db, int $me, array $d): array => ['lively_until' => gameService($db)->setLively($me, $d['on'], marketNow($db))]],
+    'admin_set_round' => [['minutes' => '?int'], '要選一局幾分鐘。', static function (Db $db, int $me, array $d): array { gameService($db)->setRound($me, $d['minutes'], marketNow($db), utcNow()); return []; }],
+    'admin_grant' => [['username' => 'string', 'amount_cents' => 'int', 'reason' => 'string', 'idempotency_key' => 'string'], '要填帳號、整數金額、原因和請求識別碼。', static fn(Db $db, int $me, array $d): array => ['grant' => (new AdminFunding($db))->grant($me, $d['username'], $d['amount_cents'], $d['reason'], $d['idempotency_key'], marketNow($db))]],
+    'admin_set_clock_rate' => [['rate' => 'int', 'reason' => 'string'], '要填整數倍率和原因。', static fn(Db $db, int $me, array $d): array => ['clock' => MarketClock::setRate($db, $me, $d['rate'], $d['reason'], utcNow())]],
 ];
 
 /** 讀 POST 送來的 JSON。 */
 function jsonBody(): array {
-    if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') reply(415, ['error' => '請使用 JSON 格式。']);
+    if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') reply(415, ['error' => '要用 JSON 格式。']);
     $raw = (string)file_get_contents('php://input', false, null, 0, 8193);
-    if (strlen($raw) > 8192) reply(413, ['error' => '請求內容過大。']);
+    if (strlen($raw) > 8192) reply(413, ['error' => '請求內容太大了。']);
     $body = json_decode($raw, false, 16);
     if (json_last_error()) reply(400, ['error' => 'JSON 格式不正確。']);
-    if (!$body instanceof stdClass) reply(422, ['error' => '請提供 JSON 物件。']);
+    if (!$body instanceof stdClass) reply(422, ['error' => '要送 JSON 物件。']);
     return (array)$body;
 }
 
@@ -111,10 +111,10 @@ try {
         session_write_close();
         if ($seen) (new LoginLog($db))->seen($me, utcNow());
         if (!isset($private[$resource])) reply(200, gameService($db)->snapshot($me, marketNow($db), ($_GET['view'] ?? '') === 'lite', true));
-        if (!$me) throw new GameError('請先註冊帳號並登入。', 'not_logged_in', 401);
+        if (!$me) throw new GameError('先註冊並登入。', 'not_logged_in', 401);
         reply(200, $private[$resource]($db, $me));
     }
-    if ($method !== 'POST') { header('Allow: GET, POST'); reply(405, ['error' => '僅支援 GET 與 POST。']); }
+    if ($method !== 'POST') { header('Allow: GET, POST'); reply(405, ['error' => '只支援 GET 和 POST。']); }
 
     checkCsrf();
     $data = jsonBody();
@@ -125,7 +125,7 @@ try {
 
     session_write_close(); // 先放開登入狀態的鎖，下單時才不會卡住同一個人的其他請求
     if (!is_string($action) || !isset($actions[$action])) reply(422, ['error' => '不支援的操作。']);
-    if (!$me) throw new GameError('請先註冊個人帳號並登入。', 'not_logged_in', 401);
+    if (!$me) throw new GameError('先註冊並登入。', 'not_logged_in', 401);
     [$fields, $message, $run] = $actions[$action];
     foreach ($fields as $name => $type) {
         $value = $data[$name] ?? null;
@@ -141,5 +141,5 @@ try {
     reply($e->status, ['error' => $e->getMessage(), 'code' => $e->tag]);
 } catch (Throwable $e) {
     error_log((string)$e);
-    reply(500, ['error' => '暫時無法完成操作，請稍後重試；若已下單，請先查看成交紀錄。', 'code' => 'server_error']);
+    reply(500, ['error' => '現在沒辦法完成，等一下再試。如果剛剛有下單，先看一下成交紀錄。', 'code' => 'server_error']);
 }

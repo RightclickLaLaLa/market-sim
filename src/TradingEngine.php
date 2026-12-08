@@ -82,7 +82,7 @@ final class TradingEngine {
         }
         [$field, $value] = $id !== null ? ['id', $id] : ['idempotency_key', Check::key($query['idempotency_key'] ?? null)];
         $row = $this->db->row("SELECT i.* FROM trade_instructions i JOIN memberships m ON m.id=i.membership_id WHERE m.competition_id=1 AND m.user_id=? AND i.$field=?", [$userId, $value]);
-        return $row ? $this->view($row) : throw new GameError('找不到此委託。', 'instruction_not_found', 404);
+        return $row ? $this->view($row) : throw new GameError('找不到這筆委託。', 'instruction_not_found', 404);
     }
 
     public function cancel(int $userId, int $id, DateTimeImmutable $now): array {
@@ -100,20 +100,20 @@ final class TradingEngine {
         Check::player($this->db, $userId);
         $o = ['symbol' => $input['symbol'] ?? null, 'side' => $input['side'] ?? null, 'quantity' => $input['quantity'] ?? null, 'type' => $input['order_type'] ?? 'market', 'limit' => $input['limit_price_cents'] ?? null];
         ['symbol' => $symbol, 'side' => $side, 'quantity' => $qty, 'type' => $type, 'limit' => $limit] = $o;
-        if (!is_string($symbol) || !isset($this->market['companies'][$symbol])) throw new GameError('請選擇有效的股票。', 'invalid_symbol');
-        if (!in_array($side, ['buy', 'sell', 'short', 'cover'], true)) throw new GameError('請選擇有效的交易方向。', 'invalid_side');
-        if (!is_int($qty) || $qty < 1 || $qty > 1000000) throw new GameError('股數必須是 1–1,000,000 的整數。', 'invalid_quantity');
+        if (!is_string($symbol) || !isset($this->market['companies'][$symbol])) throw new GameError('沒有這檔股票。', 'invalid_symbol');
+        if (!in_array($side, ['buy', 'sell', 'short', 'cover'], true)) throw new GameError('交易方向不對。', 'invalid_side');
+        if (!is_int($qty) || $qty < 1 || $qty > 1000000) throw new GameError('股數要是 1–1,000,000 的整數。', 'invalid_quantity');
         if (!in_array($type, ['market', 'limit'], true)) throw new GameError('委託種類不正確。', 'invalid_order_type');
         if ($type === 'market') $o['limit'] = null;
-        elseif (!is_int($limit) || $limit < 100 || $limit > 2147483647) throw new GameError('限價必須是至少 100 分的整數。', 'invalid_limit_price');
+        elseif (!is_int($limit) || $limit < 100 || $limit > 2147483647) throw new GameError('限價最少 1 元（100 分），要是整數分。', 'invalid_limit_price');
         elseif (!MarketRules::onTick($limit)) {
             throw new GameError(sprintf('限價 %s 元不符合升降單位：這個價位每檔 %s 元，可改為 %s 或 %s 元。',
                 ...array_map(fn($c) => number_format($c / 100, 2), [$limit, MarketRules::tick($limit), MarketRules::floorTick($limit), MarketRules::ceilTick($limit)])), 'invalid_tick_size');
         }
         $o['tif'] = $input['time_in_force'] ?? self::defaultTif($type);
-        if (!in_array($o['tif'], ['ROD', 'IOC', 'FOK'], true)) throw new GameError('有效期別須為 ROD、IOC 或 FOK。', 'invalid_time_in_force');
+        if (!in_array($o['tif'], ['ROD', 'IOC', 'FOK'], true)) throw new GameError('有效期別只能是 ROD、IOC 或 FOK。', 'invalid_time_in_force');
         $o['leverage'] = $input['leverage'] ?? 1;
-        if (!in_array($o['leverage'], Leverage::LEVELS, true)) throw new GameError('槓桿倍數須為 ' . implode('、', Leverage::LEVELS) . ' 倍。', 'invalid_leverage');
+        if (!in_array($o['leverage'], Leverage::LEVELS, true)) throw new GameError('槓桿倍數要是 ' . implode('、', Leverage::LEVELS) . ' 倍。', 'invalid_leverage');
         if (in_array($side, ['sell', 'cover'], true)) $o['leverage'] = 1; // 只有開倉才用槓桿
         return $o + ['hash' => hash('sha256', json($o)), 'key' => Check::key($input['idempotency_key'] ?? null)];
     }
@@ -122,7 +122,7 @@ final class TradingEngine {
     public static function defaultTif(string $type): string { return $type === 'limit' ? 'ROD' : 'IOC'; }
 
     private function member(int $userId): int {
-        return $this->db->value('SELECT id FROM memberships WHERE competition_id=1 AND user_id=?', [$userId]) ?? throw new GameError('請先加入競賽。', 'not_joined', 409);
+        return $this->db->value('SELECT id FROM memberships WHERE competition_id=1 AND user_id=?', [$userId]) ?? throw new GameError('先加入競賽。', 'not_joined', 409);
     }
 
     /** 同一個識別碼已經下過單就回傳那一張（網路重送時不會重複買）。 */
@@ -134,20 +134,20 @@ final class TradingEngine {
 
     private function checkMarket(?array $comp, DateTimeImmutable $now): void {
         Check::open($comp, $now);
-        if ($now->getTimestamp() - utc($comp['last_tick_at'])->getTimestamp() > MarketClock::seconds($comp, MarketRules::STALE_QUOTE_SECONDS)) throw new GameError('行情暫時未更新。', 'stale_market', 409);
+        if ($now->getTimestamp() - utc($comp['last_tick_at'])->getTimestamp() > MarketClock::seconds($comp, MarketRules::STALE_QUOTE_SECONDS)) throw new GameError('行情暫停更新中。', 'stale_market', 409);
     }
 
     /** 檢查價格、股數、資金，並算出掛單期間要圈存多少錢。 */
     private function check(int $mid, array $o, DateTimeImmutable $now): array {
         ['symbol' => $symbol, 'side' => $side, 'quantity' => $qty, 'type' => $type, 'limit' => $limit, 'tif' => $tif, 'leverage' => $lev] = $o;
         $band = $this->band($symbol, $now);
-        if ($type === 'limit' && ($limit < $band['low'] || $limit > $band['high'])) throw new GameError(sprintf('限價必須在今日漲跌停 %.2f–%.2f 元之間。', $band['low'] / 100, $band['high'] / 100), 'price_limit', 409);
+        if ($type === 'limit' && ($limit < $band['low'] || $limit > $band['high'])) throw new GameError(sprintf('限價要在今天的漲跌停 %.2f–%.2f 元之間。', $band['low'] / 100, $band['high'] / 100), 'price_limit', 409);
         if (in_array($side, ['sell', 'cover'], true) && $qty > $this->db->value('SELECT free_shares(?,?,?,0)', [$mid, $symbol, $side])) {
             throw $side === 'sell' ? new GameError('可賣股數不足。', 'insufficient_shares', 409) : new GameError('可買回股數不足。', 'insufficient_short_shares', 409);
         }
         $walk = $this->walk($o, $mid, $band);
-        if ($tif === 'FOK' && $walk['quantity'] < $qty) throw new GameError('目前無法立即全部成交，FOK 委託整筆取消。', 'fok_not_filled', 409);
-        if ($type === 'market' && $tif !== 'ROD' && $walk['quantity'] === 0) throw new GameError('目前沒有可成交的對手掛單。', 'no_liquidity', 409);
+        if ($tif === 'FOK' && $walk['quantity'] < $qty) throw new GameError('現在不能馬上全部成交，FOK 委託整筆取消。', 'fok_not_filled', 409);
+        if ($type === 'market' && $tif !== 'ROD' && $walk['quantity'] === 0) throw new GameError('現在沒有可以成交的對手掛單。', 'no_liquidity', 409);
 
         // 市價 ROD 可能一路掛到漲停才成交，所以還沒成交的部分用漲停價圈存。
         $protect = $type === 'market' && $tif === 'ROD' ? $band['high'] : null;
@@ -319,14 +319,14 @@ final class TradingEngine {
 
     private function short(int $mid, string $symbol): array {
         $s = $this->db->row('SELECT * FROM short_positions WHERE membership_id=? AND symbol=?', [$mid, $symbol]) ?? ['quantity' => 0, 'proceeds_cents' => 0, 'collateral_cents' => 0, 'leverage' => 1, 'risk_error' => null];
-        if ($s['risk_error']) throw new GameError('空單需管理員處理。', 'short_risk_error', 409);
+        if ($s['risk_error']) throw new GameError('這筆空單要找管理員處理。', 'short_risk_error', 409);
         return $s;
     }
 
     /** 回補 $qty 股時放出來的 [賣出所得, 保證金]。 */
     private function release(array $short, int $qty, int $amount): array {
         $part = [intdiv($short['proceeds_cents'] * $qty, $short['quantity']), intdiv($short['collateral_cents'] * $qty, $short['quantity'])];
-        if (array_sum($part) < $amount) throw new GameError('買回金額超出鎖定款項，需管理員處理。', 'cover_exceeds_locked_funds', 409);
+        if (array_sum($part) < $amount) throw new GameError('買回金額超過鎖定款，要找管理員處理。', 'cover_exceeds_locked_funds', 409);
         return $part;
     }
 

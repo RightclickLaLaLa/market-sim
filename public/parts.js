@@ -22,8 +22,8 @@ const pairs=(list,tag=['dt','dd'])=>list.map(([a,b])=>`<div><${tag[0]}>${a}</${t
 async function server(query,options={},url='game-api.php'){
  let r,d;
  try{r=await fetch(url+(query?'?'+new URLSearchParams(query):''),{cache:'no-store',signal:AbortSignal.timeout(12000),...options});d=await r.json()}
- catch(e){throw Object.assign(new Error('連線中斷，請檢查網路後重試。'),{uncertain:true,aborted:e.name==='AbortError'})}
- if(!r.ok||d.error)throw Object.assign(new Error(d.error||'目前無法完成操作，請稍後重試。'),{uncertain:r.status>=500,status:r.status});
+ catch(e){throw Object.assign(new Error('連線中斷了，檢查網路後再試一次。'),{uncertain:true,aborted:e.name==='AbortError'})}
+ if(!r.ok||d.error)throw Object.assign(new Error(d.error||'現在沒辦法完成，等一下再試。'),{uncertain:r.status>=500,status:r.status});
  return d}
 const csrf=()=>({'X-CSRF-Token':$('meta[name="csrf-token"]').content});
 const post=payload=>server('',{method:'POST',headers:{'Content-Type':'application/json',...csrf()},body:JSON.stringify(payload)});

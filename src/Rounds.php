@@ -12,7 +12,7 @@ final class Rounds {
     public function __construct(private Db $db) {}
 
     public function start(int $userId, int $minutes, DateTimeImmutable $wall): void {
-        if (!in_array($minutes, self::MINUTES, true)) throw new GameError('一局時間須為手動結束或 ' . implode('、', array_filter(self::MINUTES)) . ' 分鐘。', 'invalid_round');
+        if (!in_array($minutes, self::MINUTES, true)) throw new GameError('一局要選手動結束或 ' . implode('、', array_filter(self::MINUTES)) . ' 分鐘。', 'invalid_round');
         if ($this->running($wall)) throw new GameError('這一局還沒結束。', 'round_running', 409);
         $this->settle($wall);
         $this->db->run('INSERT INTO game_rounds(started_by,starts_at,ends_at,manual_end,first_order_id) SELECT ?,?,?,?,COALESCE(MAX(id),0) FROM orders',

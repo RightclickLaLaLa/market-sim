@@ -33,12 +33,12 @@ final class MarketClock {
 
     /** 管理員調整倍率。 */
     public static function setRate(Db $db, int $actor, int $rate, string $reason, DateTimeImmutable $real): array {
-        if (!in_array($rate, self::RATES, true)) throw new GameError('倍率須為 ' . implode('、', self::RATES) . ' 其中之一。', 'invalid_clock_rate');
+        if (!in_array($rate, self::RATES, true)) throw new GameError('倍率要是 ' . implode('、', self::RATES) . ' 其中之一。', 'invalid_clock_rate');
         $reason = Check::reason($reason);
         $comp = $db->tx(function () use ($db, $actor, $rate, $reason, $real): array {
             $comp = $db->lockMarket();
             Check::admin($db, $actor);
-            if (!$comp) throw new GameError('市場尚未建立。', 'competition_missing', 409);
+            if (!$comp) throw new GameError('市場還沒建立。', 'competition_missing', 409);
             if ($rate === self::rate($comp)) return $comp;
             [$realAt, $simAt] = [stamp($real, 'Y-m-d H:i:s.v'), stamp(self::at($comp, $real), 'Y-m-d H:i:s.v')];
             $db->run('UPDATE competitions SET clock_rate=?,clock_real_at=?,clock_sim_at=? WHERE id=1', [$rate, $realAt, $simAt]);

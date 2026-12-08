@@ -63,12 +63,12 @@ function simpleOrder(symbol,side){
  openTrade(`${sideName[side]} ${start.name}`,`<div class="simple-order"><p class="simple-amount"><strong></strong><span>${open?'可以用 '+dollars(cash):`手上有 ${shares(max)}${cover?'空單':''}`}</span></p>${open?`<div class="lev-row" role="group" aria-label="槓桿倍數"><span>槓桿</span>${[1,2,3,5].map(x=>`<button type="button" data-lev="${x}">${x}×</button>`).join('')}</div>`:''}<input class="simple-slide" type="range" min="1" max="${ends}" aria-label="${open?'要押多少保證金':'要操作幾股'}" ${ends<2?'hidden':''}><div class="simple-choices">${choices.map(([,label],i)=>`<button type="button" data-choice="${i}">${label}</button>`).join('')}</div><p class="simple-result" aria-live="polite"></p></div>`,`確定${sideName[side]}`,{prepare,each},'取消');
  const box=$('#trade-review'),slide=box.querySelector('.simple-slide'),press=(b,yes)=>b.setAttribute('aria-pressed',yes);
  const update=(animate=true)=>{
-  const {c,q,w}=plan(),cost=Math.round(each*w.filled),stuck=buying(side)?c.price_cents>=c.limit_up_cents&&'已漲停鎖死，目前沒有人願意賣出。':c.price_cents<=c.limit_down_cents&&'已跌停鎖死，目前沒有人願意承接。';
+  const {c,q,w}=plan(),cost=Math.round(each*w.filled),stuck=buying(side)?c.price_cents>=c.limit_up_cents&&'漲停鎖住了，現在沒人要賣。':c.price_cents<=c.limit_down_cents&&'跌停鎖住了，現在沒人要買。';
   roll(box.querySelector('strong'),open?'$'+count(amount):shares(amount),animate);
   slide.value=Math.ceil(amount/step);slide.style.setProperty('--done',(slide.value-1)/Math.max(1,ends-1)*100+'%');
   box.querySelectorAll('[data-choice]').forEach(b=>press(b,choices[b.dataset.choice][0]===amount));box.querySelectorAll('[data-lev]').forEach(b=>press(b,Number(b.dataset.lev)===lev));
   $('#trade-submit').disabled=!w.filled;
-  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=lev>1?`${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 將自動平倉保護`:side==='buy'?moved&&'買得越多，價格會被推得越高':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
+  const moved=Math.abs(w.avg/c.price_cents-1)>.003,tip=lev>1?`${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 會自動平倉`:side==='buy'?moved&&'買得越多，價格會被推得越高':moved?'空得越多，價格會被壓得越低':'看跌獲利：股價跌越多賺越多';
   morph(box.querySelector('.simple-result'),!q&&best?`一股要 ${dollars(best)}，錢不夠買 1 股。`:!w.filled?stuck||'現在沒有對手掛單，等幾秒再試。'
    :open?`大約${side==='buy'?'買到':'放空'} <b>${shares(q)}</b>，${side==='buy'?'一股':'均價'} ${price2(w.avg)} 元${tip?`<small>${tip}</small>`:''}`
    :cover?`買回 <b>${shares(w.filled)}</b>，${gain(cost-w.amount-w.fee,Math.round(own.collateral_cents*w.filled/own.quantity))}`:`拿回大約 <b>${dollars(w.amount-w.fee)}</b>，${gain(w.amount-w.fee-cost,cost)}`)};
@@ -163,7 +163,7 @@ $('#start-form').onsubmit=async e=>{
 
 /** 把照片裁成 256×256 的正方形再上傳，手機照片才不會太大。 */
 async function cropAvatar(file){
- const img=await createImageBitmap(file).catch(()=>{throw new Error('無法讀取這張圖片，請換一張試試。')}),side=Math.min(img.width,img.height),canvas=document.createElement('canvas');
+ const img=await createImageBitmap(file).catch(()=>{throw new Error('讀不到這張圖片，換一張試試。')}),side=Math.min(img.width,img.height),canvas=document.createElement('canvas');
  canvas.width=canvas.height=256;const g=canvas.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,256,256);
  g.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,256,256);
  return new Promise(done=>canvas.toBlob(done,'image/jpeg',.86))}
@@ -190,7 +190,9 @@ function announceNews(events){
 
 /* ---- 點擊 ---- */
 on('[data-ranking]',b=>{rankingScope=b.dataset.ranking;render()});
-on('[data-mode-switch]',()=>{try{localStorage.setItem('tide-mode',simpleMode?'advanced':'simple');location.reload()}catch{notify('瀏覽器不允許儲存設定，無法切換模式。')}});
+const modeNow=simpleMode?'simple':'advanced';
+$$('.mode-toggle button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.modeSwitch===modeNow));
+on('[data-mode-switch]',b=>{const want=b.dataset.modeSwitch||'advanced';if(want===modeNow)return;try{localStorage.setItem('tide-mode',want);location.reload()}catch{notify('瀏覽器不讓網站存設定，沒辦法切換模式。')}});
 on('[data-simple-side]',b=>simpleOrder(selected,b.dataset.simpleSide));
 on('#mini',()=>scrollTo({top:0,behavior:'smooth'}));
 on('#back',()=>history.state?.inside?history.back():visit('#market'));

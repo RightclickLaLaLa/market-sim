@@ -14,19 +14,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 apiHeaders();
 try {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Allow: GET, POST'); reply(405, ['error' => '僅支援 GET 與 POST。']); }
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Allow: GET, POST'); reply(405, ['error' => '只支援 GET 和 POST。']); }
     session_start(webSessionOptions());
     checkCsrf();
     $db = gameDb();
-    $user = sessionUser($db) ?? throw new GameError('請先開始玩或登入帳號。', 'not_logged_in', 401);
+    $user = sessionUser($db) ?? throw new GameError('先按「開始玩」或登入。', 'not_logged_in', 401);
     session_write_close();
     $file = $_FILES['avatar'] ?? null;
-    if ($file && ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']))) throw new GameError('圖片上傳失敗，請重試。', 'upload_failed');
+    if ($file && ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']))) throw new GameError('圖片上傳失敗，再試一次。', 'upload_failed');
     $bytes = (string)file_get_contents($file['tmp_name'] ?? 'php://input', false, null, 0, Avatars::MAX_BYTES + 1);
     reply(200, ['ok' => true, 'avatar' => (new Avatars($db))->saveUpload($user['id'], $bytes, utcNow())]);
 } catch (GameError $e) {
     reply($e->status, ['error' => $e->getMessage(), 'code' => $e->tag]);
 } catch (Throwable $e) {
     error_log((string)$e);
-    reply(500, ['error' => '暫時無法更新頭像，請稍後重試。', 'code' => 'server_error']);
+    reply(500, ['error' => '現在沒辦法更新頭像，等一下再試。', 'code' => 'server_error']);
 }

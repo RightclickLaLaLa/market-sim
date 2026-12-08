@@ -15,10 +15,10 @@ final class ApiKeys {
 
     public function create(int $userId, string $label, string $scope): array {
         $label = trim($label);
-        if (!preg_match('/^.{1,60}$/usD', $label) || preg_match('/[\x00-\x1f\x7f]/u', $label)) throw new GameError('標籤須為 1–60 字元。', 'invalid_label');
-        if (!in_array($scope, ['read', 'trade', 'market_events'], true)) throw new GameError('權限須為 read、trade 或 market_events。', 'invalid_scope');
-        $role = $this->db->value('SELECT role FROM users u WHERE id=? AND ' . self::PLAYER, [$userId]) ?? throw new GameError('請先註冊正式帳號。', 'registered_user_required', 403);
-        if ($scope === 'market_events' && $role !== 'admin') throw new GameError('此權限僅限管理員。', 'admin_required', 403);
+        if (!preg_match('/^.{1,60}$/usD', $label) || preg_match('/[\x00-\x1f\x7f]/u', $label)) throw new GameError('金鑰名稱要 1–60 個字。', 'invalid_label');
+        if (!in_array($scope, ['read', 'trade', 'market_events'], true)) throw new GameError('權限只能是 read、trade 或 market_events。', 'invalid_scope');
+        $role = $this->db->value('SELECT role FROM users u WHERE id=? AND ' . self::PLAYER, [$userId]) ?? throw new GameError('先註冊一個帳號。', 'registered_user_required', 403);
+        if ($scope === 'market_events' && $role !== 'admin') throw new GameError('這個權限只有管理員能用。', 'admin_required', 403);
         $token = 'mkt_' . bin2hex(random_bytes(32));
         $id = $this->db->insert('api_keys', ['user_id' => $userId, 'token_hash' => hash('sha256', $token), 'label' => $label, 'scope' => $scope]);
         return ['token' => $token, 'key' => $this->view($this->db->row('SELECT * FROM api_keys WHERE id=?', [$id]))];
@@ -37,20 +37,20 @@ final class ApiKeys {
         $limited = $this->db->tx(function () use ($token, $now): bool {
             $row = $this->find($token, ' FOR UPDATE') ?? throw new GameError('API 金鑰無效或已撤銷。', 'invalid_token', 401);
             $this->recognizedKey = ['user_id' => $row['user_id'], 'last_used_at' => stamp($now, DATE_ATOM)] + $this->view($row);
-            if ($row['scope'] === 'market_events' && $row['role'] !== 'admin') throw new GameError('此權限僅限管理員。', 'admin_required', 403);
+            if ($row['scope'] === 'market_events' && $row['role'] !== 'admin') throw new GameError('這個權限只有管理員能用。', 'admin_required', 403);
             $elapsed = $row['rate_window_at'] === null ? 60 : $now->getTimestamp() - utc($row['rate_window_at'])->getTimestamp();
             [$count, $window] = $elapsed >= 60 ? [0, stamp($now)] : [$row['rate_count'], $row['rate_window_at']];
             $this->db->run('UPDATE api_keys SET last_used_at=?,rate_window_at=?,rate_count=? WHERE id=?', [stamp($now), $window, min(60, $count + 1), $row['id']]);
             if ($count >= 60) $this->retryAfter = max(1, 60 - $elapsed);
             return $count >= 60;
         });
-        if ($limited) throw new GameError('請求過於頻繁，請稍後重試。', 'rate_limited', 429);
+        if ($limited) throw new GameError('呼叫太頻繁了，等一下再試。', 'rate_limited', 429);
         return $this->recognizedKey;
     }
 
     public function isActive(string $token): bool { return $this->find($token) !== null; }
 
-    public function requireTrade(array $key): void { if ($key['scope'] !== 'trade') throw new GameError('此金鑰只有讀取權限。', 'insufficient_scope', 403); }
+    public function requireTrade(array $key): void { if ($key['scope'] !== 'trade') throw new GameError('這把金鑰只能查看。', 'insufficient_scope', 403); }
 
     private function find(string $token, string $lock = ''): ?array { return $this->db->row('SELECT k.*,u.role FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.token_hash=? AND k.revoked_at IS NULL AND ' . self::PLAYER . $lock, [hash('sha256', $token)]); }
     private function view(array $r): array { return ['id' => $r['id'], 'label' => $r['label'], 'scope' => $r['scope'], 'created_at' => iso($r['created_at']), 'last_used_at' => iso($r['last_used_at']), 'revoked_at' => iso($r['revoked_at'])]; }
@@ -202,7 +202,7 @@ final class AgentGateway {
         $wall = \utcNow();
         try {
             $route = $method === 'GET' ? $query['resource'] ?? 'status' : 'unknown';
-            if (!preg_match('/^Bearer (mkt_[a-f0-9]{64})$/iD', $authorization, $match)) throw new GameError('請提供 Bearer API 金鑰。', 'invalid_token', 401);
+            if (!preg_match('/^Bearer (mkt_[a-f0-9]{64})$/iD', $authorization, $match)) throw new GameError('要帶 Bearer API 金鑰。', 'invalid_token', 401);
             $db = \gameDb();
             $keys = new ApiKeys($db);
             $gateway = new self($db, $keys->authenticate($match[1], $wall), \marketNow($db), require dirname(__DIR__) . '/config/market.php');
@@ -211,7 +211,7 @@ final class AgentGateway {
                 $route = $data['action'] ?? null;
             } elseif ($method !== 'GET') {
                 $headers['Allow'] = 'GET, POST';
-                throw new GameError('僅支援 GET 與 POST。', 'method_not_allowed', 405);
+                throw new GameError('只支援 GET 和 POST。', 'method_not_allowed', 405);
             }
             $gateway->authorize($method, $route);
             [$status, $response] = [200, $method === 'GET' ? $gateway->read($route, $query) : $gateway->write($route, $data)];
@@ -221,7 +221,7 @@ final class AgentGateway {
             if ($status === 429) $headers['Retry-After'] = (string)($e->tag === 'event_cooldown' ? 30 : $keys->retryAfter);
         } catch (Throwable $e) {
             error_log('agent-api: ' . get_class($e));
-            [$status, $response] = [500, ['error' => '服務暫時無法處理請求；請先查詢原操作，重試時使用相同識別碼。', 'code' => 'server_error']];
+            [$status, $response] = [500, ['error' => '伺服器暫時處理不了。先查回原本的操作，重試時用同一個識別碼。', 'code' => 'server_error']];
         }
         $key = $keys?->recognizedKey;
         if ($key) (new AgentAudit($db))->record($key, is_string($route) ? $route : 'unknown', $method, $status, $response['order']['order_id'] ?? $response['instruction']['order_id'] ?? null, $wall);
@@ -230,11 +230,11 @@ final class AgentGateway {
     }
 
     private static function body(?string $raw, ?string $contentType): array {
-        if (strtolower(trim(explode(';', $contentType ?? '')[0])) !== 'application/json') throw new GameError('請使用 application/json。', 'unsupported_media_type', 415);
-        if ($raw === null || strlen($raw) > self::MAX_BODY) throw new GameError('請求內容過大。', 'payload_too_large', 413);
+        if (strtolower(trim(explode(';', $contentType ?? '')[0])) !== 'application/json') throw new GameError('要用 application/json。', 'unsupported_media_type', 415);
+        if ($raw === null || strlen($raw) > self::MAX_BODY) throw new GameError('請求內容太大了。', 'payload_too_large', 413);
         $body = json_decode($raw, false, 16);
         if (json_last_error()) throw new GameError('JSON 格式不正確。', 'invalid_json', 400);
-        return $body instanceof stdClass ? (array)$body : throw new GameError('請提供 JSON 物件。', 'invalid_body');
+        return $body instanceof stdClass ? (array)$body : throw new GameError('要送 JSON 物件。', 'invalid_body');
     }
 
     /** read 只能讀；trade 可以讀和交易；market_events 只能發消息和讀公開資料。 */
@@ -244,11 +244,11 @@ final class AgentGateway {
         if ($method === 'GET') {
             if (!in_array($route, self::READ_RESOURCES, true)) throw new GameError('未知的查詢項目。', 'invalid_resource');
             if ($events && !in_array($route, [...self::PUBLIC_RESOURCES, 'market_interventions'], true)) $deny('市場事件金鑰無法讀取私人交易資料。');
-            if (!$events && $route === 'market_interventions') $deny('此操作需要市場事件權限。');
+            if (!$events && $route === 'market_interventions') $deny('這個操作要有市場事件權限。');
         } else {
             if ($events && !in_array($route, self::EVENT_ACTIONS, true)) $deny('市場事件金鑰無法交易或發放資金。');
             if (!in_array($route, self::ACTIONS, true)) throw new GameError('未知的操作。', 'invalid_action');
-            if (!$events && in_array($route, self::EVENT_ACTIONS, true)) $deny('此操作需要市場事件權限。');
+            if (!$events && in_array($route, self::EVENT_ACTIONS, true)) $deny('這個操作要有市場事件權限。');
             if (!$events) (new ApiKeys($this->db))->requireTrade($this->key);
         }
     }
@@ -274,7 +274,7 @@ final class AgentGateway {
         $game = \gameService($this->db);
         $events = new MarketInterventions($this->db, $this->market);
         if ($action === 'cancel_order' && (!is_int($data['instruction_id'] ?? null) || $data['instruction_id'] < 1)) throw new GameError('委託編號不正確。', 'invalid_instruction');
-        if ($action === 'cancel_market_event' && (!is_string($data['event_id'] ?? null) || !is_string($data['reason'] ?? null) || count($data) !== 3)) throw new GameError('請提供事件編號及終止原因。', 'invalid_event');
+        if ($action === 'cancel_market_event' && (!is_string($data['event_id'] ?? null) || !is_string($data['reason'] ?? null) || count($data) !== 3)) throw new GameError('要填事件編號和終止原因。', 'invalid_event');
         $result = match ($action) {
             'join' => $game->join($user, $this->now) ?? [],
             'preview_order' => ['preview' => (new TradingEngine($this->db, $this->market))->preview($user, $data, $this->now)],

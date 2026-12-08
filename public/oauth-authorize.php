@@ -28,7 +28,7 @@ $user = sessionUser($db);
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
-    if (!hash_equals($_SESSION['csrf'], $field('csrf'))) $page('驗證已失效', '<p class="error">頁面已過期，請回到 AI 工具重新連線。</p>', 403);
+    if (!hash_equals($_SESSION['csrf'], $field('csrf'))) $page('驗證已失效', '<p class="error">頁面過期了，回到 AI 工具重新連線。</p>', 403);
     $action = $field('action');
     if ($action === 'deny') $go($oauth->deny($request));
     if ($action === 'allow' && $user) $go($oauth->approve($request, $user['id'], $field('scope') ?: 'read', utcNow()));
@@ -45,8 +45,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $back = parse_url($request['redirect_uri']) + ['scheme' => '', 'host' => ''];
-$intro = '<p class="oauth-lead"><strong>'.$h($request['client']['client_name']).'</strong> 想連接你在潮汐市場的帳號，讓 AI 可以替你查詢行情與帳戶'.($request['scope'] === 'trade' ? '、預檢與下單' : '').'。</p>'
-    .'<p class="muted">授權完成後會回到：<code>'.$h(str_starts_with(strtolower($back['scheme']), 'http') ? $back['host'] : $back['scheme'].'://').'</code>。如果你沒有在 AI 工具裡要求連接潮汐市場，請按「拒絕」。</p>';
+$intro = '<p class="oauth-lead"><strong>'.$h($request['client']['client_name']).'</strong> 想連上你在潮汐市場的帳號，讓 AI 替你查行情和帳戶'.($request['scope'] === 'trade' ? '、預檢和下單' : '').'。</p>'
+    .'<p class="muted">授權完成後會回到：<code>'.$h(str_starts_with(strtolower($back['scheme']), 'http') ? $back['host'] : $back['scheme'].'://').'</code>。如果你沒有在 AI 工具裡要連潮汐市場，按「拒絕」。</p>';
 if (!$user) $page('登入以授權 AI 工具', $intro.$form('<label>名稱<input name="name" autocomplete="username" maxlength="40" required></label><label>密碼<input name="password" type="password" autocomplete="current-password" required></label>'.$error.$button('login', '登入', 'primary full'), 'oauth-form')
     .'<p class="muted">還沒有帳號？<a href="./?auth=register" target="_blank" rel="noopener">在新分頁建立帳號</a>，完成後回到這一頁登入。</p>'.$form($button('deny', '拒絕', 'text-button full')));
 $scope = static fn(string $id, string $name, string $text): string => "<label><input type=\"radio\" name=\"scope\" value=\"$id\"".($request['scope'] === $id ? ' checked' : '')."><span><strong>$name</strong>$text</span></label>";

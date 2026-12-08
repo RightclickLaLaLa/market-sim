@@ -185,10 +185,10 @@ final class MarketInterventions {
         $age = fn(?string $at) => $at === null ? PHP_INT_MAX : $now->getTimestamp() - utc($at)->getTimestamp();
         if (abs($age($c['worker_heartbeat_at'])) > MarketClock::seconds($c, 8)) throw new GameError('行情程式沒有在執行，恢復後才能發布消息。', 'worker_offline', 409);
         if ($age($c['last_tick_at']) > MarketClock::seconds($c, MarketRules::STALE_QUOTE_SECONDS)) throw new GameError('行情暫停更新，恢復後才能發布消息。', 'stale_market', 409);
-        if ($age($this->db->value('SELECT MAX(created_at) FROM game_events WHERE actor_user_id=?', [$userId])) < MarketClock::seconds($c, 30)) throw new GameError('兩則消息要間隔 30 秒，請稍候再發布。', 'event_cooldown', 429);
+        if ($age($this->db->value('SELECT MAX(created_at) FROM game_events WHERE actor_user_id=?', [$userId])) < MarketClock::seconds($c, 30)) throw new GameError('兩則消息要隔 30 秒，等一下再發。', 'event_cooldown', 429);
         $open = array_column($this->db->rows('SELECT actor_user_id id FROM game_events WHERE competition_id=1 AND actor_user_id IS NOT NULL AND cancelled_at IS NULL AND expires_at>?', [stamp($now)]), 'id');
-        if (count(array_keys($open, $userId, true)) >= 3) throw new GameError('同時進行的消息太多，請等前面的消息結束。', 'actor_event_limit', 409);
-        if (count($open) >= 5) throw new GameError('同時進行的消息太多，請等前面的消息結束。', 'market_event_limit', 409);
+        if (count(array_keys($open, $userId, true)) >= 3) throw new GameError('同時進行的消息太多了，等前面的消息結束。', 'actor_event_limit', 409);
+        if (count($open) >= 5) throw new GameError('同時進行的消息太多了，等前面的消息結束。', 'market_event_limit', 409);
     }
 
     private function normalize(array $input): array {
@@ -205,7 +205,7 @@ final class MarketInterventions {
     }
 
     private function text(mixed $v, int $min, int $max): string {
-        if (!is_string($v) || !preg_match("/^.{{$min},$max}$/usD", trim($v)) || preg_match('/[\x00-\x1f\x7f]/u', $v)) throw new GameError("文字須為 $min 至 $max 字元。", 'invalid_event');
+        if (!is_string($v) || !preg_match("/^.{{$min},$max}$/usD", trim($v)) || preg_match('/[\x00-\x1f\x7f]/u', $v)) throw new GameError("文字要 $min 到 $max 個字。", 'invalid_event');
         return trim($v);
     }
     private function range(array $n): array { [$low, $high] = NewsImpact::RANGES[$n['strength']]; return $n['sentiment'] === 'negative' ? [-$high, -$low] : [$low, $high]; }

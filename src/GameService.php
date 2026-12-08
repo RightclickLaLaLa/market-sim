@@ -310,8 +310,8 @@ final class GameService {
         $money = fn(?int $cents) => $cents === null ? '' : number_format($cents / 100, 2, '.', '');
         $rows = [['成交時間（台北）', '股票代號', '公司', '買賣', '股數', '成交價（元）', '成交金額（元）', '手續費（元）', '現金變動（元）', '委託編號', '來源']];
         foreach ($this->db->rows('SELECT * FROM v_player_statement WHERE competition_id=1 AND user_id=? ORDER BY id', [$userId]) as $o) {
-            $rows[] = [utc($o['created_at'])->setTimezone(new \DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s'), $o['symbol'], $o['company_name'], ['buy' => '買進', 'sell' => '賣出', 'short' => '放空', 'cover' => '回補'][$o['side']], $o['quantity'],
-                $money($o['price_cents']), $money($o['amount_cents']), $money($o['fee_cents']), $money($o['cash_change_cents']), $o['instruction_id'], $o['source'] === 'user' ? '自行下單' : '維持率不足強制回補'];
+            $rows[] = [utc($o['created_at'])->setTimezone(new \DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s'), $o['symbol'], $o['company_name'], ['buy' => '買進', 'sell' => '賣出', 'short' => '放空', 'cover' => '買回'][$o['side']], $o['quantity'],
+                $money($o['price_cents']), $money($o['amount_cents']), $money($o['fee_cents']), $money($o['cash_change_cents']), $o['instruction_id'], $o['source'] === 'user' ? '自行下單' : '維持率不足，強制買回'];
         }
         return $rows;
     }
