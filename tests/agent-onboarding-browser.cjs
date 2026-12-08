@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});const page=await context.newPage(),errors=[];await page.addInitScript(()=>localStorage.setItem('tide-mode','advanced'));page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.waitForSelector('#companies .company-row');assert.equal(await page.getByRole('link',{name:'AI Agent 接入',exact:true}).count(),1,'main navigation exposes agent onboarding');
  await page.getByRole('link',{name:'AI Agent 接入',exact:true}).click();await page.waitForSelector('#agent-prompt-text');const prompt=await page.locator('#agent-prompt-text').inputValue();assert(prompt.includes(base)&&prompt.includes('/agent-guide.md'));assert(!/mkt_[a-f0-9]{64}/i.test(prompt));
  await page.locator('#copy-agent-prompt').click();await page.waitForFunction(()=>document.querySelector('#copy-agent-status').textContent.includes('已複製'));assert((await page.locator('#copy-agent-status').innerText()).includes('已複製'));assert.equal((await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n'),prompt);

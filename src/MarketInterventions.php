@@ -46,6 +46,21 @@ final class MarketInterventions {
    return $this->view($this->one($this->select().' WHERE i.event_id=?',[$id]),$now);
   });
  }
+ public const SITE_KEY_LABEL='網站「發布消息」按鈕';
+ /**
+  * One-tap news from the website (2026-12-08): strong good or bad news for one company ('all' = whole market) for 60
+  * seconds, headline from config/market.php. Same rules, limits and audit as Agent news, under a key of its own whose
+  * token is never shown. The headline follows from the idempotency key, so a retry is the same request.
+  */
+ public function publishFromSite(int $userId,string $target,string $sentiment,string $idempotencyKey,DateTimeImmutable $now):array{
+  $this->authorize($userId,null,false);$this->validKey($idempotencyKey);$scope=$target==='all'?'market':'company';
+  if(!in_array($sentiment,['positive','negative'],true)||($scope==='company'&&!isset($this->market['companies'][$target])))throw new GameError('消息對象或方向不正確。','invalid_event');
+  $titles=$this->market['templates'][$scope][$sentiment]['high'];$pick=crc32($idempotencyKey);
+  $title=str_replace(['{target}','{pct}'],[$this->market['companies'][$target]['name']??'',(string)(16+intdiv($pick,count($titles))%25)],$titles[$pick%count($titles)]);
+  $key=$this->one('SELECT id FROM api_keys WHERE user_id=? AND label=? AND scope=? AND revoked_at IS NULL ORDER BY id LIMIT 1',[$userId,self::SITE_KEY_LABEL,'market_events'])??(new ApiKeys($this->db))->create($userId,self::SITE_KEY_LABEL,'market_events')['key'];
+  try{return $this->publish($userId,(int)$key['id'],['scope'=>$scope,'target_id'=>$target,'sentiment'=>$sentiment,'strength'=>'high','title'=>$title,'reason'=>'管理員在網站發布','duration_seconds'=>60,'idempotency_key'=>$idempotencyKey],$now);}
+  catch(GameError $e){throw new GameError(match($e->tag){'event_cooldown'=>'兩則消息要間隔 30 秒，請稍候再發布。','actor_event_limit','market_event_limit'=>'同時進行的消息太多，請等前面的消息結束。','worker_offline','stale_market'=>'行情暫停更新，恢復後才能發布消息。','competition_closed','competition_not_started'=>'市場未開放，無法發布消息。',default=>$e->getMessage()},$e->tag,$e->status);}
+ }
  public function cancel(int $userId,?int $keyId,string $eventId,string $reason,DateTimeImmutable $now,bool $adminOverride=false):array{
   if(!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iD',$eventId))throw new GameError('Invalid event ID.','invalid_event');$reason=$this->text($reason,5,300);
   $started=hrtime(true);return $this->tx(function()use($userId,$keyId,$eventId,$reason,$now,$adminOverride,$started){$this->one('SELECT id FROM competitions WHERE id=1 FOR UPDATE');if(!$adminOverride&&$keyId===null)throw new GameError('Event key required.','insufficient_scope',403);$this->authorize($userId,$adminOverride?null:$keyId,true);$r=$this->one($this->select().' WHERE i.event_id=?',[$eventId]);if(!$r||(!$adminOverride&&(int)$r['actor_user_id']!==$userId))throw new GameError('Event not found.','event_not_found',404);

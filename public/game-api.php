@@ -77,8 +77,12 @@ try {
         (new MarketSim\ApiKeys($db))->revoke($userId,$data['id']);gameReply(200,['ok'=>true]);
     }
     // Funding and news change the public leaderboard and headlines: clear the shared snapshot once the request ends.
-    if(in_array($action,['admin_cancel_market_event','admin_grant'],true))register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
+    if(in_array($action,['admin_publish_news','admin_cancel_market_event','admin_grant'],true))register_shutdown_function(fn()=>MarketSim\GameService::publicChanged($db));
     if($action==='join') {$game->join($userId,marketNow($db));gameReply(200,['ok'=>true]);}
+    if($action==='admin_publish_news'){
+        foreach(['target','sentiment','idempotency_key'] as $field)if(!is_string($data[$field]??null))gameReply(422,['error'=>'請指定消息的對象與方向。','code'=>'invalid_event']);
+        gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->publishFromSite($userId,$data['target'],$data['sentiment'],$data['idempotency_key'],marketNow($db))]);
+    }
     if($action==='admin_cancel_market_event'){
         if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))gameReply(422,['error'=>'請提供事件編號及終止原因。','code'=>'invalid_event']);
         gameReply(200,['ok'=>true,'intervention'=>(new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php'))->cancel($userId,null,$data['event_id'],$data['reason'],marketNow($db),true)]);

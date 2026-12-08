@@ -22,6 +22,7 @@ Apache 剛重新啟動時，php-cgi 要逐一啟動，前幾秒偶爾會有約 1
 
 - 不再部署新程式。如果一定要部署，部署後要跑完整測試和 2.2 的檢查。
 - 手動備份一次：`powershell -ExecutionPolicy Bypass -File scripts\backup.ps1`，然後確認 `work\db-backups\backup.log` 最後一行是 `OK`。
+- 確認上台的人有管理員帳號，登入後在走勢圖下方看得到「發布消息」。沒有的話在主機執行 `php bin/admin.php promote --username=帳號`。
 - 準備好要給同學的網址：https://rightclickhohoho.dpdns.org/
 - 先建立要給 Agent 用的 API 金鑰：登入網站後到「API 金鑰」頁建立，權限選「交易：包含讀取與代下單」。說明頁在 `/agent.php`。
 
@@ -45,7 +46,7 @@ $s = Invoke-RestMethod http://127.0.0.1:8080/game-api.php?view=lite
 Get-Content ..\..\work\runtime\php-error.log -Tail 20
 ```
 
-確認最近沒有 `Too many connections` 或 `Fatal error`。測試庫留下的 `Trading risk: ... membership 6 symbol NOVA` 是測試刻意製造的情境，不用理會。
+確認最近沒有 `Too many connections` 或 `Fatal error`。測試庫留下的 `Trading risk: ... membership 6 symbol RCAI` 是測試刻意製造的情境，不用理會。
 
 ### 2.3 上台前 5 分鐘：暖機
 
@@ -56,6 +57,22 @@ python tests\load-test.py http://127.0.0.1:8080 30 10
 這是唯讀測試，讓 php-cgi 程序先啟動好。錯誤數要是 0。
 
 ## 3. Demo 進行中
+
+### 3.1 15 分鐘流程
+
+沒有消息時，15 分鐘的漲跌通常不到 1%，所以用「發布消息」按鈕製造看得見的行情。市場時鐘保持 **1×**：加速時一則消息幾秒就結束，看不清楚。
+
+| 時間 | 做什麼 | 觀眾看到什麼 |
+|---|---|---|
+| 0–3 分 | 同學掃網址、註冊，選一家公司買 1 萬元 | 「你有 N 股」和賺賠 |
+| 3–5 分 | 管理員選右鍵AI，按「好消息」 | 約 1 分鐘漲 2% 左右，對手元智AI 同時下跌 |
+| 6–8 分 | 管理員選元智AI，按「好消息」 | 兩家反過來 |
+| 8–10 分 | 全市場「壞消息」 | 大盤和十家公司一起跌 |
+| 10–13 分 | 全市場「好消息」，間隔 30 秒以上再按一次 | 大盤回升 |
+| 13–15 分 | 看排行榜，再切到進階模式的「市場分析」 | 名次、資料倉儲與資料探勘 |
+
+### 3.2 注意事項
+
 
 - **不要**在 Demo 期間對測試庫跑負載測試：測試庫和正式站共用同一台 MySQL。
 - 一般的觀察方式：開「市場分析」頁和排行榜；需要時再看上面的 `worker_online`。

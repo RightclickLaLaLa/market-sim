@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],posts=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],posts=[];await page.addInitScript(()=>localStorage.setItem('tide-mode','advanced'));page.on('pageerror',e=>errors.push(e.message));
  const base=process.env.MARKET_URL||'http://127.0.0.1:8080';const state=await(await page.request.get(base+'/game-api.php?view=lite')).json();let role='admin';
  const eventId='11111111-1111-4111-8111-111111111111',now=new Date().toISOString(),expires=new Date(Date.now()+120000).toISOString();
  const event={id:eventId,source:'admin_agent',actor_name:'測試管理員',title:'測試管理員事件',scope:'company',target_id:'RCAI',target_name:'右鍵AI',sentiment:'positive',effects:[],affected_symbols:['RCAI'],active_at:now,expires_at:expires};

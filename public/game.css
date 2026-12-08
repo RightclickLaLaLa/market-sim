@@ -376,3 +376,63 @@ a.button{display:inline-flex;align-items:center;justify-content:center;padding:8
 #notice{position:fixed;z-index:60;top:68px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 24px));margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);border-color:var(--brand);cursor:pointer;font-weight:600}
 @media (max-width:900px){#notice{top:auto;bottom:84px}body[data-mobile=trade] #notice{top:64px;bottom:auto}.welcome{padding:12px 14px}.welcome .steps{flex-direction:column;gap:6px}}
 .clock-rate{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--brand);color:var(--brand-ink);white-space:nowrap}
+
+/* Simple mode (2026-12-08, simple.js): body[data-mode] shows one of the two variants of a page part. */
+body[data-mode=simple] .advanced-only,body[data-mode=advanced] .simple-only{display:none!important}
+.mode-switch{background:transparent;border-color:var(--top-line);color:var(--top-muted);min-height:32px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.mode-switch:hover{color:var(--top-ink);background:rgba(255,255,255,.06)}
+footer .text-button{font-size:12px}
+.why-moves{margin:0 0 12px;padding:0;list-style:none;display:grid;gap:8px;font-size:14px;line-height:1.6;color:var(--ink-2);max-width:46em}
+.why-moves li{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px}.why-moves b{color:var(--ink)}
+.admin-news{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.admin-news .panel-heading{flex-wrap:wrap}
+.admin-news-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.admin-news-row button{min-height:44px;padding-inline:16px}.admin-news-row button.up{border-color:var(--up);color:var(--up)}.admin-news-row button.down{border-color:var(--down);color:var(--down)}
+
+.simple-trade{grid-area:ticket;position:sticky;top:calc(var(--topbar-h) + 14px)}
+.simple-state{margin:0 0 14px;display:grid;gap:4px;font-size:15px}.simple-state>b{font-size:17px}.simple-state span{color:var(--ink-2)}
+.simple-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.simple-buy,.simple-sell,.simple-login{display:grid;place-items:center;min-height:52px;border:1px solid transparent;border-radius:var(--radius);font-size:17px;font-weight:700;text-decoration:none;text-align:center}
+.simple-buy,.simple-buy:hover{background:#d1303d;color:#fff}.simple-sell,.simple-sell:hover{background:#0d8250;color:#fff}
+.simple-login{border-color:var(--line-strong);color:var(--ink)}
+.simple-buy:disabled,.simple-sell:disabled{background:var(--surface-3);color:var(--muted);opacity:1}
+body[data-mode=simple] .market-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+body[data-mode=simple] .below-chart{grid-template-columns:minmax(0,1fr)}
+body[data-mode=simple] .mh-settings,body[data-mode=simple] [data-range="4h"]{display:none}
+body[data-mode=simple] .mh-legend{min-height:0;font-size:15px}
+body[data-mode=simple] #ranking :is(th,td):nth-child(4),body[data-mode=simple] .index-weights :is(th,td):nth-child(2){display:none}
+.today{display:inline-flex;gap:4px}
+
+.simple-order{display:grid;gap:14px}#trade-review .simple-ask{margin:0;font-size:16px;color:var(--ink)}
+.simple-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}.simple-choices button{min-height:52px;font-size:16px}
+.simple-choices button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+#trade-review .simple-result{margin:0;min-height:88px;display:grid;align-content:center;justify-items:center;gap:2px;background:var(--surface-2);border-radius:var(--radius);padding:10px;font-size:14px;text-align:center}.simple-result strong{font-size:26px;color:var(--ink);line-height:1.3}
+#trade-dialog[data-side]{--side:#d1303d}#trade-dialog[data-side=sell]{--side:#0d8250}
+#trade-dialog[data-side] #trade-submit{background:var(--side);border-color:var(--side);color:#fff;min-height:52px;font-size:17px;width:calc(100% - 92px);margin-top:14px}
+#trade-dialog[data-side] #trade-back{min-height:52px;width:80px;margin:14px 8px 0 0}
+
+.simple-total{display:grid;justify-items:center;gap:2px;padding:8px 0 16px;text-align:center}.simple-total small{color:var(--muted);font-size:13px}.simple-total strong{font-size:34px;line-height:1.2}.simple-total span{font-size:17px}.simple-total p{margin:8px 0 0;color:var(--ink-2)}
+.simple-holdings{list-style:none;margin:0;padding:0}.simple-holdings li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.simple-open{display:grid;gap:2px;justify-items:start;text-align:left;border:0;background:none;padding:0;font-weight:400}.simple-open>b:first-child{font-size:16px;color:var(--ink)}.simple-open small{color:var(--muted);font-size:13px}
+.simple-holdings .simple-sell{min-height:44px;padding:0 20px;font-size:15px}.empty .button{margin-top:12px;min-height:44px}
+
+@media (max-width:900px){
+  .mode-switch{margin-left:auto}
+  body[data-mode=simple] .topbar nav{display:none}body[data-mode=simple] .brand-name{display:inline}
+  body[data-mode=simple][data-admin] .topbar nav{display:flex}body[data-mode=simple][data-admin] .topbar nav a:not(#admin-nav){display:none}
+  body[data-mode=simple] .live{margin-left:auto}body[data-mode=simple] .mode-switch{margin-left:0}
+  /* The trade card is always in reach of the thumb, above the bottom navigation (59px). */
+  body[data-mode=simple] .simple-trade{position:fixed;top:auto;left:0;right:0;bottom:calc(59px + env(safe-area-inset-bottom));z-index:39;border-radius:0;border-width:1px 0 0;padding:10px 12px;box-shadow:0 -6px 18px rgba(0,0,0,.1)}
+  body[data-mode=simple] .simple-state{margin-bottom:8px;font-size:14px;gap:0}body[data-mode=simple] .simple-state>b{font-size:15px}
+  body[data-mode=simple] .simple-buttons>*{min-height:48px}
+  body[data-mode=simple][data-view=market]{padding-bottom:190px}
+  body[data-mode=simple] #notice{top:64px;bottom:auto}
+  body[data-mode=simple] .below-chart{border-top:1px solid var(--line)}
+  body[data-mode=simple] .company-row{min-width:112px}
+  body[data-mode=simple] .company-row strong{font-size:15px}body[data-mode=simple] .company-row .quote span{font-size:13px}
+  /* Order questions come up from the bottom edge. */
+  body[data-mode=simple] #trade-dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:16px 16px 0 0;border-width:1px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+}
+@media (max-width:600px){.mode-word{display:none}body[data-mode=simple] .topbar{gap:8px}}
+body[data-mode=simple] .market-summary strong{font-family:var(--font)}
+body[data-mode=simple] .panel-heading h3 span{font-size:inherit;color:inherit}
+footer .text-button{text-align:left}

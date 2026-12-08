@@ -9,7 +9,9 @@
  // finest interval that fit 1200 bars: one hour was 720 five-second bars, most of them flat.
  const PRESETS={'15m':[30,30,'15 分'],'1h':[60,60,'1 小時'],'4h':[300,48,'4 小時'],'1d':[900,96,'1 日'],'1w':[3600,168,'1 週'],'1mo':[86400,30,'1 月']}; // [candle seconds, candles, label]
  const MA_WARMUP=20, MAX_BARS=1190; // extra candles before the window so MA20 starts at its left edge; server limit 1200
- const KEY='market-history-preferences-v3';
+ // Simple mode (simple.js): always a line, red when it rose over the range and green when it fell, no settings.
+ const SIMPLE=document.body?.dataset.mode==='simple';
+ const KEY=SIMPLE?'market-history-simple-v1':'market-history-preferences-v3';
  const TAIPEI=28800; // Lightweight Charts works in UTC; shifting by +8 h makes its axis read in Taipei time.
  const toChart=iso=>Math.floor(Date.parse(iso)/1000)+TAIPEI;
  const fmt=(t,withYear=false)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'UTC',...(withYear?{year:'numeric'}:{}),month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t*1000));
@@ -21,7 +23,7 @@
  class MarketHistoryChart {
   constructor(container,{symbol,name}={}) {
    this.el=container;this.symbol=symbol;this.name=name||symbol;this.version=0;this.live=true;this.bars=[];this.events=[];this.lines={};this.loadingOlder=false;
-   this.pref={preset:'1d',type:'auto',ma:false,volume:true,trades:true};this.trades=[];this.orders=[];
+   this.pref={preset:SIMPLE?'15m':'1d',type:'auto',ma:false,volume:!SIMPLE,trades:true};this.trades=[];this.orders=[];
    try{const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset])this.pref.preset=p.preset;if(['auto','line','area','candles'].includes(p.type))this.pref.type=p.type;if(typeof p.ma==='boolean')this.pref.ma=p.ma;for(const k of ['volume','trades'])if(typeof p[k]==='boolean')this.pref[k]=p[k];}catch{}
    this.build();this.fetchHistory();
   }
@@ -72,7 +74,7 @@
    if(!this.chart)return;const c=this.colors();
    // At least 0.8% of the price from top to bottom, so a single tick up or down does not look like a crash.
    const scale={priceFormat:{type:'price',precision:2,minMove:.01},autoscaleInfoProvider:original=>{const info=original(),r=info?.priceRange;if(!r)return info;const mid=(r.minValue+r.maxValue)/2,half=Math.max((r.maxValue-r.minValue)/2,mid*.004);return {...info,priceRange:{minValue:mid-half,maxValue:mid+half}};}};
-   for(const s of [this.main,this.vol,this.ma5,this.ma20])if(s)this.chart.removeSeries(s);this.lines={};this.markers=null;
+   for(const s of [this.main,this.vol,this.ma5,this.ma20])if(s)this.chart.removeSeries(s);this.lines={};this.markers=null;this.tinted=null;
    this.drawn=this.type();if(this.drawn==='candles')this.main=this.chart.addSeries(LWC.CandlestickSeries,{upColor:c.up,downColor:c.down,borderUpColor:c.up,borderDownColor:c.down,wickUpColor:c.up,wickDownColor:c.down,priceLineVisible:true,...scale});
    else if(this.drawn==='area')this.main=this.chart.addSeries(LWC.AreaSeries,{lineColor:c.brand,topColor:c.brand+'55',bottomColor:c.brand+'05',lineWidth:2,...scale});
    else this.main=this.chart.addSeries(LWC.LineSeries,{color:c.brand,lineWidth:2,...scale});
@@ -97,7 +99,7 @@
   /** The window the range button asks for, plus the MA warm-up, starting on a whole candle (Taipei time). */
   bounds(candles){const end=typeof marketMs==='function'&&receivedAt?marketMs():Date.now(),sec=this.seconds();return {from:(Math.floor((end/1000+TAIPEI)/sec)*sec-TAIPEI-candles*sec)*1000,to:end};}
   /** 自動: up to 4 hours a line (few ticks per candle, so candles are mostly flat dashes), from a day on candles. */
-  type(){return this.pref.type==='auto'?(this.seconds()<900?'area':'candles'):this.pref.type;}
+  type(){return SIMPLE?'area':this.pref.type==='auto'?(this.seconds()<900?'area':'candles'):this.pref.type;}
   seconds(){return PRESETS[this.pref.preset][0];}
   count(){return PRESETS[this.pref.preset][1];}
   params(range,interval){const p=new URLSearchParams({resource:'history',symbol:this.symbol,interval});p.set('from',new Date(range.from).toISOString());p.set('to',new Date(range.to).toISOString());return p;}
@@ -160,22 +162,23 @@
   drawPriceLines(){
    if(!this.main)return;for(const l of Object.values(this.lines))this.main.removePriceLine(l);this.lines={};const q=this.quote,c=this.colors();
    if(!q||q.symbol!==this.symbol)return;const add=(k,cents,color,title,style,width=1)=>{if(cents)this.lines[k]=this.main.createPriceLine({price:cents/100,color,lineWidth:width,lineStyle:style,axisLabelVisible:!!title,title});};
-   if(this.seconds()<3600){add('ref',q.reference_cents,c.muted,'',LWC.LineStyle.Dashed);add('up',q.limit_up_cents,c.up,'漲停',LWC.LineStyle.Dotted);add('down',q.limit_down_cents,c.down,'跌停',LWC.LineStyle.Dotted);}
-   if(this.cost)add('cost',this.cost,c.accent,'成本',LWC.LineStyle.Solid);
+   if(!SIMPLE&&this.seconds()<3600){add('ref',q.reference_cents,c.muted,'',LWC.LineStyle.Dashed);add('up',q.limit_up_cents,c.up,'漲停',LWC.LineStyle.Dotted);add('down',q.limit_down_cents,c.down,'跌停',LWC.LineStyle.Dotted);}
+   if(this.cost)add('cost',this.cost,c.accent,SIMPLE?'我的買價':'成本',LWC.LineStyle.Solid);
    const names={buy:'買',sell:'賣',short:'空',cover:'回'};
    for(const o of this.orders)add('o'+o.id,o.limit_price_cents,['buy','cover'].includes(o.side)?c.up:c.down,`${names[o.side]||''} ${Number(o.quantity)-Number(o.filled_quantity||0)}`,LWC.LineStyle.LargeDashed,2);
   }
+  tint(ch){const c=this.colors(),color=ch>=0?c.up:c.down;if(this.tinted===color+this.drawn)return;this.tinted=color+this.drawn;this.main.applyOptions({lineColor:color,topColor:color+'44',bottomColor:color+'05'});}
   /** Above the chart: the hovered candle's OHLC, else how far the price moved over the candles on screen. */
   showLegend(param){
    const bars=this.bars;this.note.hidden=true;if(!bars.length){this.legend.textContent='';return;}
    const sign=v=>v>0?'up':v<0?'down':'flat',pct=v=>`${v>0?'▲ +':v<0?'▼ ':''}${v.toFixed(2)}%`,i=param?.time===undefined?-1:bars.findIndex(b=>b.time===param.time);
    if(i<0){
     const r=this.chart?.timeScale().getVisibleLogicalRange(),n=bars.length,a=Math.max(0,Math.min(n-1,Math.ceil(r?.from??0))),z=Math.max(a,Math.min(n-1,Math.floor(r?.to??n-1))),seen=bars.slice(a,z+1),open=seen[0].open,ch=open?(seen.at(-1).close-open)/open*100:0;
-    const span=seen.at(-1).time-seen[0].time+this.interval,whole=this.interval*this.count(),near=z===n-1&&Math.abs(span-whole)<=whole*.1&&this.bounds(0).from/1000+TAIPEI-seen.at(-1).time<=whole*.1;
-    this.legend.innerHTML=`<span>${near?'近 '+PRESETS[this.pref.preset][2]:`${fmt(seen[0].time)} 起`} <b class="${sign(ch)}">${pct(ch)}</b></span><span>最高 <b>${Math.max(...seen.map(b=>b.high)).toFixed(2)}</b></span><span>最低 <b>${Math.min(...seen.map(b=>b.low)).toFixed(2)}</b></span><span class="mh-when">每 ${this.label(this.interval)}一筆</span>`;return;
+    const span=seen.at(-1).time-seen[0].time+this.interval,whole=this.interval*this.count(),near=z===n-1&&Math.abs(span-whole)<=whole*.1&&this.bounds(0).from/1000+TAIPEI-seen.at(-1).time<=whole*.1;if(SIMPLE)this.tint(ch);
+    this.legend.innerHTML=`<span>${near?'近 '+PRESETS[this.pref.preset][2]:`${fmt(seen[0].time)} 起`} <b class="${sign(ch)}">${pct(ch)}</b></span>${SIMPLE?'':`<span>最高 <b>${Math.max(...seen.map(b=>b.high)).toFixed(2)}</b></span><span>最低 <b>${Math.min(...seen.map(b=>b.low)).toFixed(2)}</b></span><span class="mh-when">每 ${this.label(this.interval)}一筆</span>`}`;return;
    }
    const b=bars[i],prev=bars[i-1]?.close??b.open,ch=prev?(b.close-prev)/prev*100:0,inBar=t=>{const x=toChart(t);return x>=b.time&&x<b.time+this.interval;};
-   this.legend.innerHTML=`<span class="mh-when">${this.interval>=86400?fmt(b.time).split(' ')[0]:fmt(b.time)}</span><span>開 <b>${b.open.toFixed(2)}</b></span><span>高 <b>${b.high.toFixed(2)}</b></span><span>低 <b>${b.low.toFixed(2)}</b></span><span>收 <b class="${sign(ch)}">${b.close.toFixed(2)} ${pct(ch)}</b></span>${b.volume?`<span>量 <b>${b.volume.toLocaleString('zh-TW')}</b></span>`:''}`;
+   this.legend.innerHTML=SIMPLE?`<span class="mh-when">${this.interval>=86400?fmt(b.time).split(' ')[0]:fmt(b.time)}</span><span>股價 <b>${b.close.toFixed(2)}</b></span>`:`<span class="mh-when">${this.interval>=86400?fmt(b.time).split(' ')[0]:fmt(b.time)}</span><span>開 <b>${b.open.toFixed(2)}</b></span><span>高 <b>${b.high.toFixed(2)}</b></span><span>低 <b>${b.low.toFixed(2)}</b></span><span>收 <b class="${sign(ch)}">${b.close.toFixed(2)} ${pct(ch)}</b></span>${b.volume?`<span>量 <b>${b.volume.toLocaleString('zh-TW')}</b></span>`:''}`;
    const mine=this.trades.filter(t=>inBar(t.created_at)),news=this.events.filter(e=>inBar(e.at)).slice(0,2);
    this.note.hidden=!mine.length&&!news.length;
    this.note.innerHTML=`${mine.length?`<div class="mh-mine">你的成交：${mine.slice(0,3).map(t=>`${({buy:'買',sell:'賣',short:'空',cover:'回'})[t.side]||''} ${Number(t.quantity)} 股 @ ${money(t.price_cents)}`).join('、')}${mine.length>3?` 等 ${mine.length} 筆`:''}</div>`:''}${news.map(e=>`<div class="mh-news">消息：${esc(e.title)}</div>`).join('')}`;

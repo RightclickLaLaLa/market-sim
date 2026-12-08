@@ -52,6 +52,17 @@ try{
  eventCheck($db->query("SELECT cancelled_at FROM market_interventions WHERE event_id='{$r['event_id']}'")->fetchColumn()===null,'expired event audit untouched');
  $db->prepare("UPDATE users SET role='player' WHERE id=?")->execute([$ids[0]]);eventDeny(fn()=>$keys->authenticate($a['token'],$now),'admin_required');eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],$input,$now),'admin_required');
  $db->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$ids[0]]);$keys->revoke($ids[0],$a['key']['id']);eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],$input,$now),'invalid_token');
+ // One-tap news from the website: admins only, its own key, one event per idempotency key, Chinese cooldown message.
+ $in=implode(',',array_fill(0,count($eventIds),'?'));$db->prepare("UPDATE game_events SET expires_at=? WHERE id IN ($in)")->execute([$now->modify('-1 second')->format('Y-m-d H:i:s'),...$eventIds]);
+ $db->prepare('UPDATE market_interventions SET created_at=? WHERE actor_user_id IN (?,?)')->execute([$now->modify('-31 seconds')->format('Y-m-d H:i:s'),$ids[0],$ids[1]]);
+ eventDeny(fn()=>$s->publishFromSite($ids[2],'RCAI','positive','site-test-0001',$now),'admin_required');
+ foreach([['NOPE','positive'],['RCAI','neutral'],['all','up']] as [$t,$d])eventDeny(fn()=>$s->publishFromSite($ids[0],$t,$d,'site-test-0001',$now),'invalid_event');
+ $one=$s->publishFromSite($ids[0],'RCAI','negative','site-test-0001',$now);$eventIds[]=$one['event_id'];
+ eventCheck(str_contains($one['event']['title'],'右鍵AI')&&!str_contains($one['event']['title'],'{')&&$one['impact_bps']<=-61&&$one['event']['rival_impacts']['YZAI']>0&&$one['event']['duration_seconds']===60,'site news: headline, strength, rival, duration');
+ eventCheck($s->publishFromSite($ids[0],'RCAI','negative','site-test-0001',$now)['event_id']===$one['event_id'],'site retry is the same event');
+ try{$s->publishFromSite($ids[0],'all','positive','site-test-0002',$now);eventCheck(false,'site cooldown');}catch(MarketSim\GameError $e){eventCheck($e->tag==='event_cooldown'&&str_contains($e->getMessage(),'30 秒'),'site cooldown');}
+ $two=$s->publishFromSite($ids[1],'all','positive','site-test-0003',$now);$eventIds[]=$two['event_id'];eventCheck($two['event']['scope']==='market'&&count($two['event']['affected_symbols'])===10,'site market news');
+ eventCheck((int)$db->query("SELECT COUNT(*) FROM api_keys WHERE user_id={$ids[0]} AND label=".$db->quote(MarketSim\MarketInterventions::SITE_KEY_LABEL))->fetchColumn()===1,'one site key per admin');
  echo "PASS: $checks market intervention assertions\n";
 }finally{
  foreach($eventIds as $id){$db->prepare('DELETE FROM market_interventions WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM event_impacts WHERE event_id=?')->execute([$id]);$db->prepare('DELETE FROM game_events WHERE id=?')->execute([$id]);}

@@ -2,7 +2,7 @@ const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-pri
 const assert=require('node:assert/strict');
 (async()=>{const base=process.env.MARKET_URL;if(base!=='http://127.0.0.1:8098')throw Error('Authenticated writes restricted to isolated test server8098');
 const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[],requests=[];
+ const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[],requests=[];await page.addInitScript(()=>localStorage.setItem('tide-mode','advanced'));
  page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(request.url().includes('resource=history'))requests.push(new URL(request.url()));});
  await page.goto(base+'/?auth=register');await page.locator('#name').fill('歷史驗收'+Date.now());await page.locator('#password').fill('Isolated-history-2026!');await page.locator('#wall-submit').click();await page.waitForURL(base+'/');
  await page.waitForFunction(()=>document.querySelector('#chart .mh-meta')?.textContent.includes('根'));

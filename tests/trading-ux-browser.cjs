@@ -2,7 +2,7 @@ const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-pri
 const assert=require('node:assert/strict');
 const tickOf=p=>p<1000?1:p<5000?5:p<10000?10:p<50000?50:p<100000?100:500;
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
- const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],gets=[],posts=[];
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],gets=[],posts=[];await page.addInitScript(()=>localStorage.setItem('tide-mode','advanced'));
  page.on('pageerror',error=>errors.push(error.message));
  const base=process.env.MARKET_URL||'http://127.0.0.1:8080';
  const fixture=await (await page.request.get(base+'/game-api.php')).json();

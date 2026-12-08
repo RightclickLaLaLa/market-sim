@@ -37,7 +37,7 @@ final class PriceModel {
     public const LONG_RUN_HALF_LIFE_DAYS=5;
     /**
      * Expected growth of every company per market day (2026-12-08; before, 8% a year, invisible next to a daily spread
-     * of about 1%). At 1% a day about 5 of 6 days close higher and a week almost always does.
+     * of about 1%). In simulation a week ends higher in 39 of 40 runs (about +6.6% on average); a single day can still fall.
      */
     public const GROWTH_BPS_PER_DAY=100;
     /** Factor applied to the anchor and the long-run value every tick. */
