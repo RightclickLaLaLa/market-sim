@@ -363,18 +363,11 @@ body:not([data-view=market]) .page-heading,body:not([data-view=market]) footer{m
   .topbar nav{-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent)}
 }
 
-/* First-visit guidance (2026-12-06): a welcome strip for guests, first steps until the player's first order, a floating result notice. */
-.welcome{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:var(--radius);background:var(--brand-soft);padding:14px 18px;margin-bottom:12px}
-.welcome h2{margin:0 0 4px;font-size:16px}.welcome p{margin:0 0 8px;color:var(--muted);font-size:13px}
-.welcome .steps{display:flex;gap:18px;flex-wrap:wrap;margin:0;padding:0;list-style:none;counter-reset:step;font-size:13px}
-.welcome .steps li{counter-increment:step;position:relative;padding-left:28px;max-width:24em;color:var(--muted);line-height:1.6}
-.welcome .steps li::before{content:counter(step);position:absolute;left:0;top:1px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--brand);color:var(--brand-ink);font-size:12px;font-weight:700}
-.welcome .steps b{color:var(--ink);margin-right:4px;white-space:nowrap}
-.welcome-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* Links that look like buttons, field help and the floating result notice. */
 a.button{display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;border-radius:var(--radius-sm);text-decoration:none;font-weight:600;border:1px solid var(--brand)}
 .field-help{margin:4px 0 10px;font-size:12px;color:var(--muted);line-height:1.5}
 #notice{position:fixed;z-index:60;top:68px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 24px));margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);border-color:var(--brand);cursor:pointer;font-weight:600}
-@media (max-width:900px){#notice{top:auto;bottom:84px}body[data-mobile=trade] #notice{top:64px;bottom:auto}.welcome{padding:12px 14px}.welcome .steps{flex-direction:column;gap:6px}}
+@media (max-width:900px){#notice{top:auto;bottom:84px}body[data-mobile=trade] #notice{top:64px;bottom:auto}}
 .clock-rate{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--brand);color:var(--brand-ink);white-space:nowrap}
 
 /* Simple mode (2026-12-08, simple.js): body[data-mode] shows one of the two variants of a page part. */
@@ -436,3 +429,10 @@ body[data-mode=simple] #ranking :is(th,td):nth-child(4),body[data-mode=simple] .
 body[data-mode=simple] .market-summary strong{font-family:var(--font)}
 body[data-mode=simple] .panel-heading h3 span{font-size:inherit;color:inherit}
 footer .text-button{text-align:left}
+#start-dialog{width:min(420px,calc(100vw - 24px))}#start-name{min-height:52px;font-size:18px}.start-note{margin:10px 0 14px;font-size:14px;color:var(--ink-2)}
+.start-login{margin:14px 0 0;text-align:center;font-size:14px}.start-login a{display:inline-block;padding:8px}.simple-buttons.one{grid-template-columns:1fr}
+.ranking-tabs{display:flex;gap:8px;margin-bottom:10px}.ranking-tabs button{min-height:44px;flex:1}.ranking-tabs button[aria-pressed=true]{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
+#admin-lively{grid-template-columns:minmax(0,1fr) auto}#admin-lively small{display:block;font-weight:400;color:var(--muted)}
+@media (max-width:900px){body[data-mode=simple] #start-dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:16px 16px 0 0;border-width:1px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}}
+.start-inline{margin:12px auto 0;padding:0 36px}
+.login-log{max-height:300px;overflow-y:auto;margin-top:10px}.login-log td{white-space:nowrap}

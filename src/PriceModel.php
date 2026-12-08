@@ -43,6 +43,19 @@ final class PriceModel {
     /** Factor applied to the anchor and the long-run value every tick. */
     public static function growth(): float {return (1+self::GROWTH_BPS_PER_DAY/10000)**(MarketRules::TICK_SECONDS/86400);}
 
+    /**
+     * Show mode (2026-12-08): for a class demo of 15 minutes, in which a stock normally moves about 1% from low to high.
+     * An administrator turns it on for LIVELY_MINUTES (GameService::setLively). News comes every 20-45 seconds and moves
+     * prices LIVELY_NEWS times as much, sentiment and trend shocks are larger, and the market grows LIVELY_GROWTH_PCT in
+     * 15 minutes. Simulated over 15 minutes: range about 7%, index +4% on average, 7% of the stocks end lower.
+     */
+    public const LIVELY_MINUTES=20;
+    public const LIVELY_NEWS=3;
+    public const LIVELY_SHOCK=4;
+    public const LIVELY_TREND=2;
+    public const LIVELY_GROWTH_PCT=4;
+    public static function livelyGrowth(): float {return (1+self::LIVELY_GROWTH_PCT/100)**(MarketRules::TICK_SECONDS/900);}
+
     public static function persistence(): float {return 2**(-1/self::TRANSIENT_HALF_LIFE_TICKS);}
     /** Per-tick shock size that gives TRANSIENT_SD_BPS in the stationary state. */
     public static function shockSd(): float {$p=self::persistence();return self::TRANSIENT_SD_BPS*sqrt(1-$p*$p);}

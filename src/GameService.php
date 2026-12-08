@@ -18,6 +18,23 @@ final class GameService {
             return $user;
         }));
     }
+    /** Name only, no password: the player is in the competition right away. */
+    public function quickStart(string $name,?DateTimeImmutable $now=null): array {
+        return $this->changingPublic(fn()=>$this->transaction(function() use($name,$now): array {
+            $user=(new Users($this->db))->quick($name);$this->joinLocked($user['id'],$now??MarketClock::now($this->db));return $user;
+        }));
+    }
+    /** Show mode (PriceModel::LIVELY_*) for the next LIVELY_MINUTES of market time, or off. Administrators only. */
+    public function setLively(int $userId,bool $on,DateTimeImmutable $now): ?string {
+        if(((new Users($this->db))->get($userId)['role']??'')!=='admin')throw new GameError('只有管理員可以使用此功能。','admin_required',403);
+        return $this->changingPublic(fn()=>$this->transaction(function() use($on,$now): ?string {
+            $this->requireActive($this->one('SELECT * FROM competitions WHERE id=1 FOR UPDATE'),$now);$until=$on?$this->sql($now->modify('+'.PriceModel::LIVELY_MINUTES.' minutes')):null;
+            // The first item of news follows at once instead of after the normal wait of about four minutes.
+            $this->execute('UPDATE competitions SET lively_until=?,next_event_at=IF(?,?,next_event_at) WHERE id=1',[$until,(int)$on,$this->sql($now)]);
+            return $until===null?null:$this->iso($until);
+        }));
+    }
+    public static function isLively(array $comp,DateTimeImmutable $now): bool {return ($comp['lively_until']??null)!==null&&$now<new DateTimeImmutable($comp['lively_until'],new DateTimeZone('UTC'));}
     public function login(string $username,string $password): array { return (new Users($this->db))->login($username,$password); }
     public function join(int $userId,DateTimeImmutable $now): void { $this->changingPublic(fn()=>$this->transaction(fn()=>$this->joinLocked($userId,$now))); }
     private function joinLocked(int $userId,DateTimeImmutable $now): void {
@@ -82,7 +99,7 @@ final class GameService {
                 $this->execute('INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,generation_slot) VALUES(?,1,?,?,?,?)',[$event['id'],json_encode($event,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$this->sql($now),$this->sql(new DateTimeImmutable($event['expires_at'])),$this->sql($now)]);
                 $effects=$event['effects']??array_map(static fn($symbol)=>['symbol'=>$symbol,'impact_bps'=>$event['impact_bps']],$event['affected_symbols']);
                 foreach($effects as $effect) $this->execute('INSERT INTO event_impacts(event_id,symbol,impact_bps) VALUES(?,?,?)',[$event['id'],$effect['symbol'],$effect['impact_bps']]);
-                $this->execute('UPDATE competitions SET next_event_at=? WHERE id=1',[$this->sql($now->modify('+'.MarketRules::nextEventGap($this->random).' seconds'))]);
+                $this->execute('UPDATE competitions SET next_event_at=? WHERE id=1',[$this->sql($now->modify('+'.MarketRules::nextEventGap($this->random,self::isLively($comp,$now)).' seconds'))]);
             }
             if($now < $this->date($comp['next_tick_at'])) return;
             $slot=$this->slot($now);
@@ -113,18 +130,18 @@ final class GameService {
             // the active_at range is bounded to an hour before the first slot (index on competition_id, active_at).
             $first=$slot->modify('-'.(($steps-1)*MarketRules::TICK_SECONDS).' seconds');
             $eventRows=$this->all("SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$this->sql($slot),$this->sql($first->modify('-1 hour')),$this->sql($first)]);
-            $bands=[];$cur=[];$noise=[];$growth=PriceModel::growth();
+            $bands=[];$cur=[];$noise=[];$lively=self::isLively($comp,$now);$growth=$lively?PriceModel::livelyGrowth():PriceModel::growth();
             foreach($previous as $row){$symbol=$row['symbol'];$bands[$symbol]=$engine->band($symbol,$slot);$old=(int)($row['fair_cents']??$row['price_cents']);
                 $cur[$symbol]=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];$noise[$symbol]=0.0;}
             for($j=$steps-1;$j>=0;$j--){
                 $at=$this->sql($slot->modify('-'.($j*MarketRules::TICK_SECONDS).' seconds'));
                 $shocks=PriceModel::shocks($this->random,$symbols);$trendShocks=PriceModel::trendShocks($this->random,$symbols);
-                foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k;$trendShocks[$s]*=$k;}
+                foreach($shocks as $s=>$v){$k=($profiles[$s]['volatility_pct']??100)/100;$shocks[$s]=$v*$k*($lively?PriceModel::LIVELY_SHOCK:1);$trendShocks[$s]*=$k*($lively?PriceModel::LIVELY_TREND:1);}
                 $impacts=[];foreach($eventRows as $e)if($e['active_at']<=$at&&$e['expires_at']>$at)$impacts[$e['symbol']]=($impacts[$e['symbol']]??0)+(int)$e['impact_bps'];
                 foreach($symbols as $symbol){
                     $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,(int)($impacts[$symbol]??0)));
                     $cur[$symbol]['anchor']*=$growth;$longRun[$symbol]=($longRun[$symbol]??(float)$cur[$symbol]['fair'])*$growth;
-                    $state[$symbol]=PriceModel::step($cur[$symbol],$impact,$shocks[$symbol],$longRun[$symbol],$bands[$symbol],$trendShocks[$symbol]);
+                    $state[$symbol]=PriceModel::step($cur[$symbol],$impact*($lively?PriceModel::LIVELY_NEWS:1),$shocks[$symbol],$longRun[$symbol],$bands[$symbol],$trendShocks[$symbol]);
                     $longRun[$symbol]=$state[$symbol]['long_run'];$noise[$symbol]+=$shocks[$symbol];
                     $cur[$symbol]=['anchor'=>$state[$symbol]['anchor'],'transient'=>$state[$symbol]['transient'],'trend'=>$state[$symbol]['trend'],'fair'=>$state[$symbol]['fair']];
                     $parts[$symbol]=[(int)round($noise[$symbol]),$impact];
@@ -202,7 +219,7 @@ final class GameService {
             } unset($company);
             $index=['symbol'=>CompanyProfiles::INDEX_SYMBOL,'name'=>CompanyProfiles::INDEX_NAME,'value_cents'=>CompanyProfiles::indexCents($profiles,$last),'reference_cents'=>CompanyProfiles::indexCents($profiles,$refs)];
             $index['day_change_bps']=$index['reference_cents']?(int)round(($index['value_cents']-$index['reference_cents'])*10000/$index['reference_cents']):0;
-            $ranking=array_map(static fn($r)=>array_intersect_key($r,array_flip(['rank','user_id','name','is_demo','equity_cents','grants_cents','initial_cash_cents'])),$this->rankings($bid));
+            $ranking=array_map(static fn($r)=>array_intersect_key($r,array_flip(['rank','user_id','name','is_demo','equity_cents','grants_cents','initial_cash_cents','joined_on'])),$this->rankings($bid));
             // Event payloads stay JSON text in the cache: decoding them per request keeps {} objects as they were stored.
             $events=array_column($this->all('SELECT payload FROM game_events WHERE competition_id=1 ORDER BY active_at DESC,id DESC LIMIT '.($lite?20:100)),'payload');
             return ['version'=>['batch'=>$bid,'date'=>MarketRules::tradeDate($now)],'quote_batch_id'=>$bid,'last_quote_at'=>$this->iso($batch['slot_at']),'market_index'=>$index,'companies'=>$companies,'ranking'=>$ranking,'events'=>$events,'trades'=>$this->trades($lite?15:30)];
@@ -232,7 +249,7 @@ final class GameService {
             foreach($public['ranking'] as $row) {
                 $me=$userId!==null && $row['user_id']===$userId; if($me)$myRank=$row['rank'];
                 $basis=$row['initial_cash_cents']+$row['grants_cents'];
-                $leaderboard[]=['rank'=>$row['rank'],'name'=>$row['name'],'is_me'=>$me,'is_demo'=>(bool)$row['is_demo'],'equity_cents'=>$row['equity_cents'],'grants_cents'=>$row['grants_cents'],'return_pct'=>round(($row['equity_cents']-$basis)*100/max(1,$basis),4)];
+                $leaderboard[]=['rank'=>$row['rank'],'name'=>$row['name'],'is_me'=>$me,'is_demo'=>(bool)$row['is_demo'],'joined_today'=>$row['joined_on']===MarketRules::tradeDate(\utcNow()),'equity_cents'=>$row['equity_cents'],'grants_cents'=>$row['grants_cents'],'return_pct'=>round(($row['equity_cents']-$basis)*100/max(1,$basis),4)];
             }
             $portfolio=null;
             if($member) {
@@ -244,7 +261,7 @@ final class GameService {
             $events=array_map(static fn($payload)=>json_decode($payload,true,512,JSON_THROW_ON_ERROR),$public['events']);
             $orders=$member?array_map(fn($o)=>$this->orderView($o),$this->all('SELECT o.* FROM orders o WHERE o.membership_id=? ORDER BY o.id DESC LIMIT 100',[$member['id']])):[];
             $competition=['id'=>1,'name'=>$comp['name'],'status'=>(MarketWindow::hasEnded($comp,$now)?'closed':$comp['status']),'is_open_ended'=>$comp['ends_at']===null,'initial_cash_cents'=>(int)$comp['initial_cash_cents'],'tick_seconds'=>MarketRules::TICK_SECONDS,'event_interval_seconds'=>MarketRules::EVENT_SECONDS];
-            foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
+            foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at','lively_until'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
             $fundingHistory=$member?$this->all('SELECT g.id,g.amount_cents,g.reason,g.created_at,u.username AS actor_username FROM admin_grants g JOIN users u ON u.id=g.actor_user_id WHERE g.membership_id=? ORDER BY g.id DESC LIMIT 100',[$member['id']]):[];
             foreach($fundingHistory as &$grant){$grant['id']=(int)$grant['id'];$grant['amount_cents']=(int)$grant['amount_cents'];$grant['created_at']=$this->iso($grant['created_at']);}unset($grant);
             return ['quote_batch_id'=>$bid,'market_index'=>$public['market_index'],'last_quote_at'=>$public['last_quote_at'],'server_time'=>$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),'worker_online'=>$comp['worker_heartbeat_at']!==null && abs($now->getTimestamp()-$this->date($comp['worker_heartbeat_at'])->getTimestamp())<=8*MarketClock::rate($comp),'clock'=>['rate'=>MarketClock::rate($comp),'ahead_seconds'=>$now->getTimestamp()-\utcNow()->getTimestamp()],'user'=>$user,'competition'=>$competition,'membership'=>$member,'portfolio'=>$portfolio,'funding_history'=>$fundingHistory,'companies'=>$companies,'events'=>$events,'orders'=>$orders,'instructions'=>$instructions,'leaderboard'=>$leaderboard,'trades'=>$public['trades'],'fee_ppm'=>MarketRules::FEE_PPM,'daily_limit_bps'=>MarketRules::DAILY_LIMIT_BPS];
@@ -275,7 +292,7 @@ final class GameService {
      * of one short-position query per player, which made a crowd polling the leaderboard quadratic.
      */
     private function rankings(int $bid): array {
-        $rows=$this->all('SELECT m.id AS membership_id,m.user_id,u.name,u.is_demo,m.cash_cents,m.initial_cash_cents,COALESCE(g.total,0) AS grants_cents,COALESCE(h.value,0) AS holdings_value_cents,COALESCE(s.locked,0) AS short_locked_cents,COALESCE(s.liability,0) AS short_liability_cents
+        $rows=$this->all('SELECT m.id AS membership_id,m.user_id,u.name,u.is_demo,DATE_FORMAT(u.created_at+INTERVAL 8 HOUR,\'%Y-%m-%d\') AS joined_on,m.cash_cents,m.initial_cash_cents,COALESCE(g.total,0) AS grants_cents,COALESCE(h.value,0) AS holdings_value_cents,COALESCE(s.locked,0) AS short_locked_cents,COALESCE(s.liability,0) AS short_liability_cents
             FROM memberships m JOIN users u ON u.id=m.user_id
             LEFT JOIN (SELECT membership_id,SUM(amount_cents) total FROM admin_grants GROUP BY membership_id) g ON g.membership_id=m.id
             LEFT JOIN (SELECT p.membership_id,SUM(p.quantity*v.price_cents) value FROM positions p JOIN prices v ON v.symbol=p.symbol AND v.batch_id=? GROUP BY p.membership_id) h ON h.membership_id=m.id

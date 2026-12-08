@@ -58,7 +58,10 @@ final class MarketInterventions {
   $titles=$this->market['templates'][$scope][$sentiment]['high'];$pick=crc32($idempotencyKey);
   $title=str_replace(['{target}','{pct}'],[$this->market['companies'][$target]['name']??'',(string)(16+intdiv($pick,count($titles))%25)],$titles[$pick%count($titles)]);
   $key=$this->one('SELECT id FROM api_keys WHERE user_id=? AND label=? AND scope=? AND revoked_at IS NULL ORDER BY id LIMIT 1',[$userId,self::SITE_KEY_LABEL,'market_events'])??(new ApiKeys($this->db))->create($userId,self::SITE_KEY_LABEL,'market_events')['key'];
-  try{return $this->publish($userId,(int)$key['id'],['scope'=>$scope,'target_id'=>$target,'sentiment'=>$sentiment,'strength'=>'high','title'=>$title,'reason'=>'管理員在網站發布','duration_seconds'=>60,'idempotency_key'=>$idempotencyKey],$now);}
+  // In show mode news moves prices three times as much, so half the time is enough (about 4%). A retry keeps its first duration.
+  $before=$this->one("SELECT e.payload FROM market_interventions i JOIN game_events e ON e.id=i.event_id WHERE i.actor_user_id=? AND i.idempotency_key=?",[$userId,$idempotencyKey]);
+  $seconds=$before?(int)json_decode($before['payload'],true)['duration_seconds']:(GameService::isLively($this->one('SELECT lively_until FROM competitions WHERE id=1'),$now)?30:60);
+  try{return $this->publish($userId,(int)$key['id'],['scope'=>$scope,'target_id'=>$target,'sentiment'=>$sentiment,'strength'=>'high','title'=>$title,'reason'=>'管理員在網站發布','duration_seconds'=>$seconds,'idempotency_key'=>$idempotencyKey],$now);}
   catch(GameError $e){throw new GameError(match($e->tag){'event_cooldown'=>'兩則消息要間隔 30 秒，請稍候再發布。','actor_event_limit','market_event_limit'=>'同時進行的消息太多，請等前面的消息結束。','worker_offline','stale_market'=>'行情暫停更新，恢復後才能發布消息。','competition_closed','competition_not_started'=>'市場未開放，無法發布消息。',default=>$e->getMessage()},$e->tag,$e->status);}
  }
  public function cancel(int $userId,?int $keyId,string $eventId,string $reason,DateTimeImmutable $now,bool $adminOverride=false):array{

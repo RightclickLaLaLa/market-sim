@@ -27,6 +27,9 @@ function utcNow(): DateTimeImmutable {
 }
 
 function webSessionOptions(): array {
-    return ['cookie_httponly'=>true,'cookie_samesite'=>'Strict','use_strict_mode'=>true,
+    // Players without a password (Users::quick) have only this cookie, so it lasts 30 days and survives closing the
+    // browser. Lax, not Strict: opening the site from a link elsewhere must not start an empty session over it. Writes
+    // also need the CSRF token in a JSON request.
+    return ['cookie_httponly'=>true,'cookie_samesite'=>'Lax','use_strict_mode'=>true,'cookie_lifetime'=>2592000,'gc_maxlifetime'=>2592000,
         'cookie_secure'=>(($_SERVER['HTTPS']??'')==='on'||strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https')];
 }

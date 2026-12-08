@@ -19,6 +19,21 @@ final class Users {
         }
         return $this->get((int)$this->db->lastInsertId());
     }
+    /**
+     * A player by name only (2026-12-08): nothing to fill in and no password to forget. The browser's session is the only
+     * way back in, so the hash is one that no password matches. A taken name gets a number, an empty one becomes 玩家1234.
+     */
+    public function quick(string $name): array {
+        $name=trim(preg_replace('/[\p{C}\s]+/u',' ',$name)??'');
+        if(!preg_match('/^.{0,12}$/usD',$name))throw new GameError('名字最多 12 個字。','invalid_name');
+        for($try=0;$try<12;$try++){
+            $candidate=$name===''?'玩家'.random_int(1000,9999):($try===0?$name:$name.random_int(2,$try<6?99:9999));
+            try{$this->db->prepare('INSERT INTO users(name,username,password_hash) VALUES(?,?,?)')->execute([$candidate,strtolower($candidate),self::NO_PASSWORD]);return $this->get((int)$this->db->lastInsertId());}
+            catch(\PDOException $e){if(($e->errorInfo[1]??null)!==1062)throw $e;}
+        }
+        throw new GameError('這個名字很多人用，換一個試試。','username_exists',409);
+    }
+    public const NO_PASSWORD='!';
     public function login(string $username, string $password): array {
         $q=$this->db->prepare('SELECT * FROM users WHERE username=?'); $q->execute([strtolower(trim($username))]); $user=$q->fetch(PDO::FETCH_ASSOC);
         // Always perform a password check, including unknown accounts.
@@ -32,8 +47,8 @@ final class Users {
         return $this->get((int)$user['id']);
     }
     public function get(int $id): ?array {
-        $q=$this->db->prepare('SELECT id,name,username,is_demo,role FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare('SELECT id,name,username,is_demo,role,password_hash=\'!\' AS quick FROM users WHERE id=?'); $q->execute([$id]); $row=$q->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
-        $row['id']=(int)$row['id']; $row['is_demo']=(bool)$row['is_demo']; return $row;
+        $row['id']=(int)$row['id']; $row['is_demo']=(bool)$row['is_demo'];$row['quick']=(bool)$row['quick']; return $row;
     }
 }
