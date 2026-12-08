@@ -19,7 +19,7 @@ $sides = ['buy' => '買進', 'sell' => '賣出', 'short' => '放空', 'cover' =>
 <?= assets('game.css', 'company.css', 'round.css', 'simple.css', 'history-chart.css', 'analytics.css', 'vendor/lightweight-charts/lightweight-charts.standalone.production.js', 'parts.js', 'motion.js', 'advanced.js', 'simple.js', 'history-chart.js', 'simple-chart.js', 'company.js', 'analytics.js', 'round.js', 'admin.js', 'game.js') ?>
 </head><body data-view="market" data-mode="simple"><a class="skip" href="#main">跳至主要內容</a>
 <header class="topbar"><button type="button" id="back" class="simple-only" aria-label="返回"><?= $icon('M15 5l-7 7 7 7') ?></button><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a>
-<nav aria-label="主要導覽"><a href="#market" aria-current="page">行情</a><a href="#portfolio">我的</a><a href="#leaderboard">排行榜</a><a id="admin-nav" href="#admin" hidden>管理</a><a id="market-events-nav" href="#market-events" hidden>事件管理</a></nav>
+<nav aria-label="主要導覽"><a href="#market" aria-current="page">行情</a><a href="#portfolio">我的</a><a href="#leaderboard">排行榜</a><a class="advanced-only" href="#analytics">市場分析</a><a id="admin-nav" href="#admin" hidden>管理</a><a id="market-events-nav" href="#market-events" hidden>事件管理</a><a class="advanced-only" href="agent.php">AI 幫你玩</a></nav>
 <button type="button" id="mini" class="simple-only" aria-label="回到頁面頂端"></button>
 <div class="live advanced-only"><span class="live-dot" aria-hidden="true"></span><span id="connection">正在連線</span><small id="updated">等待最新行情</small><b id="clock-rate" class="clock-rate" hidden title="市場時間加速中，漲跌停、當日有效委託和日 K 都照市場時間換日"></b><strong id="countdown">下次報價 —</strong></div>
 <div class="mode-toggle" role="group" aria-label="介面模式"><button type="button" data-mode-switch="simple">簡單</button><button type="button" data-mode-switch="advanced">進階</button></div><div id="account" aria-live="polite">載入帳號中…</div></header>
@@ -56,11 +56,16 @@ $sides = ['buy' => '買進', 'sell' => '賣出', 'short' => '放空', 'cover' =>
 <section id="events" class="view panel" hidden><h2 class="advanced-only">消息</h2><div id="all-events"></div></section>
 
 <!-- 市場分析（analytics.js） -->
-<section id="analytics" class="view panel" hidden><div class="panel-heading"><div><h2>市場分析</h2><p class="muted">這頁從資料倉儲（星狀綱要）即時統計所有成交，只看總數，不會顯示個別帳戶。</p></div><button id="analytics-refresh" type="button">重新整理</button></div>
-<section class="analytics-block"><h3>成交值：上捲與下鑽（ROLLUP）</h3><div class="analytics-controls"><label for="olap-report">維度階層</label><select id="olap-report"><option value="company">產業 → 公司</option><option value="date">月 → 週 → 日</option></select><label for="olap-range">期間</label><select id="olap-range"><option value="all">全部</option><option value="7d">最近 7 天</option><option value="1d">最近一個交易日</option></select><label for="olap-trader">買方</label><select id="olap-trader"><option value="">全部</option><option value="player">玩家</option><option value="agent">Agent</option><option value="bot">機器人</option></select><button id="olap-expand" type="button">全部展開</button><button id="olap-collapse" type="button">全部收合</button></div><div id="olap-table"></div></section>
-<section class="analytics-block"><h3>誰在買、誰在賣：產業 × 交易者（CUBE）</h3><div id="cube-table"></div></section>
-<h2 class="analytics-part">資料探勘</h2><p class="muted">下面的結果每分鐘重算一次。</p>
-<?php foreach (['regression' => '迴歸：新聞影響力和股價的實際反應', 'anomalies' => '異常偵測：近 24 小時的異常波動', 'company_clusters' => '分群（一）：公司報酬相關性與階層式分群', 'trader_clusters' => '分群（二）：交易者風格 k-means', 'basket_rules' => '關聯規則：玩家常一起買的股票'] as $id => $title) echo "<section class=\"analytics-block\"><h3>$title</h3><div id=\"mining-$id\" class=\"mining\"></div></section>"; ?></section>
+<section id="analytics" class="view panel" hidden><div class="panel-heading"><div><h2>市場分析</h2><p class="muted">一眼看懂大家都在交易什麼、誰在買賣，以及哪些股票最愛一起動。</p></div><button id="analytics-refresh" type="button">重新整理</button></div>
+<section class="analytics-block"><h3>大家最常交易哪些股票？</h3><div class="analytics-controls"><label for="olap-report">檢視方式</label><select id="olap-report"><option value="company">依產業與公司</option><option value="date">依日期</option></select><label for="olap-range">時間</label><select id="olap-range"><option value="all">全部</option><option value="7d">近 7 天</option><option value="1d">今天</option></select><label for="olap-trader">買方</label><select id="olap-trader"><option value="">全部</option><option value="player">真人玩家</option><option value="agent">AI 助理</option><option value="bot">市場機器人</option></select><button id="olap-expand" type="button">全部展開</button><button id="olap-collapse" type="button">全部收合</button></div><div id="olap-table"></div></section>
+<section class="analytics-block"><h3>誰在買、誰在賣？</h3><div id="cube-table"></div></section>
+<section class="analytics-block"><h3>買了這檔的人，通常也會買…</h3><div id="mining-basket_rules" class="mining"></div></section>
+<section class="analytics-block"><h3>近 24 小時誰突然暴衝或急殺？</h3><div id="mining-anomalies" class="mining"></div></section>
+<section class="analytics-block"><h3>哪些股票最愛一起漲跌？</h3><div id="mining-company_clusters" class="mining"></div></section>
+<details class="more"><summary>進階統計圖表（新聞影響力分析、玩家交易風格）</summary>
+<section class="analytics-block"><h3>新聞對股價的影響力</h3><div id="mining-regression" class="mining"></div></section>
+<section class="analytics-block"><h3>大家的交易風格分類</h3><div id="mining-trader_clusters" class="mining"></div></section>
+</details></section>
 
 <!-- API 金鑰和管理員（admin.js） -->
 <section id="api-keys" class="view panel" hidden><p class="api-breadcrumb"><a href="agent.php">← AI Agent 接入說明</a></p><h2>API 金鑰</h2>
