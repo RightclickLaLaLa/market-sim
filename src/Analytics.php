@@ -257,7 +257,7 @@ final class HistoryService {
     /** 走勢圖上標示的新聞；指數只標全市場的新聞。 */
     private function events(?string $symbol, DateTimeImmutable $from, DateTimeImmutable $to): array {
         $rows = $this->db->rows("SELECT e.active_at,e.payload->>'$.title' title,e.payload->>'$.strength' strength," . ($symbol === null ? "CAST(e.payload->>'$.impact_bps' AS SIGNED)" : 'i.impact_bps') . ' bps FROM game_events e '
-            . ($symbol === null ? '' : 'JOIN event_impacts i ON i.event_id=e.id AND i.symbol=' . $this->db->quote($symbol)) . ' WHERE e.competition_id=1 AND e.active_at BETWEEN ? AND ? AND e.cancelled_at IS NULL'
+            . ($symbol === null ? '' : 'JOIN event_impacts i ON i.event_id=e.id AND i.symbol=' . $this->db->quote($symbol)) . ' WHERE e.competition_id=1 AND e.active_at BETWEEN ? AND ? AND e.cancelled_at IS NULL AND e.active_at<=(SELECT MAX(slot_at) FROM market_batches WHERE competition_id=1)'
             . ($symbol === null ? " AND e.payload->>'$.scope'='market'" : '') . ' ORDER BY e.active_at DESC LIMIT 200', [stamp($from), stamp($to)]);
         return array_map(fn($e) => ['at' => iso($e['active_at']), 'title' => $e['title'] ?? '市場消息', 'sentiment' => [-1 => 'negative', 0 => 'neutral', 1 => 'positive'][$e['bps'] <=> 0], 'strength' => $e['strength'] ?? '', 'impact_bps' => (int)$e['bps']], $rows);
     }

@@ -52,6 +52,17 @@ $pos=$game->snapshot($id['ann'],$now,true)['portfolio']['positions'][0];
 ok($pos['day_pnl_cents']===10*($price-$ref)&&$pos['day_basis_cents']===10*$ref&&$pos['unrealized_cents']===10*($price-($ref-500)),'overnight holding today P/L uses reference price');
 $db->run('DELETE FROM positions WHERE membership_id=? AND symbol=?',[$member('ann'),$sym]);
 
+// A price pushed up in the last seconds of a round counts only as far as the recent average.
+$db->run('INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents) VALUES(?,?,10,?)',[$member('ann'),$sym,10*$price]);
+$game->setRound($id['ann'],5,$now,$wall->modify('+400 seconds'));$seen('ann',$wall->modify('+400 seconds'));
+$db->run('INSERT INTO market_batches(competition_id,slot_at) SELECT 1,slot_at+INTERVAL 5 SECOND FROM market_batches WHERE id=?',[$bid]);$spike=(int)$db->lastInsertId();
+$db->run('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps,event_bps) SELECT ?,symbol,IF(symbol=?,price_cents*2,price_cents),0,0,0 FROM prices WHERE batch_id=?',[$spike,$sym,$bid]);
+$avg=(int)$db->value('SELECT ROUND(AVG(price_cents)) FROM prices WHERE symbol=? AND batch_id IN (SELECT id FROM (SELECT id FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT '.Rounds::SETTLE_BATCHES.') b)',[$sym]);
+$live=$rounds->view($people,$wall->modify('+401 seconds'))['standings'][0]['profit_cents'];
+$rounds->settle($wall->modify('+700 seconds'));$final=$rounds->view($people,$wall->modify('+701 seconds'))['standings'][0]['profit_cents'];
+ok($live===10*$price&&$avg<2*$price&&$final===10*($avg-$price),"a late spike settles at the recent average (live $live, final $final)");
+$db->run('DELETE FROM prices WHERE batch_id=?',[$spike]);$db->run('DELETE FROM market_batches WHERE id=?',[$spike]);$db->run('DELETE FROM positions WHERE membership_id=? AND symbol=?',[$member('ann'),$sym]);
+
 // The line of a player's total: every 15 seconds while they are here, every hour for everyone, only for themselves.
 $h=new EquityHistory($db);$points=fn(string $n)=>(int)$db->value('SELECT COUNT(*) FROM equity_points WHERE membership_id='.$member($n));
 $at=new DateTimeImmutable('2026-11-17T03:10:00Z');for($i=0;$i<61;$i++)$h->sample($at->modify("+$i seconds"),$wall);ok($points('ann')===5&&$points('eve')===0,'players on the site, every 15 seconds');

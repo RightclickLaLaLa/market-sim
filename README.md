@@ -65,6 +65,8 @@
 
 **課堂大螢幕與一局制**：`/screen.php` 給投影機用（免登入），顯示加入 QR code、海浪玩家大廳、比賽計時、十家公司色塊與即時前 9 名，結束自動揭曉前三名頒獎台。管理員在手機「展示控制」可選 **手動結束**（不限時，隨時按「結束這一局」公布名次）或 **5 分鐘／10 分鐘**，所有人從開局當下 0% 算起並同步開展示模式；時間到或手動結束後由 worker 結算名次並保留顯示 10 分鐘（`game_rounds`、`round_entries`，`src/Rounds.php`）。
 
+**防搶跑與拉尾盤**：新聞要等反映到股價的那次報價才公開，且當次一步到位；結算名次時持股取「最新價與最後 2 分鐘均價較低者」、空單取較高者，最後幾秒拉抬或打壓不算數。
+
 **槓桿與玩家盤口深度**：多單與空單皆支援 **1×／2×／3×／5× 槓桿**（`src/TradingEngine.php`、`positions.loan_cents`、`trade_instructions.leverage`、`short_positions.leverage`），融資借款不計入總資產，虧損達維持線時由 worker 自動平倉，維持所有 16 項帳務稽核為 0 違規。造市商盤口深度依 `competitions.initial_cash_cents` 縮放（平均約 4–5 位玩家滿倉即可推到 ±10% 漲跌停），且真實玩家買賣流會帶動合理價，讓全班合力拉抬或砸盤真正留得住。
 
 **總資產走勢線與持股今日賺賠**：worker 每 15 秒記錄在線玩家的總資產、每小時記錄所有玩家（`equity_points`、`src/Analytics.php` 的 `EquityHistory`），供「我的」頁透過 `GET game-api.php?resource=equity` 畫出今天／全部的總資產曲線；每檔持股亦依今日參考價與當日買賣計算今日損益（`day_pnl_cents`）。

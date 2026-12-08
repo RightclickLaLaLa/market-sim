@@ -131,10 +131,10 @@ function renderStock(s,c){
  morph($('#company-info-body'),`<dl class="profile">${pairs([['今日漲跌停',price2(c.limit_down_cents)+' – '+price2(c.limit_up_cents)],['市值',inYi(c.market_cap_cents)],['發行股數',(c.shares_outstanding/1e8).toFixed(1)+' 億股'],['占大盤權重',((c.index_weight_bps||0)/100).toFixed(1)+'%'],['波動程度',esc(c.volatility_label||'中')+(c.trait?' · '+esc(c.trait):'')]])}</dl>${rival?`<p class="rival-note">競爭對手：${esc(rival.name)}（${esc(rival.symbol)}）。兩家搶同一批客戶，${esc(rival.name)}出好消息時${esc(c.name)}會小跌，出壞消息時會小漲，幅度約一半。</p>`:''}`);
  renderBook(c)}
 const newsName=v=>`<span class="sentiment ${tone(v)}">${v>0?'利多':v<0?'利空':'中性'}</span>`;
-const newsHTML=(events,symbol)=>events.length?`<ul class="news-lines">${events.map(e=>{const {v,rival}=newsFor(e,symbol);return `<li data-key="${esc(e.id)}">${newsName(v)}<span>${rival?'<b>對手消息</b> ':''}${esc(e.title)}</span><time>${newsLive(e)?'影響中 ':''}${time(e.active_at,{hour:'2-digit',minute:'2-digit'})}</time></li>`}).join('')}</ul>`:'<p class="empty">最近沒有這家公司的消息。</p>';
+const newsHTML=(events,symbol)=>events.length?`<ul class="news-lines">${events.map(e=>{const {v,rival}=newsFor(e,symbol);return `<li data-key="${esc(e.id)}">${newsName(v)}<span>${rival?'<b>對手消息</b> ':''}${esc(e.title)}</span><time>${newsLive(e)?'剛發布 ':''}${time(e.active_at,{hour:'2-digit',minute:'2-digit'})}</time></li>`}).join('')}</ul>`:'<p class="empty">最近沒有這家公司的消息。</p>';
 const eventsHTML=events=>events.map(e=>{
- const rivals=(e.effects||[]).filter(x=>x.kind==='competitor'),state=e.cancelled_at?'已終止':Date.parse(e.active_at)>marketMs()?'待生效':newsLive(e)?'影響中，有效至':'已到期';
- return `<article class="event" data-key="${esc(e.id)}"><small>${newsName(newsFor(e).v)}${e.source==='admin_agent'?`管理員 Agent · ${esc(e.actor_name)} · `:''}${esc(e.target_name)} · ${date(e.active_at)}</small><p>${esc(e.title)}</p>${rivals.length?`<p class="event-effects">競爭影響：${rivals.map(x=>esc(x.symbol)+' '+change(x.impact_bps/100)).join(' · ')}</p>`:''}<small>${state}：${date(e.expires_at)}</small></article>`}).join('')||'<p class="empty">目前沒有消息，有新消息會自動出現。</p>';
+ const rivals=(e.effects||[]).filter(x=>x.kind==='competitor'); // 消息只在公開當下影響股價一次，不標「有效至」
+ return `<article class="event" data-key="${esc(e.id)}"><small>${newsName(newsFor(e).v)}${e.source==='admin_agent'?`管理員 Agent · ${esc(e.actor_name)} · `:''}${esc(e.target_name)} · ${date(e.active_at)}</small><p>${esc(e.title)}</p>${rivals.length?`<p class="event-effects">競爭影響：${rivals.map(x=>esc(x.symbol)+' '+change(x.impact_bps/100)).join(' · ')}</p>`:''}${e.cancelled_at?'<small>已終止</small>':''}</article>`}).join('')||'<p class="empty">目前沒有消息，有新消息會自動出現。</p>';
 
 function holdingsHTML(p){
  if(!p)return '<p class="empty">登入後查看持股。</p>';

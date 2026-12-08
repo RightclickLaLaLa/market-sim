@@ -51,7 +51,7 @@ $before=$level();$game->cancelOrder($ids['buy'],$pending[0]['id'],$now);ok($leve
 $game->snapshot(null,$now,true,true);
 $db->run('UPDATE users SET name=? WHERE id=?',["batch_$suffix",$ids['idle']]);
 $old=$game->snapshot(null,$now,true)['quote_batch_id'];
-$db->run('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$now->modify('+1 hour')->format('Y-m-d H:i:s')]);$nb=(int)$db->lastInsertId();
+$db->run('INSERT INTO market_batches(competition_id,slot_at) SELECT 1,GREATEST(MAX(slot_at),?)+INTERVAL 1 HOUR FROM market_batches',[$now->format('Y-m-d H:i:s')]);$nb=(int)$db->lastInsertId();
 $db->run('INSERT INTO prices(batch_id,symbol,price_cents,change_bps,noise_bps) SELECT ?,symbol,price_cents,0,0 FROM prices WHERE batch_id=?',[$nb,$old]);
 $s=$game->snapshot(null,$now,true,true);ok($s['quote_batch_id']===$nb&&in_array("batch_$suffix",array_column($s['leaderboard'],'name'),true),'a new quote batch replaces the stored value');
 $db->run('DELETE FROM prices WHERE batch_id=?',[$nb]);$db->run('DELETE FROM market_batches WHERE id=?',[$nb]);

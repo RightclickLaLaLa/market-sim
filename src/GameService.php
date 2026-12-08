@@ -144,7 +144,7 @@ final class GameService {
             $states[CompanyProfiles::ETF_SYMBOL] = ['fair' => $value, 'anchor' => $value, 'transient' => 0, 'trend' => 0, 'noise' => 0, 'impact' => 0] + $states[CompanyProfiles::ETF_SYMBOL];
             return $value;
         };
-        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot, array_map(fn($s) => $s['anchor'], $states), $nav);
+        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot, array_map(fn($s) => $s['anchor'], $states), $nav, array_filter(array_map(fn($s) => $s['impact'], $states)));
         foreach ($previous as $p) {
             $s = $states[$p['symbol']];
             $price = $engine->lastPrice($p['symbol']);
@@ -275,7 +275,8 @@ final class GameService {
         $ranking = $this->rankings();
         return ['quote_batch_id' => $batch['id'], 'last_quote_at' => iso($batch['slot_at']), 'market_index' => $index + ['day_change_bps' => $this->bps($index['value_cents'], $index['reference_cents'])], 'companies' => $companies,
             'ranking' => $ranking, 'round' => (new Rounds($this->db))->view($ranking, \utcNow()), 'trades' => $this->trades($lite ? 15 : 30),
-            'events' => array_column($this->db->rows('SELECT payload FROM game_events WHERE competition_id=1 ORDER BY active_at DESC,id DESC LIMIT ' . ($lite ? 20 : 100)), 'payload')];
+            // 新聞要等反映到股價的那次報價才公開，免得看到標題搶在價格前面下單
+            'events' => array_column($this->db->rows('SELECT payload FROM game_events WHERE competition_id=1 AND active_at<=? ORDER BY active_at DESC,id DESC LIMIT ' . ($lite ? 20 : 100), [$batch['slot_at']]), 'payload')];
     }
 
     private function viewerState(array $public, ?int $userId, DateTimeImmutable $now): array {

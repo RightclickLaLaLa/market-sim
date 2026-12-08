@@ -61,8 +61,9 @@ final class MarketBots {
     /**
      * 每次報價時執行一輪。$fair 是合理價，$anchors 是基本面錨點（價值派參考）。
      * 有給 $nav 時，ETF 排最後：造市商照淨值掛單，只有散戶成交，追漲、撿便宜和恐慌派不碰它。
+     * $news 是這次剛生效的消息衝擊：造市商直接掛到新價位並成交一股，股價一次反映完。
      */
-    public function run(int $batch, array $fair, DateTimeImmutable $now, array $anchors = [], ?\Closure $nav = null): void {
+    public function run(int $batch, array $fair, DateTimeImmutable $now, array $anchors = [], ?\Closure $nav = null, array $news = []): void {
         $bots = array_column($this->db->rows('SELECT u.bot_kind,m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind IS NOT NULL'), 'id', 'bot_kind');
         if (count($bots) < count(self::BOTS)) return;
         $scalePlayers = self::effectivePlayers($this->db, $now);
@@ -83,13 +84,14 @@ final class MarketBots {
                 continue;
             }
             $last = $this->engine->lastPrice($symbol);
-            $centre = $last + intdiv(($value - $last) * self::CENTRE_PULL_PCT, 100);
+            $centre = $last + intdiv(($value - $last) * (isset($news[$symbol]) ? 100 : self::CENTRE_PULL_PCT), 100);
             $target = self::BOTS['market_maker']['stock_value'];
             $skewScale = max(1, intdiv($this->perPct * $this->depth, 10)); // 以該股漲停盤口規模為分母，庫存變化才有感
             $skew = round(max(-1, min(1, ($this->stake($bots['market_maker'], $symbol, $centre) - $target) / $skewScale)) * self::INVENTORY_SKEW_BPS);
             $centre = max($band['low'], min($band['high'], (int)round($centre * (1 - $skew / 10000))));
             $this->engine->requote($bots['market_maker'], $symbol, $this->ladder($bots['market_maker'], $symbol, $centre, $band), $batch, $now);
             $unit = max(1, intdiv(self::BOT_NOTIONAL_PER_PCT_CENTS * $this->depth * self::UNIT_PPM, 1000000 * $centre));
+            if (isset($news[$symbol])) $trade('noise', $news[$symbol] > 0 ? 'buy' : 'sell', 1);
 
             if ($this->random->getInt(1, 100) <= self::NOISE_CHANCE_PCT) $trade('noise', $this->random->getInt(0, 1) ? 'buy' : 'sell', $this->random->getInt(1, max(1, intdiv($unit, 4))));
 

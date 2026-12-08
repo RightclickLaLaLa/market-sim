@@ -19,7 +19,7 @@ setInterval(()=>{if(state&&!document.hidden)renderRound()},250);
 function showPodium(r,me){
  const n=r.standings.length;if(!n){notify(`第 ${r.number} 局結束，這一局沒有人買賣。`);return}
  $('#podium-title').textContent=`第 ${r.number} 局結束`;
- $('#podium-body').innerHTML=podiumHTML(r.standings)+`<p class="podium-me">${me?`${me.place===1?'<b>你是冠軍！</b>':`你第 <b>${me.place}</b> 名`}<span>${me.profit_cents<0?'賠':'賺'} ${dollars(Math.abs(me.profit_cents))}，${n} 個人參加</span>`:'這一局你還沒出手<span>下一局買一家公司試試</span>'}</p>`;
+ $('#podium-body').innerHTML=podiumHTML(r.standings)+`<p class="podium-me">${me?`${me.place===1?'<b>你是冠軍！</b>':`你第 <b>${me.place}</b> 名`}<span>${me.profit_cents<0?'賠':'賺'} ${dollars(Math.abs(me.profit_cents))}，${n} 個人參加</span>`:'這一局你還沒出手<span>下一局買一家公司試試</span>'}</p><p class="fine">結算會參考最後 2 分鐘的均價，最後一刻拉抬股價不算數。</p>`;
  $('#podium-dialog').showModal();$('#podium-title').focus({preventScroll:true});buzz(me?.place===1?[30,60,30,60,80]:[20,50,20])}
 on('#podium-all',()=>{$('#podium-dialog').close();rankingScope='round';visit('#leaderboard')});
 
