@@ -35,7 +35,7 @@ final class Users {
     }
     public const NO_PASSWORD='!';
     public function login(string $username, string $password): array {
-        $q=$this->db->prepare('SELECT * FROM users WHERE username=?'); $q->execute([strtolower(trim($username))]); $user=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$this->db->prepare('SELECT id, password_hash, is_demo, username FROM users WHERE username=?'); $q->execute([strtolower(trim($username))]); $user=$q->fetch(PDO::FETCH_ASSOC);
         // Always perform a password check, including unknown accounts.
         $hash=$user['password_hash']??'$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
         $legacyTooLong=str_starts_with($hash,'$2y$') && strlen($password)>72;

@@ -96,7 +96,13 @@ $afterTick=array_values(array_filter($game->snapshot(null,$now3,true)['companies
 $stickPct=($afterTick['price_cents']-$pumpRef)*100/$pumpRef;
 ok($stickPct>=4.0,"player-driven move persists after worker tick (+".round($stickPct,2)."%)");
 
-// 6. All 14 IntegrityAudit checks must be 0 violations!
+// 6. Database-level CHECK constraints enforce invariants even against raw SQL
+$sqlFails=function(string $sql,string $label) use($db): void {try{$db->exec($sql);}catch(\PDOException){ok(true,$label);return;}ok(false,"expected DB CHECK rejection: $label");};
+$mId=(int)$db->query("SELECT id FROM memberships WHERE user_id=$levUser")->fetchColumn();
+$sqlFails("INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents,loan_cents) VALUES($mId,'$sym',1,100,-1) ON DUPLICATE KEY UPDATE loan_cents=-1",'DB CHECK rejects negative loan_cents');
+$sqlFails("INSERT INTO short_positions(membership_id,symbol,quantity,proceeds_cents,collateral_cents,leverage) VALUES($mId,'$sym',1,100,100,7) ON DUPLICATE KEY UPDATE leverage=7",'DB CHECK rejects invalid short leverage');
+
+// 7. All 15 IntegrityAudit checks must be 0 violations!
 $audit=IntegrityAudit::run($db);
-ok(array_sum($audit)===0,'all 14 IntegrityAudit checks pass with 0 violations: '.json_encode($audit));
-echo "PASS: manual rounds, leverage (long/short), 5-player market impact (+".round($pumpPct,2)."% -> +".round($stickPct,2)."%) and 14 integrity checks\n";
+ok(array_sum($audit)===0,'all '.count($audit).' IntegrityAudit checks pass with 0 violations: '.json_encode($audit));
+echo "PASS: manual rounds, leverage (long/short), 5-player market impact (+".round($pumpPct,2)."% -> +".round($stickPct,2)."%), DB CHECKs and ".count($audit)." integrity checks\n";

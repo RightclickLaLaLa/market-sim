@@ -57,6 +57,7 @@ final class IntegrityAudit {
               AND b.limit_price_cents BETWEEN GREATEST(100,CEIL(r.ref_cents*0.9)) AND FLOOR(r.ref_cents*1.1)
               AND a.limit_price_cents BETWEEN GREATEST(100,CEIL(r.ref_cents*0.9)) AND FLOOR(r.ref_cents*1.1)",
         'no_negative_holdings'=>"SELECT (SELECT COUNT(*) FROM positions WHERE quantity<0)+(SELECT COUNT(*) FROM short_positions WHERE quantity<0)+(SELECT COUNT(*) FROM memberships WHERE cash_cents<0)",
+        'no_orphan_margin_loan'=>"SELECT COUNT(*) FROM positions WHERE loan_cents<0 OR (quantity=0 AND loan_cents<>0)",
         // TWSE tick sizes (2026-12-04): every resting limit order is on the grid (older fills may predate the rule).
         'resting_orders_on_tick'=>"SELECT COUNT(*) FROM trade_instructions WHERE status='pending' AND order_type='limit' AND limit_price_cents MOD (CASE WHEN limit_price_cents<1000 THEN 1 WHEN limit_price_cents<5000 THEN 5 WHEN limit_price_cents<10000 THEN 10 WHEN limit_price_cents<50000 THEN 50 WHEN limit_price_cents<100000 THEN 100 ELSE 500 END)<>0",
     ];

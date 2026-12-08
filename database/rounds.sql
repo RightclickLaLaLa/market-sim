@@ -2,8 +2,10 @@
 CREATE TABLE IF NOT EXISTS game_rounds (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, started_by BIGINT UNSIGNED NULL,
  starts_at DATETIME NOT NULL, ends_at DATETIME NOT NULL, settled_at DATETIME NULL COMMENT 'when the final ranks were written',
+ manual_end TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: ends when admin clicks stop',
  first_order_id BIGINT UNSIGNED NOT NULL COMMENT 'orders with a higher id were made during the round',
- KEY(starts_at), FOREIGN KEY(started_by) REFERENCES users(id) ON DELETE SET NULL, CHECK(ends_at>starts_at)
+ KEY(starts_at), KEY(ends_at), FOREIGN KEY(started_by) REFERENCES users(id) ON DELETE SET NULL,
+ CHECK(ends_at>starts_at), CHECK(manual_end IN (0,1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 --;;
 CREATE TABLE IF NOT EXISTS round_entries (

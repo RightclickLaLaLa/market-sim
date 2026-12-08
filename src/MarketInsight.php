@@ -24,12 +24,12 @@ final class MarketInsight {
     }
     /** After an order: the buyer sees the own place among the holders at once. */
     public function changed(string $symbol): void {foreach([$symbol,CompanyProfiles::INDEX_SYMBOL] as $s)ResultCache::forget($this->key($s));}
-    private function key(string $symbol): string {return 'insight-'.strtolower($this->db->query('SELECT DATABASE()')->fetchColumn().'-'.$symbol);}
+    private function key(string $symbol): string {return 'insight-'.ResultCache::dbName($this->db).'-'.strtolower($symbol);}
     /** Latest trades by people (and their AI agents), one row per order; bots have no statements in `orders`. */
     private function activity(?string $symbol): array {
         // The newest 200 executions are enough for ten orders: one order fills on a handful of price levels.
         $rows=$this->rows('SELECT MAX(o.id) id,u.name,u.avatar,o.symbol,c.name company,o.side,SUM(o.quantity) quantity,SUM(o.amount_cents) amount,MAX(o.created_at) at
-            FROM (SELECT * FROM orders WHERE source=\'user\''.($symbol?' AND symbol=?':'').' ORDER BY id DESC LIMIT 200) o
+            FROM (SELECT id,membership_id,symbol,side,quantity,amount_cents,created_at,instruction_id FROM orders WHERE source=\'user\''.($symbol?' AND symbol=?':'').' ORDER BY id DESC LIMIT 200) o
             JOIN memberships m ON m.id=o.membership_id JOIN users u ON u.id=m.user_id JOIN companies c ON c.symbol=o.symbol
             GROUP BY u.name,u.avatar,o.symbol,c.name,o.side,COALESCE(o.instruction_id,-o.id) ORDER BY id DESC LIMIT 10',$symbol?[$symbol]:[]);
         return array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'avatar'=>$r['avatar'],'symbol'=>$r['symbol'],'company'=>$r['company'],'side'=>$r['side'],'quantity'=>(int)$r['quantity'],'amount_cents'=>(int)$r['amount'],'at'=>$this->iso($r['at'])],$rows);

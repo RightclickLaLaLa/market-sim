@@ -117,7 +117,7 @@ final class GameService {
             $slot=$this->slot($now);
             $latest=$this->one('SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1');
             if($this->one('SELECT id FROM market_batches WHERE competition_id=1 AND slot_at=?',[$this->sql($slot)])) return;
-            $previous=$this->all('SELECT * FROM prices WHERE batch_id=?',[$latest['id']]);
+            $previous=$this->all('SELECT symbol,price_cents,fair_cents,anchor_cents,transient_bps,trend_bps FROM prices WHERE batch_id=?',[$latest['id']]);
             $this->execute('INSERT INTO market_batches(competition_id,slot_at) VALUES(1,?)',[$this->sql($slot)]); $batch=(int)$this->db->lastInsertId(); $changed=true;
             $engine=new TradingEngine($this->db,$this->market);
             // 1. The hidden fair value follows PriceModel: news moves a fundamental anchor (partly) and a fading
@@ -209,9 +209,7 @@ final class GameService {
     /** Call after a committed write that changes what every viewer sees (orders, cancels, ticks, news, funding). */
     public static function publicChanged(PDO $db): void {foreach([true,false] as $lite)ResultCache::forget(self::publicKey($db,$lite));}
     private static function publicKey(PDO $db,bool $lite): string {
-        // The database name keeps test runs (same docroot, test schema) out of the live cache.
-        static $names=new \WeakMap();$names[$db]??=strtolower((string)$db->query('SELECT DATABASE()')->fetchColumn());
-        return 'snapshot-'.$names[$db].'-'.($lite?'lite':'full');
+        return 'snapshot-'.ResultCache::dbName($db).'-'.($lite?'lite':'full');
     }
     /** Everything in the snapshot that does not depend on the viewer, as of one quote batch. */
     private function publicState(array $batch,DateTimeImmutable $now,bool $lite): array {
@@ -288,7 +286,7 @@ final class GameService {
                 $member=['id'=>(int)$member['id'],'cash_cents'=>$cash];
             }
             $events=array_map(static fn($payload)=>json_decode($payload,true,512,JSON_THROW_ON_ERROR),$public['events']);
-            $orders=$member?array_map(fn($o)=>$this->orderView($o),$this->all('SELECT o.* FROM orders o WHERE o.membership_id=? ORDER BY o.id DESC LIMIT 100',[$member['id']])):[];
+            $orders=$member?array_map(fn($o)=>$this->orderView($o),$this->all('SELECT id,symbol,side,quantity,price_cents,amount_cents,fee_cents,source,instruction_id,created_at FROM orders WHERE membership_id=? ORDER BY id DESC LIMIT 100',[$member['id']])):[];
             $competition=['id'=>1,'name'=>$comp['name'],'status'=>(MarketWindow::hasEnded($comp,$now)?'closed':$comp['status']),'is_open_ended'=>$comp['ends_at']===null,'initial_cash_cents'=>(int)$comp['initial_cash_cents'],'tick_seconds'=>MarketRules::TICK_SECONDS,'event_interval_seconds'=>MarketRules::EVENT_SECONDS];
             foreach(['starts_at','ends_at','last_tick_at','next_tick_at','next_event_at','lively_until'] as $field)$competition[$field]=$comp[$field]===null?null:$this->iso($comp[$field]);
             $fundingHistory=$member?$this->all('SELECT g.id,g.amount_cents,g.reason,g.created_at,u.username AS actor_username FROM admin_grants g JOIN users u ON u.id=g.actor_user_id WHERE g.membership_id=? ORDER BY g.id DESC LIMIT 100',[$member['id']]):[];

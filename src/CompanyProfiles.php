@@ -37,7 +37,7 @@ final class CompanyProfiles {
     /** @return array<string,array{shares:int,volatility_pct:int,initial_price_cents:int}> */
     public static function all(PDO $db): array {
         $out=[];
-        foreach($db->query('SELECT * FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_ASSOC) as $c)
+        foreach($db->query('SELECT symbol, shares_outstanding, volatility_pct, initial_price_cents FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_ASSOC) as $c)
             $out[$c['symbol']]=['shares'=>(int)($c['shares_outstanding']??100000000)?:100000000,'volatility_pct'=>(int)($c['volatility_pct']??100)?:100,'initial_price_cents'=>(int)$c['initial_price_cents']];
         return $out;
     }
