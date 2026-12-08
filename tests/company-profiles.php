@@ -32,6 +32,10 @@ ok($snap['market_index']['value_cents']===P::indexCents($all,$prices),'snapshot 
 ok(abs(array_sum(array_column($snap['companies'],'index_weight_bps'))-10000)<=10,'weights add to 100%');
 foreach($snap['companies'] as $c)ok($c['market_cap_cents']===$c['shares_outstanding']*$c['price_cents']&&in_array($c['volatility_label'],['高','中','低'],true),$c['symbol'].' profile fields');
 
+$etf=P::ETF_SYMBOL;$by=array_column($snap['companies'],null,'symbol');
+ok(!empty($market['companies'][$etf]['etf'])&&$by[$etf]['index_weight_bps']===0,'the ETF is not counted twice in the index');
+ok($by[$etf]['nav_cents']===P::navCents($all,$prices)&&$by['BANK']['nav_cents']===null,'only the ETF has a NAV');
+
 // History: TIDE index bars equal the formula at each batch; volume equals the tape
 $last=$db->row('SELECT id,slot_at FROM market_batches WHERE competition_id=1 ORDER BY slot_at DESC LIMIT 1');
 ok((bool)$last,'test data has batches');

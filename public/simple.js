@@ -146,10 +146,16 @@ function rankingRows(s){
  const all=s.leaderboard.filter(r=>r.return_pct!==0||r.is_me);
  let rank=0;const rows=all.map((r,i)=>({...r,rank:rank=i&&r.return_pct===all[i-1].return_pct?rank:i+1}));
  return {scope:'all',rows,all:all.length,me:rows.find(r=>r.is_me)}}
+/** 排行榜上方的分頁（兩種模式共用）；回傳目前選到哪一頁。 */
+function rankingTabs(s){
+ const g=s.round,scope=rankingScope==='cap'?'cap':g&&(rankingScope??'round')==='round'?'round':'all';
+ morph($('#ranking-tabs'),segments('ranking',scope,[...(g?[['round',`第 ${g.number} 局`]]:[]),['all',g?`全部 ${rankingRows(s).all} 人`:'玩家'],['cap','公司市值']]));
+ if(scope==='cap')morph($('#ranking'),capRankingHTML());
+ return scope}
 function renderRanking(s){
- const g=s.round,inRound=!!g&&(rankingScope??'round')==='round',r=rankingRows(s);
+ const scope=rankingTabs(s);if(scope==='cap')return;
+ const g=s.round,inRound=scope==='round',r=rankingRows(s);
  const rows=inRound?g.standings.map(x=>({...x,rank:x.place,note:(x.profit_cents<0?'賠 ':'賺 ')+dollars(Math.abs(x.profit_cents))})):r.rows.map(x=>({...x,note:dollars(x.equity_cents)}));
- morph($('#ranking-tabs'),g?segments('ranking',inRound?'round':'all',[['round',`第 ${g.number} 局`],['all',`全部 ${r.all} 人`]]):'');
  glide($('#ranking'),()=>morph($('#ranking'),rows.length?`<ol class="holders ranking-list">${rows.slice(0,100).map(x=>`<li data-key="${esc(x.name)}" class="${x.is_me?'me':''}"><b class="place p${x.rank}">${x.rank}</b>${face(x.name,x.avatar)}<span><b>${x.is_me?'你':esc(x.name)}</b><small>${x.note}</small></span>${signed(x.return_pct)}</li>`).join('')}</ol>`:`<p class="empty">${inRound?'還沒有人出手，買一家公司就會出現在這裡。':'目前還沒有人交易，買一家公司就會出現在這裡。'}</p>`))}
 
 /* ---- 開始玩：只要名字（也可以不填），選頭像後直接開始。換頭像也在這裡 ---- */
@@ -205,4 +211,4 @@ on('[data-mode-switch]',b=>{const want=b.dataset.modeSwitch||'advanced';if(want=
 on('[data-simple-side]',b=>simpleOrder(selected,b.dataset.simpleSide));
 on('#mini',()=>scrollTo({top:0,behavior:'smooth'}));
 on('#back',()=>history.state?.inside?history.back():visit('#market'));
-on('[data-tile]',b=>{if(simpleMode){buzz(8);visit('#stock-'+b.dataset.tile,b.matches('.tile')?b:null)}else{selectStock(b.dataset.tile);render();scrollTo({top:0,behavior:'smooth'})}});
+on('[data-tile]',b=>{if(simpleMode){buzz(8);visit('#stock-'+b.dataset.tile,b.matches('.tile')?b:null)}else if(document.body.dataset.view!=='market'){location.hash='#stock-'+b.dataset.tile}else{selectStock(b.dataset.tile);render();scrollTo({top:0,behavior:'smooth'})}});

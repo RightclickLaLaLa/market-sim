@@ -124,7 +124,7 @@ function renderBook(c){
 function renderIndex(s,ix){
  const n=f=>s.companies.filter(c=>f(c.day_change_bps||0)).length,weight=c=>c.index_weight_bps||0;
  morph($('#company-detail'),quoteHead('大盤指數',ix.name+' '+ix.symbol,ix.value_cents,ix.day_change_bps,ix.reference_cents,`<small class="breadth">今日 <span class="up">漲 ${n(v=>v>0)}</span> <span class="flat">平 ${n(v=>!v)}</span> <span class="down">跌 ${n(v=>v<0)}</span></small>`));
- morph($('#index-parts-body'),table(['股票','權重','今日'],[...s.companies].sort((a,b)=>weight(b)-weight(a)).map(c=>[esc(c.name),(weight(c)/100).toFixed(1)+'%',change((c.day_change_bps||0)/100)]))+'<p class="muted book-hint">十家公司按市值（股數 × 股價）加權，開市時是 1000 點。</p>')}
+ morph($('#index-parts-body'),table(['股票','權重','今日'],s.companies.filter(c=>!c.is_etf).sort((a,b)=>weight(b)-weight(a)).map(c=>[esc(c.name),(weight(c)/100).toFixed(1)+'%',change((c.day_change_bps||0)/100)]))+'<p class="muted book-hint">九家公司按市值（股數 × 股價）加權，開市時是 1000 點。</p>')}
 function renderStock(s,c){
  const rival=s.companies.find(x=>x.symbol===c.rival_symbol);
  morph($('#company-detail'),quoteHead(c.name,symTag(c)+' · '+c.sector,c.price_cents,c.day_change_bps,c.reference_cents));
@@ -152,11 +152,11 @@ const party=(name,bot)=>bot?`<span class="bot-name" title="機器人">${esc(name
 function renderAdvanced(s){
  const c=current(),p=s.portfolio,ix=indexView&&s.market_index,cash=[['可用資金',money(p?.available_cash_cents)],['委託圈存',money(p?.reserved_cash_cents)],['總資產',money(p?.equity_cents)]];
  renderCompanies();
- $('#book-section').hidden=$('#company-info').hidden=!!ix;$('#index-parts').hidden=!ix;
+ $('#book-section').hidden=!!ix;$('#company-info').hidden=!!ix||!!c.is_etf;$('#index-parts').hidden=!ix;
  ix?renderIndex(s,ix):renderStock(s,c);
  if($('#related-events'))morph($('#related-events'),newsHTML(s.events.filter(e=>ix?e.scope==='market':(e.affected_symbols||[]).includes(c.symbol)).slice(0,5),ix?null:c.symbol));
  morph($('#trade-tape'),table(['時間','股票','價格','股數','買方 → 賣方'],(s.trades||[]).slice(0,15).map(f=>[time(f.at),symTag(f.symbol),`<span class="${f.taker_side==='buy'?'up':'down'}">${price2(f.price_cents)}</span>`,count(f.quantity),`<span class="parties">${party(f.buyer,f.buyer_is_bot)} → ${party(f.seller,f.seller_is_bot)}</span>`]),'還沒有成交。'));
- morph($('#ranking'),table(['排名','參賽者','總資產','報酬率'],s.leaderboard.map(r=>[r.rank,`<span class="rank-player">${face(r.name,r.avatar)}<b>${r.is_me?'你':esc(r.name)}</b></span>`,money(r.equity_cents),change(r.return_pct)]),'還沒有人參加。',i=>s.leaderboard[i].is_me?'me':''));
+ if(rankingTabs(s)!=='cap')morph($('#ranking'),table(['排名','參賽者','總資產','報酬率'],s.leaderboard.map(r=>[r.rank,`<span class="rank-player">${face(r.name,r.avatar)}<b>${r.is_me?'你':esc(r.name)}</b></span>`,money(r.equity_cents),change(r.return_pct)]),'還沒有人參加。',i=>s.leaderboard[i].is_me?'me':''));
  $('#market-summary').hidden=!p;
  if(p)morph($('#market-summary'),pairs([...cash,['報酬率',pct(p.return_pct)],['排名',p.rank||'—']],['small','strong']));
  morph($('#portfolio-content'),!p?'<h2>取個名字就能進場</h2><p>不用設密碼、挑個頭像就能開始下單。</p><p><button type="button" class="primary" data-start="login">免密碼開始玩</button> <a href="?auth=login&amp;mode=password">密碼登入</a></p>'

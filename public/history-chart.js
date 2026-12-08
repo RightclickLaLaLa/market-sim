@@ -68,7 +68,7 @@ class MarketHistoryChart{
   box.innerHTML=this.orders.map(o=>`<span class="mh-order ${buying(o.side)?'up':'down'}">限價${sideName[o.side]} ${o.quantity-(o.filled_quantity||0)} 股 @ ${price2(o.limit_price_cents)}<button type="button" data-cancel-order="${o.id}" aria-label="撤銷委託 #${o.id}">撤單</button></span>`).join('')})}
 
  /* ---- 畫圖 ---- */
- mark(){return [{text:this.symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]}
+ mark(){return [{text:typeof state==='undefined'?this.symbol:state?.companies.find(c=>c.symbol===this.symbol)?.ticker||this.symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]}
  build(){
   const {el,pref}=this,L=LightweightCharts;el.classList.add('mh-chart');
   el.innerHTML=`<div class="mh-toolbar"><div class="mh-presets" role="group" aria-label="時間範圍">${Object.entries(this.ranges).map(([k,v])=>`<button type="button" data-range="${k}">${v[2]}</button>`).join('')}</div><button type="button" class="mh-live" data-action="live" hidden>回到即時</button>

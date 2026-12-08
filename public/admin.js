@@ -9,7 +9,7 @@ function renderAdminNews(){
  $('#admin-news').hidden=!isAdmin();if(!isAdmin())return;
  const c=current(),wait=Math.ceil((newsReadyAt-Date.now())/1000),left=state.competition.lively_until?Math.ceil((Date.parse(state.competition.lively_until)-marketMs())/60000):0,lively=left>0,r=state.round,now=roundNow(r,wallMs()),running=now?.phase==='running';
  const news=(target,name)=>`<div class="admin-news-row"><b>${esc(name)}</b>${[['positive','up','好消息'],['negative','down','壞消息']].map(([k,cls,label])=>`<button type="button" class="${cls}" data-news="${k}" data-news-target="${target}">${label}</button>`).join('')}</div>`;
- morph($('#admin-news-buttons'),(indexView?'':news(c.symbol,c.name))+news('all','全市場'));
+ morph($('#admin-news-buttons'),(indexView||c.is_etf?'':news(c.symbol,c.name))+news('all','全市場'));
  morph($('#admin-round'),running?`<b>第 ${r.number} 局：${now.manual?'已進行 ':''}${roundClock(now)}<small>${now.manual?'隨時按右邊結束並公布名次':'時間到自動公布名次，也可提早結束'}</small></b><button type="button" class="primary" data-round="stop">結束這一局</button>`
   :'<b>比一局<small>大家從 0% 開始，可自己決定何時結束</small></b><div class="admin-round-btns"><button type="button" class="primary" data-round="manual">手動結束</button><button type="button" data-round="5">5 分鐘</button><button type="button" data-round="10">10 分鐘</button></div>');
  morph($('#admin-lively'),`<b>展示模式${lively?`：還有 ${left} 分鐘`:''}<small>${lively?'消息變多、漲跌變大，時間到自動恢復':'讓 15 分鐘內看得到明顯漲跌，大盤平均漲約 4%'}</small></b><button type="button" class="${lively?'':'primary'}" data-lively="${lively?0:1}">${lively?'結束':'開始 20 分鐘'}</button>`);
@@ -100,7 +100,7 @@ on('#refresh-market-events',loadMarketEvents);
 setInterval(()=>{if(location.hash==='#market-events'&&!document.hidden)loadMarketEvents()},5000);
 
 /* ---- API 金鑰 ---- */
-const scopeName={read:'只能查看',trade:'查看與交易',market_events:'消息'};
+const scopeName={read:'只能查看',trade:'查看與交易',market_events:'市場事件'};
 function showScopeHelp(){$('#key-scope-help').textContent={market_events:'只有管理員能用：可以發布和終止市場事件，不能交易、看別人的持股或發錢。撤銷金鑰不會終止已經發布的事件。',trade:'Agent 可以用你的錢買賣和撤單，不能發錢或發布事件。',read:'只能看行情和你自己的資產，不能下單或發布事件。'}[$('#key-scope').value]}
 function renderKeys(){
  const me=!!state.user,option=$('#key-scope option[value=market_events]');

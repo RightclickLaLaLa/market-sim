@@ -229,14 +229,15 @@ final class HistoryService {
     }
 
     /**
-     * 潮汐指數 = 全部公司市值 ÷ 起始市值 × 1000 點，只用十家都有報價的時間點。1 分鐘以上用分 K（整小時的間隔用時 K），
+     * 潮汐指數 = 全部公司市值 ÷ 起始市值 × 1000 點，只用九家都有報價的時間點。1 分鐘以上用分 K（整小時的間隔用時 K），
      * 更細的用原始報價。指數只知道每個單位的開盤和收盤，所以高低點取各單位開收的最高、最低。
      */
     private function index(DateTimeImmutable $from, DateTimeImmutable $to, int $seconds, bool $bars): array {
-        $count = (int)$this->db->value('SELECT COUNT(*) FROM companies');
+        $etf = $this->db->quote(CompanyProfiles::ETF_SYMBOL);
+        $count = (int)$this->db->value("SELECT COUNT(*) FROM companies WHERE symbol<>$etf");
         $at = fn(int $ts) => gmdate('Y-m-d H:i:s', $ts);
         $stored = fn(string $table, int $lo, int $hi) => ["SELECT bucket_at t,SUM(c.shares_outstanding*open_cents) vo,SUM(c.shares_outstanding*close_cents) vc,MIN(n) n,MIN(first_at) f,MAX(last_at) z
-            FROM $table b JOIN companies c USING(symbol) WHERE b.competition_id=1 AND n>0 AND bucket_at>=? AND bucket_at<? GROUP BY bucket_at HAVING COUNT(*)=$count", [$at($lo), $at($hi)]];
+            FROM $table b JOIN companies c USING(symbol) WHERE c.symbol<>$etf AND b.competition_id=1 AND n>0 AND bucket_at>=? AND bucket_at<? GROUP BY bucket_at HAVING COUNT(*)=$count", [$at($lo), $at($hi)]];
         if ($bars) {
             // 分 K 取 bucket_at 在 [from 那一分鐘, to] 之間的整根
             [$lo, $hi] = [intdiv($from->getTimestamp(), 60) * 60, intdiv($to->getTimestamp(), 60) * 60 + 60];
@@ -245,9 +246,9 @@ final class HistoryService {
                 ? [$stored('price_bars', $lo, $hourFrom), $stored('price_bars_1h', $hourFrom, $hourEnd), $stored('price_bars', $hourEnd, $hi)]
                 : [$stored('price_bars', $lo, $hi)];
         } else $units = [["SELECT b.slot_at t,SUM(c.shares_outstanding*p.price_cents) vo,SUM(c.shares_outstanding*p.price_cents) vc,1 n,b.slot_at f,b.slot_at z
-            FROM market_batches b JOIN prices p ON p.batch_id=b.id JOIN companies c USING(symbol) WHERE b.competition_id=1 AND b.slot_at BETWEEN CAST(? AS DATETIME(6)) AND CAST(? AS DATETIME(6)) GROUP BY b.slot_at HAVING COUNT(*)=$count",
+            FROM market_batches b JOIN prices p ON p.batch_id=b.id JOIN companies c USING(symbol) WHERE c.symbol<>$etf AND b.competition_id=1 AND b.slot_at BETWEEN CAST(? AS DATETIME(6)) AND CAST(? AS DATETIME(6)) GROUP BY b.slot_at HAVING COUNT(*)=$count",
             [stamp($from, 'Y-m-d H:i:s.u'), stamp($to, 'Y-m-d H:i:s.u')]]];
-        $idx = fn(string $v) => 'ROUND(' . CompanyProfiles::INDEX_BASE * 100 . "*$v/(SELECT SUM(shares_outstanding*initial_price_cents) FROM companies))";
+        $idx = fn(string $v) => 'ROUND(' . CompanyProfiles::INDEX_BASE * 100 . "*$v/(SELECT SUM(shares_outstanding*initial_price_cents) FROM companies WHERE symbol<>$etf))";
         return $this->db->rows('WITH s AS (' . implode(' UNION ALL ', array_column($units, 0)) . '),k AS (SELECT s.*,' . self::bucket('t', $seconds) . " bucket,{$idx('vo')} o,{$idx('vc')} c FROM s)
             SELECT bucket,SUBSTRING_INDEX(GROUP_CONCAT(o ORDER BY t),',',1) o,MAX(GREATEST(o,c)) h,MIN(LEAST(o,c)) l,SUBSTRING_INDEX(GROUP_CONCAT(c ORDER BY t DESC),',',1) c,
             SUM(n) n,MIN(f) f,MAX(z) z,0 gap FROM k GROUP BY bucket ORDER BY bucket", array_merge(...array_column($units, 1)));

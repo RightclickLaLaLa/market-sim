@@ -20,7 +20,7 @@ foreach(['market','sector','company'] as $scope)foreach(['positive','negative','
     ok($event===$copy->generate($now,$scope,$sentiment),'seeded reproducibility');
     ok($event['rule_version']===4,'event rules version four');
     $direct=$event['direct_symbols'];$effects=$event['effects'];
-    ok(count($direct)===match($scope){'market'=>10,'sector'=>2,'company'=>1},'direct scope count');
+    ok(count($direct)===match($scope){'market'=>10,'sector'=>$event['target_id']==='finance'?1:2,'company'=>1},'direct scope count');
     ok(array_column($effects,'symbol')===$event['affected_symbols'],'complete affected union');
     ok(count($effects)===count($direct),'direct effects only (no rival spillover)');
     foreach($effects as $effect){
@@ -30,5 +30,5 @@ foreach(['market','sector','company'] as $scope)foreach(['positive','negative','
     }
     if($scope==='company')$seen[$event['target_id']]=true;
 }
-ok(count($seen)===10,'all companies reachable');
+ok(count($seen)===9&&!isset($seen[MarketSim\CompanyProfiles::ETF_SYMBOL]),'nine companies reachable, the ETF has no news of its own');
 echo "PASS $checks competition checks\n";

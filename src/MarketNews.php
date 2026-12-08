@@ -10,9 +10,9 @@ final class NewsImpact {
     /** 強度 => 每次報價影響幾 bps。 */
     public const RANGES = ['none' => [0, 0], 'low' => [10, 25], 'medium' => [26, 60], 'high' => [61, 100]];
 
-    /** 直接受影響的股票。 */
+    /** 直接受影響的股票。ETF 沒有自己的產業和公司消息，它只跟著成分公司走。 */
     public static function direct(array $market, string $scope, string $target): array {
-        return array_keys(array_filter($market['companies'], fn($c, $symbol) => match ($scope) { 'market' => true, 'sector' => $c['sector'] === $target, 'company' => $symbol === $target }, ARRAY_FILTER_USE_BOTH));
+        return array_keys(array_filter($market['companies'], fn($c, $symbol) => match ($scope) { 'market' => true, 'sector' => $c['sector'] === $target && empty($c['etf']), 'company' => $symbol === $target && empty($c['etf']) }, ARRAY_FILTER_USE_BOTH));
     }
 
     /** 消息內容的共同部分。公司的好消息對競爭對手是壞消息，影響按比例反過來。 */

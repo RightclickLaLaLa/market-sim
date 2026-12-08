@@ -40,14 +40,20 @@ function moneyHTML(c,{company:a,day={}}){
  return `<h3>賺不賺錢</h3><p class="tagline">一年賣 ${inYi(now.revenue_4q_cents)}，${profit<0?'賠':'賺'} ${inYi(Math.abs(profit))}。${now.revenue_yoy_pct===null?'':`最近一季的生意比去年${now.revenue_yoy_pct>=0?'多':'少'} ${Math.abs(now.revenue_yoy_pct).toFixed(0)}%。`}</p>${segments('money',moneyTab,[['revenue','營收'],['profit','獲利']])}
  <div class="quarters">${q.map(x=>`<div class="${x[key]<0?'loss':''} ${x===now?'now':''}"><b>${inYi(x[key])}</b><i data-css="--h:${Math.max(.03,Math.abs(x[key])/most).toFixed(3)}"></i><small>${x.label.slice(2)}</small></div>`).join('')}</div>
  <dl class="facts">${pairs(facts)}</dl>${pe?`<p class="fine">本益比 ${pe.toFixed(1)} 倍：照現在賺錢的速度，${Math.round(pe)} 年能賺回股價。數字越小，股票越便宜。</p>`:''}<details class="statements"><summary>財務報表</summary>${table(['',...a.quarters.map(x=>x.label)],lines.map(([f,name])=>[`<b>${name}</b>`,...a.quarters.map(x=>inYi(x[f+'_cents']))]))}</details>`}
+/* ---- 公司清單：市值排行，和 ETF 的成分股 ---- */
+const byCap=()=>state.companies.filter(c=>!c.is_etf).sort((a,b)=>b.market_cap_cents-a.market_cap_cents);
+const companyRows=(sub,right)=>`<ol class="holders">${byCap().map((c,i)=>`<li data-key="${c.symbol}"><b class="place p${i+1}">${i+1}</b><span><button type="button" class="link" data-tile="${c.symbol}">${esc(c.name)}</button><small>${sub(c)}</small></span><span class="feed-sum">${right(c)}</span></li>`).join('')}</ol>`;
+const capRankingHTML=()=>companyRows(c=>`股價 ${price2(c.price_cents)}　今天 ${change(c.day_change_bps/100)}`,c=>inYi(c.market_cap_cents))+'<p class="fine">市值＝股價 × 發行股數，也就是把整家公司買下來要多少錢。</p>';
+const partsHTML=()=>`<h3>裡面有哪些公司</h3><p class="tagline">買一股 ETF，等於一次買下面九家公司。公司越大，佔的比例越高。</p>${companyRows(c=>`今天 ${change(c.day_change_bps/100)}`,c=>(c.index_weight_bps/100).toFixed(1)+'%')}`;
+const navHTML=c=>{const off=(c.price_cents/c.nav_cents-1)*100;return `<h3>淨值</h3><dl class="facts">${pairs([['淨值',price2(c.nav_cents)],['現在股價',price2(c.price_cents)],['股價比淨值',Math.abs(off)<.05?'一樣':(off>0?'貴 ':'便宜 ')+Math.abs(off).toFixed(2)+'%']])}</dl><p class="fine">淨值是九家公司按比例算出來的價值。九家公司漲，ETF 就漲，股價會貼著淨值走。</p>`};
 function renderInsight(){
  if(!state)return;
  const symbol=shownSymbol(),d=insights[symbol],c=current(),a=d?.company;
  const show=(id,html)=>{$(id).hidden=!html;if(html)morph($(id),html)};
  show('#home-feed',indexView&&simpleMode&&d&&`<h3>大家剛剛買了什麼</h3>${activityHTML(d.activity.slice(0,6),true)}`);
- show('#company-about',indexView?'':a?aboutHTML(c,a):insightFailed[symbol]?`<p class="empty">公司資料載入失敗。<button type="button" class="link" data-retry-insight>再試一次</button></p>`:'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
+ show('#company-about',indexView?'':c?.is_etf?partsHTML():a?aboutHTML(c,a):insightFailed[symbol]?`<p class="empty">公司資料載入失敗。<button type="button" class="link" data-retry-insight>再試一次</button></p>`:'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
  show('#company-people',a&&!indexView&&peopleHTML(d));
- show('#company-money',a&&!indexView&&moneyHTML(c,d));
+ show('#company-money',a&&!indexView&&(c.is_etf?navHTML(c):moneyHTML(c,d)));
  if(a)historyChart.setRecord(d.record)}
 on('[data-retry-insight]',()=>loadInsight(shownSymbol(),true));
 on('[data-people]',b=>{insightTab=b.dataset.people;renderInsight()});

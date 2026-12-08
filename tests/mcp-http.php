@@ -70,7 +70,8 @@ $rest=static fn(string $q,string $token)=>$http('GET','/agent-api.php?'.$q,null,
 ok($call('get_portfolio',[],$read)['structuredContent']['portfolio']==$rest('resource=portfolio',$read)['portfolio'],'get_portfolio equals REST portfolio');
 ok($call('list_instructions',[],$read)['structuredContent']==$rest('resource=instructions',$read),'list_instructions equals REST instructions');
 $h=$call('get_price_history',['symbol'=>$c['symbol'],'range'=>'all','interval'=>'auto'],$read)['structuredContent'];
-ok($h==$rest('resource=history&symbol='.$c['symbol'].'&range=all&interval=auto',$read),'get_price_history equals REST history');
+$r=$rest('resource=history&symbol='.$c['symbol'].'&range=all&interval=auto',$read);unset($h['server_time'],$r['server_time']); // 兩次呼叫可能跨秒
+ok($h==$r,'get_price_history equals REST history');
 
 // Scopes, validation, audit.
 $r=$call('place_order',['idempotency_key'=>'mcp-read-0001']+$order,$read);ok($r['isError']===true&&$r['structuredContent']['code']==='insufficient_scope','read key cannot trade');

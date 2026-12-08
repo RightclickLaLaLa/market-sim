@@ -137,7 +137,14 @@ final class GameService {
         foreach ($states as $symbol => $s) $this->db->run('UPDATE companies SET long_run_cents=? WHERE symbol=?', [round($s['long_run'], 4), $symbol]);
         $engine->expireDay($slot);
         $engine->marginCalls($batch, $slot);
-        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot, array_map(fn($s) => $s['anchor'], $states));
+        // ETF 等九家公司都成交完，才用它們剛剛的成交價算淨值，造市商照淨值掛單
+        $profiles = CompanyProfiles::all($this->db);
+        $nav = function () use ($engine, $profiles, &$states): int {
+            $value = CompanyProfiles::navCents($profiles, array_combine(array_keys($profiles), array_map($engine->lastPrice(...), array_keys($profiles))));
+            $states[CompanyProfiles::ETF_SYMBOL] = ['fair' => $value, 'anchor' => $value, 'transient' => 0, 'trend' => 0, 'noise' => 0, 'impact' => 0] + $states[CompanyProfiles::ETF_SYMBOL];
+            return $value;
+        };
+        (new MarketBots($this->db, $engine, $this->random))->run($batch, array_map(fn($s) => $s['fair'], $states), $slot, array_map(fn($s) => $s['anchor'], $states), $nav);
         foreach ($previous as $p) {
             $s = $states[$p['symbol']];
             $price = $engine->lastPrice($p['symbol']);
@@ -160,8 +167,6 @@ final class GameService {
         $depth = CompanyProfiles::depthPct($profiles, array_column($previous, 'price_cents', 'symbol'));
         $scalePlayers = MarketBots::effectivePlayers($this->db, $slot);
         $flow = array_column($this->db->rows("SELECT symbol,SUM(IF(side IN ('buy','cover'),amount_cents,-amount_cents)) net FROM orders WHERE source='user' AND batch_id=? GROUP BY symbol", [$latest['id']]), 'net', 'symbol');
-        $etfs = array_values(array_filter(array_keys($previous), fn($s) => !empty($this->market['companies'][$s]['etf'])));
-        $constituents = array_values(array_diff(array_keys($previous), $etfs));
         $states = $bands = [];
         foreach ($previous as $symbol => $p) {
             $band = $bands[$symbol] = $engine->band($symbol, $slot);
@@ -185,36 +190,12 @@ final class GameService {
             $shocks = PriceModel::shocks($this->random, array_keys($states), $betas);
             $trends = PriceModel::trendShocks($this->random, array_keys($states), $betas);
             foreach ($states as $symbol => $s) {
-                if (in_array($symbol, $etfs, true)) continue;
                 $volatility = $previous[$symbol]['volatility_pct'] / 100;
                 $shock = $shocks[$symbol] * $volatility * ($lively ? PriceModel::LIVELY_SHOCK : 1);
                 $impact = array_sum(array_column(array_filter($active, fn($e) => $e['symbol'] === $symbol), 'impact_bps'));
                 $impact = max(-MarketRules::EVENT_LIMIT_BPS, min(MarketRules::EVENT_LIMIT_BPS, $impact));
                 $states[$symbol] = PriceModel::step(['anchor' => $s['anchor'] * $growth] + $s, (int)round($impact * ($lively ? PriceModel::LIVELY_NEWS : 1)), $shock, $s['long_run'] * $growth, $bands[$symbol], $trends[$symbol] * $volatility * ($lively ? PriceModel::LIVELY_TREND : 1))
                     + ['impact' => $impact, 'noise' => $s['noise'] + $shock];
-            }
-        }
-        // 大盤 ETF：緊貼其他九檔成分股的市值加權走勢，並保留小幅玩家買賣折溢價
-        if ($etfs && $constituents) {
-            $base9 = $prev9 = $next9 = 0.0;
-            foreach ($constituents as $cs) {
-                $sh = (float)($profiles[$cs]['shares'] ?? 0);
-                $base9 += $sh * (float)($profiles[$cs]['initial_price_cents'] ?? 100);
-                $prev9 += $sh * (float)($previous[$cs]['fair_cents'] ?? $previous[$cs]['price_cents']);
-                $next9 += $sh * (float)$states[$cs]['fair'];
-            }
-            $stepRatio = $prev9 > 0 ? $next9 / $prev9 : 1.0;
-            foreach ($etfs as $es) {
-                $prevFair = (float)($previous[$es]['fair_cents'] ?? $previous[$es]['price_cents']);
-                $nav = $base9 > 0 ? (float)($profiles[$es]['initial_price_cents'] ?? $prevFair) * ($next9 / $base9) : $prevFair;
-                $tracked = $prevFair * $stepRatio;
-                $blended = $tracked + ($nav - $tracked) * 0.35;
-                $flowBps = max(-150, min(150, round(($flow[$es] ?? 0) * 300 / max(1, $this->limitCapital($comp['initial_cash_cents'], $depth[$es], $scalePlayers)))));
-                $target = (int)round($blended * (1 + $flowBps / 10000));
-                $band = $bands[$es];
-                $fair = max(MarketRules::priceAfter((int)$prevFair, -MarketRules::RETURN_LIMIT_BPS), min(MarketRules::priceAfter((int)$prevFair, MarketRules::RETURN_LIMIT_BPS), $target));
-                $fair = max($band['low'], min($band['high'], $fair));
-                $states[$es] = ['anchor' => $nav, 'transient' => 0.0, 'fair' => $fair, 'trend' => 0.0, 'long_run' => $nav, 'impact' => 0, 'noise' => 0.0];
             }
         }
         return $states;
@@ -283,7 +264,7 @@ final class GameService {
             }
             $change15m = $this->bps($c['price_cents'], $rawPts[0] ?? $c['price_cents']);
             $cfg = $this->market['companies'][$symbol] ?? [];
-            $companies[] = $c + ['ticker' => $cfg['ticker'] ?? $symbol, 'is_etf' => !empty($cfg['etf']), 'trait' => $cfg['trait'] ?? null,
+            $companies[] = $c + ['ticker' => $cfg['ticker'] ?? $symbol, 'is_etf' => !empty($cfg['etf']), 'trait' => $cfg['trait'] ?? null, 'nav_cents' => $symbol === CompanyProfiles::ETF_SYMBOL ? CompanyProfiles::navCents($profiles, $last) : null,
                 'reference_cents' => $ref, 'limit_down_cents' => $low, 'limit_up_cents' => $high, 'day_change_bps' => $this->bps($c['price_cents'], $ref),
                 'change_15m_bps' => $change15m, 'spark_15m' => $spark,
                 'best_bid_cents' => $book['bids'][0]['price_cents'] ?? null, 'best_ask_cents' => $book['asks'][0]['price_cents'] ?? null, 'book' => $book, 'depth' => $depthBook, 'rival_symbol' => $this->market['rivals'][$symbol]['symbol'] ?? null,

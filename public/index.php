@@ -52,7 +52,7 @@ $sides = ['buy' => '買進', 'sell' => '賣出', 'short' => '放空', 'cover' =>
 
 <!-- 帳戶、排行榜、消息 -->
 <section id="portfolio" class="view" hidden><div id="portfolio-content" class="panel"></div></section>
-<section id="leaderboard" class="view panel" hidden><div class="advanced-only"><h2>排行榜</h2></div><div id="ranking-tabs" class="simple-only"></div><div id="ranking"></div><div class="advanced-only"><h3 class="key-list-heading">市場機器人</h3><p class="muted">不列入排名，只提供盤口流動性。</p><div id="bot-list"><p class="empty">載入中…</p></div></div></section>
+<section id="leaderboard" class="view panel" hidden><div class="advanced-only"><h2>排行榜</h2></div><div id="ranking-tabs"></div><div id="ranking"></div><div class="advanced-only"><h3 class="key-list-heading">市場機器人</h3><p class="muted">不列入排名，只提供盤口流動性。</p><div id="bot-list"><p class="empty">載入中…</p></div></div></section>
 <section id="events" class="view panel" hidden><h2 class="advanced-only">消息</h2><div id="all-events"></div></section>
 
 <!-- 市場分析（analytics.js） -->

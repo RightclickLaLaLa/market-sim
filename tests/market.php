@@ -16,7 +16,10 @@ $q=$db->prepare('INSERT INTO event_impacts VALUES(?,?,?)');foreach($event['affec
 $check=function(int $expected)use($db):void{
     $rows=$db->rows('SELECT * FROM prices WHERE batch_id=(SELECT id FROM market_batches ORDER BY slot_at DESC LIMIT 1)');
     if(count($rows)!==10)throw new RuntimeException('Incomplete price batch');
-    foreach($rows as $r){if((int)$r['event_bps']!==$expected||$r['price_cents']<100)throw new RuntimeException('Wrong event effect or invalid price');}
+    $profiles=MarketSim\CompanyProfiles::all($db);$etf=MarketSim\CompanyProfiles::ETF_SYMBOL;
+    $nav=MarketSim\CompanyProfiles::navCents($profiles,array_column($rows,'price_cents','symbol'));
+    foreach($rows as $r){if($r['symbol']===$etf){if($r['event_bps']!=0||abs($r['price_cents']/$nav-1)>0.005)throw new RuntimeException("ETF {$r['price_cents']} is away from NAV $nav");continue;}
+        if((int)$r['event_bps']!==$expected||$r['price_cents']<100)throw new RuntimeException('Wrong event effect or invalid price');}
 };
 $game->tick($start->modify('-30 seconds'));$check(0);
 $game->tick($start);$check($event['impact_bps']);
@@ -24,4 +27,4 @@ $game->tick(new DateTimeImmutable($event['expires_at']));$check(0);
 $total=$db->value('SELECT COUNT(*) FROM market_batches');
 $game->tick(new DateTimeImmutable($event['expires_at']));
 if($db->value('SELECT COUNT(*) FROM market_batches')!==$total)throw new RuntimeException('Duplicate price batch');
-echo "PASS: inactive/active/expired event effects across ten companies, complete batches, deduplicated ticks\n";
+echo "PASS: inactive/active/expired event effects across nine companies, ETF on its NAV, complete batches, deduplicated ticks\n";

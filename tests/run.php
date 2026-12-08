@@ -34,7 +34,7 @@ foreach (['market', 'sector', 'company'] as $scope) {
             ok(match ($sentiment) { 'positive' => $bps > 0, 'negative' => $bps < 0, 'neutral' => $bps === 0 }, 'polarity consistent');
             ok($event['source'] === 'template' && $event['rule_version'] === 4, 'traceable source');
             $targets = $event['direct_symbols'];
-            ok(count($targets) === match ($scope) { 'market' => 10, 'sector' => 2, 'company' => 1 }, 'direct target count');
+            ok(count($targets) === match ($scope) { 'market' => 10, 'sector' => $event['target_id'] === 'finance' ? 1 : 2, 'company' => 1 }, 'direct target count');
             ok(count($event['affected_symbols'])===count($targets),'no rival spillover when rivals disabled');
             foreach ($targets as $symbol) {
                 $company = $market['companies'][$symbol];

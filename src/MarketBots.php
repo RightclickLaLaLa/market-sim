@@ -58,19 +58,30 @@ final class MarketBots {
         return max(self::PLAYERS_TO_LIMIT, min(20, (int)ceil($active * 0.35)));
     }
 
-    /** 每次報價時執行一輪。$fair 是合理價，$anchors 是基本面錨點（價值派參考）。 */
-    public function run(int $batch, array $fair, DateTimeImmutable $now, array $anchors = []): void {
+    /**
+     * 每次報價時執行一輪。$fair 是合理價，$anchors 是基本面錨點（價值派參考）。
+     * 有給 $nav 時，ETF 排最後：造市商照淨值掛單，只有散戶成交，追漲、撿便宜和恐慌派不碰它。
+     */
+    public function run(int $batch, array $fair, DateTimeImmutable $now, array $anchors = [], ?\Closure $nav = null): void {
         $bots = array_column($this->db->rows('SELECT u.bot_kind,m.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.bot_kind IS NOT NULL'), 'id', 'bot_kind');
         if (count($bots) < count(self::BOTS)) return;
         $scalePlayers = self::effectivePlayers($this->db, $now);
         $this->perPct = max(100000, intdiv($this->db->value('SELECT initial_cash_cents FROM competitions WHERE id=1') * $scalePlayers, 10));
         $panicNews = $this->panicNews($now);
         $depths = CompanyProfiles::depthPct(CompanyProfiles::all($this->db), $fair); // 公司越大，掛單越厚
+        $etf = $nav ? CompanyProfiles::ETF_SYMBOL : null;
+        if (isset($fair[$etf])) { $last9 = $fair[$etf]; unset($fair[$etf]); $fair[$etf] = $last9; }
         foreach ($fair as $symbol => $value) {
             $this->depth = $depths[$symbol] ?? 100;
             $trade = fn(string $bot, string $side, int $qty) => $this->engine->botOrder($bots[$bot], $symbol, $side, max(1, $qty), null, $batch, $now);
 
             $band = $this->engine->band($symbol, $now);
+            if ($symbol === $etf) {
+                $centre = max($band['low'], min($band['high'], $nav()));
+                $this->engine->requote($bots['market_maker'], $symbol, $this->ladder($bots['market_maker'], $symbol, $centre, $band), $batch, $now);
+                $trade('noise', $this->random->getInt(0, 1) ? 'buy' : 'sell', 1); // 每次成交一股，股價才會貼著淨值
+                continue;
+            }
             $last = $this->engine->lastPrice($symbol);
             $centre = $last + intdiv(($value - $last) * self::CENTRE_PULL_PCT, 100);
             $target = self::BOTS['market_maker']['stock_value'];

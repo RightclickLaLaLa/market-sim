@@ -9,6 +9,8 @@ final class CompanyProfiles {
     public const INDEX_SYMBOL = 'TIDE';
     public const INDEX_NAME = '潮汐指數';
     public const INDEX_BASE = 1000;
+    /** 大盤 ETF：買一股等於一次買其他九家公司。算指數時要排除它，才不會重複計算。 */
+    public const ETF_SYMBOL = 'NEXO';
 
     /** 股數與波動度以 config/market.php 為準；合過股的要除以倍數。 */
     public static function sync(Db $db, array $market): void {
@@ -27,16 +29,23 @@ final class CompanyProfiles {
         return array_map(fn($cap) => (int)max(40, min(320, round(100 * sqrt($cap / $average)))), $caps);
     }
 
-    /** 潮汐指數 = 全部公司現在市值 ÷ 起始市值 × 1000 點。 */
+    /** ETF 淨值：成分公司現在市值 ÷ 起始市值 × ETF 的起始價。 */
+    public static function navCents(array $profiles, array $prices): int {
+        return (int)round($profiles[self::ETF_SYMBOL]['initial_price_cents'] * self::indexCents($profiles, $prices) / (self::INDEX_BASE * 100));
+    }
+
+    /** 潮汐指數 = 九家公司現在市值 ÷ 起始市值 × 1000 點。 */
     public static function indexCents(array $profiles, array $prices): int {
+        unset($prices[self::ETF_SYMBOL]);
         $base = array_sum(self::caps($profiles, array_intersect_key(array_map(fn($p) => $p['initial_price_cents'], $profiles), $prices)));
         return $base ? (int)round(self::INDEX_BASE * 100 * array_sum(self::caps($profiles, $prices)) / $base) : 0;
     }
 
-    /** 每家公司佔指數的比重（bps）。 */
+    /** 每家公司佔指數的比重（bps）；ETF 本身是 0。 */
     public static function weightsBps(array $profiles, array $prices): array {
         $caps = self::caps($profiles, $prices);
-        return array_map(fn($cap) => (int)round($cap * 10000 / array_sum($caps)), $caps);
+        if (isset($caps[self::ETF_SYMBOL])) $caps[self::ETF_SYMBOL] = 0;
+        return array_map(fn($cap) => (int)round($cap * 10000 / max(1, array_sum($caps))), $caps);
     }
 
     private static function caps(array $profiles, array $prices): array {
