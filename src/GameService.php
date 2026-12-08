@@ -177,12 +177,13 @@ final class GameService {
         $prevSlot = utc($latest['slot_at']);
         $news = $this->db->rows('SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at>? AND e.active_at<=? AND e.cancelled_at IS NULL',
             [stamp($prevSlot), stamp($slot)]);
+        $betas = array_map(fn($c) => (int)($c['beta_pct'] ?? 100), $this->market['companies']);
         for ($at = $first; $at <= $slot; $at = $at->modify('+' . MarketRules::TICK_SECONDS . ' seconds')) {
             // 每則新聞只在生效當下的那一次報價打出一次性衝擊，防止看到標題後連吃多棒抄作業。
             $windowStart = $at == $first ? $prevSlot : $at->modify('-' . MarketRules::TICK_SECONDS . ' seconds');
             $active = array_filter($news, fn($e) => $e['active_at'] > stamp($windowStart) && $e['active_at'] <= stamp($at));
-            $shocks = PriceModel::shocks($this->random, array_keys($states));
-            $trends = PriceModel::trendShocks($this->random, array_keys($states));
+            $shocks = PriceModel::shocks($this->random, array_keys($states), $betas);
+            $trends = PriceModel::trendShocks($this->random, array_keys($states), $betas);
             foreach ($states as $symbol => $s) {
                 if (in_array($symbol, $etfs, true)) continue;
                 $volatility = $previous[$symbol]['volatility_pct'] / 100;
@@ -282,7 +283,7 @@ final class GameService {
             }
             $change15m = $this->bps($c['price_cents'], $rawPts[0] ?? $c['price_cents']);
             $cfg = $this->market['companies'][$symbol] ?? [];
-            $companies[] = $c + ['ticker' => $cfg['ticker'] ?? $symbol, 'is_etf' => !empty($cfg['etf']),
+            $companies[] = $c + ['ticker' => $cfg['ticker'] ?? $symbol, 'is_etf' => !empty($cfg['etf']), 'trait' => $cfg['trait'] ?? null,
                 'reference_cents' => $ref, 'limit_down_cents' => $low, 'limit_up_cents' => $high, 'day_change_bps' => $this->bps($c['price_cents'], $ref),
                 'change_15m_bps' => $change15m, 'spark_15m' => $spark,
                 'best_bid_cents' => $book['bids'][0]['price_cents'] ?? null, 'best_ask_cents' => $book['asks'][0]['price_cents'] ?? null, 'book' => $book, 'depth' => $depthBook, 'rival_symbol' => $this->market['rivals'][$symbol]['symbol'] ?? null,

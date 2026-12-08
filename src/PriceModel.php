@@ -18,11 +18,11 @@ final class PriceModel {
     public const NEWS_SCALE_PCT = 200;            // 新聞一次性衝擊倍率（低 0.2–0.5%、中 0.5–1.2%、高 1.2–2.0%）
     public const NEWS_PERMANENT_PCT = 25;
     public const TRANSIENT_HALF_LIFE_TICKS = 36;  // 情緒 3 分鐘消退一半
-    public const TRANSIENT_SD_BPS = 80;           // 短期情緒波動（適合 10–15 分鐘局）
-    public const MARKET_VARIANCE_PCT = 30;        // 情緒波動中全市場共用的比例
+    public const TRANSIENT_SD_BPS = 65;           // 短期情緒波動（兼顧牛皮股與愛動股的層次）
+    public const MARKET_VARIANCE_PCT = 25;        // 情緒波動中全市場共用的基準比例
     public const TREND_HALF_LIFE_TICKS = 120;     // 趨勢波段 10 分鐘消退一半
-    public const TREND_SD_BPS = 180;              // 中期波段震幅
-    public const TREND_MARKET_VARIANCE_PCT = 40;
+    public const TREND_SD_BPS = 140;              // 中期波段震幅（避免全市場動輒單邊急殺）
+    public const TREND_MARKET_VARIANCE_PCT = 28;
     public const LONG_RUN_HALF_LIFE_MINUTES = 60; // 基本面錨點 60 分鐘拉回一半（短局也有感）
     public const GROWTH_BPS_PER_DAY = 0;          // 長期期望值中性，買多放空公平
 
@@ -36,13 +36,13 @@ final class PriceModel {
     public static function growth(): float { return (1 + self::GROWTH_BPS_PER_DAY / 10000) ** (MarketRules::TICK_SECONDS / 86400); }
     public static function livelyGrowth(): float { return (1 + self::LIVELY_GROWTH_PCT / 100) ** (MarketRules::TICK_SECONDS / 900); }
 
-    /** 每次的情緒波動（每檔一個數字）。 */
-    public static function shocks(Randomizer $random, array $symbols): array {
-        return self::draw($random, $symbols, self::TRANSIENT_SD_BPS, self::TRANSIENT_HALF_LIFE_TICKS, self::MARKET_VARIANCE_PCT);
+    /** 每次的情緒波動（每檔一個數字；$betas 可調整各股跟大盤的連動程度，100 為基準）。 */
+    public static function shocks(Randomizer $random, array $symbols, array $betas = []): array {
+        return self::draw($random, $symbols, self::TRANSIENT_SD_BPS, self::TRANSIENT_HALF_LIFE_TICKS, self::MARKET_VARIANCE_PCT, $betas);
     }
     /** 每次的趨勢波動。 */
-    public static function trendShocks(Randomizer $random, array $symbols): array {
-        return self::draw($random, $symbols, self::TREND_SD_BPS, self::TREND_HALF_LIFE_TICKS, self::TREND_MARKET_VARIANCE_PCT);
+    public static function trendShocks(Randomizer $random, array $symbols, array $betas = []): array {
+        return self::draw($random, $symbols, self::TREND_SD_BPS, self::TREND_HALF_LIFE_TICKS, self::TREND_MARKET_VARIANCE_PCT, $betas);
     }
 
     /** 算出下一個狀態。$impact 是這一刻的新聞影響，$band 是今天的漲跌停。 */
@@ -66,12 +66,16 @@ final class PriceModel {
     /** 每一步保留多少，才會在 $halfLife 步後剩一半。 */
     private static function keep(float $halfLife): float { return 2 ** (-1 / $halfLife); }
 
-    private static function draw(Randomizer $random, array $symbols, float $sd, float $halfLife, int $marketPct): array {
+    private static function draw(Randomizer $random, array $symbols, float $sd, float $halfLife, int $marketPct, array $betas = []): array {
         $sd *= sqrt(1 - self::keep($halfLife) ** 2);
         $normal = fn() => sqrt(-2 * log($random->getFloat(PHP_FLOAT_EPSILON, 1.0))) * cos(2 * M_PI * $random->getFloat(0.0, 1.0));
         $market = $normal() * $sd * sqrt($marketPct / 100);
+        $baseIdio = $sd * sqrt(1 - $marketPct / 100);
         $out = [];
-        foreach ($symbols as $symbol) $out[$symbol] = $market + $normal() * $sd * sqrt(1 - $marketPct / 100);
+        foreach ($symbols as $symbol) {
+            $beta = ($betas[$symbol] ?? 100) / 100;
+            $out[$symbol] = $market * $beta + $normal() * $baseIdio;
+        }
         return $out;
     }
 }
