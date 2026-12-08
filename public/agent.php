@@ -46,11 +46,11 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
  <li>「我還有哪些沒成交的委託？把它們都取消。」</li>
  <li>「看看 SUN 這一個小時的走勢，說說它為什麼跌。」</li>
 </ul>
-<p class="agent-note">AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
+<p class="agent-note">AI 下單前會先預檢，大多數 AI 工具在下單前也會先問過你。</p></section>
 
 <section id="clients"><h2>設定方式</h2>
 <details class="agent-client" open><summary>Claude（網頁版、桌面版）</summary>
-<ol><li>打開「設定」→「連接器」，按「新增自訂連接器」。</li><li>名稱填「潮汐市場」，網址填 <code><?= $h($agentOrigin) ?>/mcp.php</code>，按「新增」。</li><li>按「連接」，在跳出的潮汐市場頁面登入並按「允許」。</li><li>在對話中開啟這個連接器即可使用。</li></ol></details>
+<ol><li>打開「設定」→「連接器」，按「新增自訂連接器」。</li><li>名稱填「潮汐市場」，網址填 <code><?= $h($agentOrigin) ?>/mcp.php</code>，按「新增」。</li><li>按「連接」，在跳出的潮汐市場頁面登入並按「允許」。</li><li>在對話裡打開這個連接器就能用。</li></ol></details>
 <details class="agent-client"><summary>Claude Code</summary>
 <pre><code>claude mcp add --transport http tide-market <?= $h($agentOrigin) ?>/mcp.php</code></pre>
 <p>接著在 Claude Code 裡輸入 <code>/mcp</code>，選 <code>tide-market</code> 完成登入。</p></details>
@@ -69,7 +69,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
   }
 }</code></pre></details>
 <details class="agent-client"><summary>其他工具，或不支援登入授權的工具</summary>
-<p>支援「遠端 MCP」與 OAuth 登入的工具，填網址即可。只能填固定標頭的工具，請到 <a href="./#api-keys">API 金鑰</a>建立一把金鑰，加上標頭 <code>Authorization: Bearer 你的金鑰</code>；金鑰只放在設定裡，不要貼進對話。</p></details>
+<p>支援「遠端 MCP」與 OAuth 登入的工具，填網址就好。只能填固定標頭的工具，到 <a href="./#api-keys">API 金鑰</a>建立一把金鑰，加上標頭 <code>Authorization: Bearer 你的金鑰</code>；金鑰只放在設定裡，不要貼進對話。</p></details>
 </section>
 
 <section id="mcp"><h2>AI 能做什麼</h2>
@@ -80,19 +80,19 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
  <tr><td>買進、賣出、放空、買回，以及取消委託</td><td>查看與交易</td></tr>
 </tbody></table></div>
 <p>AI <strong>不能</strong>儲值、發放資金、替你建立帳號或使用管理員功能。</p>
-<h3>隨時可以收回</h3><p>每次授權都會在 <a href="./#api-keys">API 金鑰</a>頁出現一把「MCP · 工具名稱」，按「撤銷」後 AI 立刻失去存取權；之後想再用，在 AI 工具重新連接即可。</p>
+<h3>隨時可以收回</h3><p>每次授權都會在 <a href="./#api-keys">API 金鑰</a>頁出現一把「MCP · 工具名稱」，按「撤銷」後 AI 馬上就不能用了。之後想再用，在 AI 工具重新連接就好。</p>
 <h3>常見問題</h3>
 <div class="agent-table"><table><tbody>
  <tr><th scope="row">AI 工具顯示需要登入或連線失敗</th><td>確認網址結尾是 <code>/mcp.php</code>，再按一次「連接」並完成授權頁。</td></tr>
- <tr><th scope="row">授權頁說「尚未在本站登記」</th><td>登記資料已失效，回到 AI 工具移除這個連接器後重新新增。</td></tr>
+ <tr><th scope="row">授權頁說「還沒在這裡登記」</th><td>登記資料已失效，回到 AI 工具移除這個連接器後重新新增。</td></tr>
  <tr><th scope="row">下單時說權限不足</th><td>授權時選了「只能查看」。到 API 金鑰頁撤銷那一把，回 AI 工具重新連接並選「查看與交易」。</td></tr>
- <tr><th scope="row">說行情暫時未更新</th><td>市場報價暫停中，稍等幾秒再試；網站右上角會顯示市場狀態。</td></tr>
+ <tr><th scope="row">說行情暫停更新中</th><td>市場報價暫停中，稍等幾秒再試，網站右上角會顯示市場狀態。</td></tr>
 </tbody></table></div>
 <details class="agent-client"><summary>技術細節（給開發者）</summary>
 <p>MCP Streamable HTTP（無狀態、JSON 回覆），端點 <code><?= $h($agentOrigin) ?>/mcp.php</code>。授權依 MCP authorization 規格：未授權請求回 401 並以 <code>WWW-Authenticate</code> 指向 <code>/.well-known/oauth-protected-resource/mcp.php</code>；授權伺服器支援動態註冊、授權碼 + PKCE（S256），範圍 <code>read</code>、<code>trade</code>。取得的 token 就是 API 金鑰，權限、頻率限制（每分鐘 60 次）與操作紀錄和 HTTP API 相同。18 個工具與 HTTP API 一一對應，完整對照見 <a href="agent-guide.md">agent-guide.md</a> 第 11 節。</p></details>
 </section>
 
-<section id="agent-prompt"><div class="agent-section-heading"><h2>交給 AI Agent</h2><button id="copy-agent-prompt" type="button">複製接入指令</button></div><p>給 Claude Code、Codex 這類會寫程式的 Agent。指令不含金鑰：Agent 會優先使用 MCP 連接器（沒有的話會請你加上），無法使用 MCP 時才改用 HTTP API；它先只做唯讀檢查，不會自行下單。</p><label class="sr-only" for="agent-prompt-text">可複製的 Agent 接入指令</label><textarea id="agent-prompt-text" rows="9" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::TRADE) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::TRADE,$agentOrigin)) ?></textarea><p id="copy-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
+<section id="agent-prompt"><div class="agent-section-heading"><h2>交給 AI Agent</h2><button id="copy-agent-prompt" type="button">複製接入指令</button></div><p>給 Claude Code、Codex 這類會寫程式的 Agent。指令不含金鑰：Agent 會優先使用 MCP 連接器（沒有的話會請你加上），無法使用 MCP 時才改用 HTTP API；它一開始只做唯讀檢查，不會自行下單。</p><label class="sr-only" for="agent-prompt-text">可複製的 Agent 接入指令</label><textarea id="agent-prompt-text" rows="9" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::TRADE) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::TRADE,$agentOrigin)) ?></textarea><p id="copy-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
 
 <section id="basics"><h2>連線與權限</h2><p class="agent-note">以下是 HTTP API 參考，給自己寫程式或不支援 MCP 的環境；MCP 工具的參數與這裡的欄位相同（去掉 <code>action</code>）。</p>
 <div class="agent-table"><table><tbody>
@@ -100,13 +100,13 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
  <tr><th scope="row">認證</th><td><code>Authorization: Bearer &lt;金鑰&gt;</code>；POST 另加 <code>Content-Type: application/json</code>，內容最多 8 KB</td></tr>
  <tr><th scope="row">金額</th><td>一律整數「分」：<code>5000</code> = NT$50.00；股數為 1–1,000,000 的整數</td></tr>
  <tr><th scope="row">時間</th><td>RFC 3339 UTC；網站顯示台北時間。報價每 5 秒更新，超過 20 秒視為過期</td></tr>
- <tr><th scope="row">頻率</th><td>每支金鑰每 60 秒 60 次。收到 429 請依 <code>Retry-After</code> 等待</td></tr>
+ <tr><th scope="row">頻率</th><td>每支金鑰每 60 秒 60 次。收到 429 就照 <code>Retry-After</code> 等待</td></tr>
 </tbody></table></div>
 <h3>金鑰權限</h3>
 <div class="agent-table"><table><thead><tr><th scope="col">權限</th><th scope="col">可以做</th><th scope="col">不能做</th></tr></thead><tbody>
  <tr><td><code>read</code></td><td>查詢自己的資產、委託、成交，以及公開行情</td><td>預檢、下單、撤單</td></tr>
  <tr><td><code>trade</code></td><td><code>read</code> 全部，加上 <code>preview_order</code>、<code>order</code>、<code>cancel_order</code>、<code>join</code></td><td>發放資金、操作別人的帳號</td></tr>
- <tr><td><code>market_events</code></td><td>僅管理員：公開行情與<a href="#event-agent">市場事件</a></td><td>讀取私人交易資料、交易</td></tr>
+ <tr><td><code>market_events</code></td><td>只有管理員：公開行情和<a href="#event-agent">市場事件</a></td><td>讀取私人交易資料、交易</td></tr>
 </tbody></table></div></section>
 
 <section id="read"><h2>查詢資料</h2><p><code>GET /agent-api.php?resource=名稱</code></p>
@@ -142,18 +142,18 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 </tbody></table></div>
 <p>撤單：<code>{"action":"cancel_order","instruction_id":123}</code>，重複送出也安全。撮合依價格優先、時間優先，成交價為掛單方的價格；買賣雙方各收 0.0399% 手續費。不會和自己的掛單成交。</p></section>
 
-<section id="status"><h2>委託狀態</h2><p class="agent-note">HTTP 200 只代表請求已處理，<strong>不代表已成交</strong>。請看 <code>order.status</code> 與 <code>filled_quantity</code>。</p>
+<section id="status"><h2>委託狀態</h2><p class="agent-note">HTTP 200 只代表伺服器收到並處理了，<strong>不代表已成交</strong>。要看 <code>order.status</code> 與 <code>filled_quantity</code>。</p>
 <div class="agent-table"><table><thead><tr><th scope="col">status</th><th scope="col">代表什麼</th><th scope="col">接下來</th></tr></thead><tbody>
  <tr><td><code>pending</code></td><td>掛在委託簿上，資源已圈存；<code>filled_quantity</code> 可能已大於 0</td><td>查詢或撤單，不能當成已全部買到</td></tr>
  <tr><td><code>filled</code></td><td>全部成交；<code>price_cents</code> 是成交均價</td><td>讀取實際金額與手續費</td></tr>
  <tr><td><code>cancelled</code></td><td>已停止；<code>reason</code> 說明原因（撤單、流動性不足、收盤到期等）</td><td>依 <code>filled_quantity</code> 判斷成交了多少</td></tr>
 </tbody></table></div>
-<p>撤單和查詢請用 <code>instruction_id</code>，不要用成交 ID。</p></section>
+<p>撤單和查詢要用 <code>instruction_id</code>，不要用成交 ID。</p></section>
 
 <section id="errors"><h2>錯誤與重試</h2>
-<p>判斷時請看回應的 <code>code</code>，不要比對中文訊息。</p>
+<p>判斷時看回應的 <code>code</code>，不要比對中文訊息。</p>
 <div class="agent-table"><table><thead><tr><th scope="col">狀態</th><th scope="col">處理方式</th></tr></thead><tbody>
- <tr><td>401 <code>invalid_token</code></td><td>請帳號本人提供有效、未撤銷的金鑰</td></tr>
+ <tr><td>401 <code>invalid_token</code></td><td>要帳號本人給一把有效、沒撤銷的金鑰</td></tr>
  <tr><td>403 <code>insufficient_scope</code></td><td>金鑰權限不足；不要自動建立或升級金鑰</td></tr>
  <tr><td>409 <code>key_conflict</code></td><td>同一個識別碼送了不同內容；先查回原委託，不要換新識別碼</td></tr>
  <tr><td>409 其他</td><td>市場未開放、報價過期、資金或股數不足等；更新狀態後回報原因</td></tr>
@@ -175,7 +175,7 @@ python market_agent.py preview --symbol RCAI --side buy --quantity 100 \
   --order-type limit --limit-price-cents 12500 --idempotency-key 我的識別碼</code></pre>
 <p>每個子命令都有 <code>--help</code>。真正的 <code>order</code> 與 <code>cancel</code> 必須加上 <code>--execute</code> 才會送出。</p></section>
 
-<section id="machine"><h2>給程式讀的文件</h2><p>以下是給 Agent 和程式讀取的原始檔，內容為英文或 JSON，不是給人閱讀的網頁。上方「交給 AI Agent」的指令已經會引導 Agent 讀這些檔案。</p>
+<section id="machine"><h2>給程式讀的文件</h2><p>下面是給 Agent 和程式讀的原始檔，內容是英文或 JSON，不是給人看的網頁。上面「交給 AI Agent」的指令會帶 Agent 去讀這些檔案。</p>
 <div class="agent-resources">
  <a href="agent-guide.md"><strong>agent-guide.md</strong><span>Agent 操作指南（Markdown）：完整流程、規則與錯誤處理</span></a>
  <a href="agent-openapi.json"><strong>agent-openapi.json</strong><span>OpenAPI 3.1 規格，可匯入支援 HTTP 工具的 Agent</span></a>
@@ -185,13 +185,13 @@ python market_agent.py preview --symbol RCAI --side buy --quantity 100 \
 </div></section>
 
 <section id="event-agent"><div class="agent-section-heading"><h2>管理員：市場事件 Agent</h2><button id="copy-event-agent-prompt" type="button">複製事件 Agent 指令</button></div>
-<p>只有管理員能建立 <code>market_events</code> 專用金鑰，讓外部 Agent 發布市場消息；價格影響由程式決定，Agent 不能指定股價。這支金鑰不能讀取私人交易資料、交易或發放資金，伺服器也不會因此啟動 AI 模型。</p>
+<p>只有管理員能建立 <code>market_events</code> 專用金鑰，讓外部 Agent 發布市場消息；價格影響由程式決定，Agent 不能指定股價。這把金鑰不能看私人交易資料、不能交易也不能發錢，伺服器也不會因此跑 AI 模型。</p>
 <details><summary>規則與限制</summary><ul>
- <li>先確認 <code>ready_for_market_events</code>，再用 <code>preview_market_event</code> 預檢；發布或終止前需要管理員對該則事件的明確授權。</li>
- <li>每個帳號發布間隔至少 30 秒；同帳號最多 3 則、全市場最多 5 則未結束事件（含尚未生效者）。</li>
+ <li>先確認 <code>ready_for_market_events</code>，再用 <code>preview_market_event</code> 預檢；每一則事件發布或終止前，都要管理員明確同意。</li>
+ <li>每個帳號發布間隔至少 30 秒；同帳號最多 3 則、全市場最多 5 則未結束事件（包含還沒生效的）。</li>
  <li>期限 15–120 秒、5 秒的倍數，從下一個 5 秒報價批次起生效。</li>
- <li>撤銷金鑰只停止後續操作，已發布事件仍會到期；終止事件只停止後續影響，不還原股價或成交。</li>
+ <li>撤銷金鑰只會擋住之後的操作，已發布的事件還是會照常到期。終止事件只會停止之後的影響，不會還原股價或成交。</li>
 </ul></details>
 <label class="sr-only" for="event-agent-prompt-text">可複製的事件 Agent 接入指令</label><textarea id="event-agent-prompt-text" rows="12" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::EVENT) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::EVENT,$agentOrigin)) ?></textarea><p id="copy-event-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
 
-</div></div><footer><a href="./">返回交易平台</a></footer></main></body></html>
+</div></div><footer><a href="./">回到潮汐市場</a></footer></main></body></html>

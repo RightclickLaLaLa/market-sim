@@ -22,7 +22,7 @@ final class AuthLimits {
                 $q=$this->db->prepare('SELECT * FROM auth_limits WHERE key_hash=? FOR UPDATE');$q->execute([$hash]);$row=$q->fetch(PDO::FETCH_ASSOC);
                 $elapsed=$now->getTimestamp()-(new DateTimeImmutable($row['window_started_at'],new DateTimeZone('UTC')))->getTimestamp();
                 $count=$elapsed>=600?0:(int)$row['attempt_count'];
-                if($count>=$limit){$this->retryAfter=max(1,600-$elapsed);throw new GameError('登入或註冊嘗試過於頻繁，請稍後再試。','auth_rate_limited',429);}
+                if($count>=$limit){$this->retryAfter=max(1,600-$elapsed);throw new GameError('試太多次了，等一下再試。','auth_rate_limited',429);}
                 $counts[$hash]=[$count+1,$elapsed>=600?$stamp:$row['window_started_at']];
             }
             foreach($counts as $hash=>[$count,$window]){$q=$this->db->prepare('UPDATE auth_limits SET attempt_count=?,window_started_at=?,last_attempt_at=? WHERE key_hash=?');$q->execute([$count,$window,$stamp,$hash]);}

@@ -46,7 +46,7 @@
    q('[data-type]').addEventListener('change',e=>{this.pref.type=e.target.value;this.save();this.rebuildSeries();});
    q('[data-ma]').addEventListener('change',e=>{this.pref.ma=e.target.checked;this.save();this.render(false);});
    for(const k of ['volume','trades'])q(`[data-${k}]`).addEventListener('change',e=>{this.pref[k]=e.target.checked;this.save();this.render(false);});
-   if(!LWC){this.status.textContent='圖表元件未能載入，請重新整理頁面。';return;}
+   if(!LWC){this.status.textContent='圖表載入失敗，重新整理頁面試試。';return;}
    this.chart=LWC.createChart(this.canvas,{autoSize:true,localization:{locale:'zh-TW',timeFormatter:t=>fmt(t,true)},
     timeScale:{timeVisible:true,secondsVisible:false,rightOffset:4,borderVisible:false},rightPriceScale:{borderVisible:false,scaleMargins:{top:.12,bottom:.08}},crosshair:{mode:LWC.CrosshairMode.Normal},grid:{vertLines:{visible:false}},
     // A plain wheel or a vertical swipe keeps scrolling the page; Ctrl+wheel (below), pinch and dragging the time axis zoom.

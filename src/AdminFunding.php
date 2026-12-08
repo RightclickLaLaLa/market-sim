@@ -71,7 +71,7 @@ final class AdminFunding {
             $existing = $this->findExistingGrant($actor, $key);
             if ($existing) {
                 if ($existing['request_hash'] !== $hash) {
-                    throw new GameError('相同識別碼已用於其他發放內容。', 'key_conflict', 409);
+                    throw new GameError('這個識別碼已經用在另一筆發放。', 'key_conflict', 409);
                 }
                 $this->db->commit();
                 return $this->grantView($existing);
@@ -79,15 +79,15 @@ final class AdminFunding {
 
             $utc = new DateTimeZone('UTC');
             if (!$comp || $comp['status'] !== 'active' || MarketWindow::hasEnded($comp, $now)) {
-                throw new GameError('競賽已結束，無法發放。', 'competition_closed', 409);
+                throw new GameError('競賽結束了，不能再發。', 'competition_closed', 409);
             }
             if ($now < new DateTimeImmutable($comp['starts_at'], $utc)) {
-                throw new GameError('競賽尚未開始。', 'competition_not_started', 409);
+                throw new GameError('競賽還沒開始。', 'competition_not_started', 409);
             }
 
             $member = $this->lockRecipient($username);
             if (!$member) {
-                throw new GameError('此正式帳號尚未參賽。', 'recipient_not_joined', 409);
+                throw new GameError('這個帳號還沒加入競賽。', 'recipient_not_joined', 409);
             }
 
             $stamp = $now->setTimezone($utc)->format('Y-m-d H:i:s');
@@ -123,13 +123,13 @@ final class AdminFunding {
 
     private function validateGrantInput(string $username, int $amountCents, string $reason, string $key): void {
         if (!preg_match('/^.{1,40}$/usD', $username) || preg_match('/\p{Cc}/u', $username)) {
-            throw new GameError('名稱須為 1–40 個字，且不可包含控制字元。', 'invalid_username');
+            throw new GameError('名稱要 1–40 個字，不能有控制字元。', 'invalid_username');
         }
         if ($amountCents < 100 || $amountCents > 10000000) {
-            throw new GameError('每筆發放須為 1 至 100,000 元。', 'invalid_amount');
+            throw new GameError('每筆要在 1 到 100,000 元之間。', 'invalid_amount');
         }
         if (!preg_match('/^.{2,200}$/usD', $reason) || preg_match('/[\x00-\x1f\x7f]/u', $reason)) {
-            throw new GameError('原因須為 2 至 200 字元。', 'invalid_reason');
+            throw new GameError('原因要寫 2 到 200 個字。', 'invalid_reason');
         }
         if (!preg_match('/^[A-Za-z0-9_-]{8,64}$/D', $key)) {
             throw new GameError('請求識別碼格式不正確。', 'invalid_key');
@@ -166,7 +166,7 @@ final class AdminFunding {
         );
         $q->execute([$actor]);
         if (!$q->fetch()) {
-            throw new GameError('只有管理員可以使用此功能。', 'admin_required', 403);
+            throw new GameError('這個功能只有管理員能用。', 'admin_required', 403);
         }
     }
 

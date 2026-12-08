@@ -28,7 +28,7 @@ $user=null;
 if(isset($_SESSION['user_id'])){$user=(new Users($db))->get((int)$_SESSION['user_id']);if(!$user||$user['is_demo']||$user['username']===null){$user=null;unset($_SESSION['user_id']);}}
 $error='';
 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
-    if(!hash_equals($_SESSION['csrf'],(string)($_POST['csrf']??'')))$page('驗證已失效','<p class="error">頁面已過期，請回到 AI 工具重新連線。</p>',403);
+    if(!hash_equals($_SESSION['csrf'],(string)($_POST['csrf']??'')))$page('驗證已失效','<p class="error">頁面過期了，回到 AI 工具重新連線。</p>',403);
     $action=$_POST['action']??'';
     if($action==='login'){
         $source=$_SERVER['REMOTE_ADDR']??'unknown';
@@ -47,8 +47,8 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
 $client=$request['client'];$back=parse_url($request['redirect_uri']);
 $backLabel=in_array(strtolower($back['scheme']??''),['http','https'],true)?($back['host']??''):($back['scheme']??'').'://';
 $csrf='<input type="hidden" name="csrf" value="'.$h($_SESSION['csrf']).'">';
-$intro='<p class="oauth-lead"><strong>'.$h($client['client_name']).'</strong> 想連接你在潮汐市場的帳號，讓 AI 可以替你查詢行情與帳戶'.($request['scope']==='trade'?'、預檢與下單':'').'。</p>'
-    .'<p class="muted">授權完成後會回到：<code>'.$h($backLabel).'</code>。如果你沒有在 AI 工具裡要求連接潮汐市場，請按「拒絕」。</p>';
+$intro='<p class="oauth-lead"><strong>'.$h($client['client_name']).'</strong> 想連上你在潮汐市場的帳號，讓 AI 替你查行情和帳戶'.($request['scope']==='trade'?'、預檢和下單':'').'。</p>'
+    .'<p class="muted">授權完成後會回到：<code>'.$h($backLabel).'</code>。如果你沒有在 AI 工具裡要連潮汐市場，按「拒絕」。</p>';
 if(!$user){
     $page('登入以授權 AI 工具',$intro.'<form method="post" action="'.$h($self).'" class="oauth-form">'.$csrf.'<input type="hidden" name="action" value="login">'
         .'<label>名稱<input name="name" autocomplete="username" maxlength="40" required></label><label>密碼<input name="password" type="password" autocomplete="current-password" required></label>'

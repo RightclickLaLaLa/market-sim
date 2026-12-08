@@ -31,11 +31,11 @@ final class TradingEngine {
         return $this->tx(function()use($userId,$symbol,$side,$qty,$type,$limit,$tif,$lev,$key,$hash,$now,$clockStarted,$channel){
             $comp=$this->one('SELECT * FROM competitions WHERE id=1 FOR UPDATE');
             $m=$this->one('SELECT * FROM memberships WHERE competition_id=1 AND user_id=? FOR UPDATE',[$userId]);
-            if(!$m)throw new GameError('請先加入競賽。','not_joined',409);$mid=(int)$m['id'];
+            if(!$m)throw new GameError('先加入競賽。','not_joined',409);$mid=(int)$m['id'];
             $existing=$this->one('SELECT * FROM trade_instructions WHERE membership_id=? AND idempotency_key=?',[$mid,$key]);
-            if($existing){if($existing['request_hash']!==$hash)throw new GameError('識別碼已用於不同內容。','key_conflict',409);return $this->view($existing);}
+            if($existing){if($existing['request_hash']!==$hash)throw new GameError('這個識別碼已經用在別的委託。','key_conflict',409);return $this->view($existing);}
             $old=$this->one('SELECT * FROM orders WHERE membership_id=? AND idempotency_key=? AND instruction_id IS NULL',[$mid,$key]);
-            if($old){if($old['request_hash']!==$hash)throw new GameError('識別碼已用於不同內容。','key_conflict',409);
+            if($old){if($old['request_hash']!==$hash)throw new GameError('這個識別碼已經用在別的委託。','key_conflict',409);
                 $this->run("INSERT INTO trade_instructions(membership_id,symbol,side,order_type,quantity,filled_quantity,status,idempotency_key,request_hash,created_at,completed_at,order_id) VALUES(?,?,?,'market',?,?,'filled',?,?,?,?,?)",[$mid,$symbol,$side,$qty,$qty,$key,$hash,$old['created_at'],$old['created_at'],$old['id']]);
                 $id=(int)$this->db->lastInsertId();$this->run('UPDATE orders SET instruction_id=? WHERE id=?',[$id,$old['id']]);
                 return $this->view($this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]));}
@@ -50,17 +50,17 @@ final class TradingEngine {
     }
     private function normalize(int $userId,array $input): array {
         $user=(new Users($this->db))->get($userId);
-        if(!$user||$user['is_demo']||$user['username']===null)throw new GameError('請使用已註冊的個人帳號。','registration_required',403);
+        if(!$user||$user['is_demo']||$user['username']===null)throw new GameError('要用註冊過的帳號。','registration_required',403);
         $symbol=$input['symbol']??null;$side=$input['side']??null;$qty=$input['quantity']??null;$type=$input['order_type']??'market';$limit=$input['limit_price_cents']??null;$key=$input['idempotency_key']??null;$tifIn=$input['time_in_force']??null;$levIn=$input['leverage']??1;
-        if(!is_string($symbol)||!isset($this->market['companies'][$symbol]))throw new GameError('請選擇有效的股票。','invalid_symbol');
-        if(!in_array($side,['buy','sell','short','cover'],true))throw new GameError('請選擇有效的交易方向。','invalid_side');
-        if(!is_int($qty)||$qty<1||$qty>1000000)throw new GameError('股數必須是 1–1,000,000 的整數。','invalid_quantity');
+        if(!is_string($symbol)||!isset($this->market['companies'][$symbol]))throw new GameError('沒有這檔股票。','invalid_symbol');
+        if(!in_array($side,['buy','sell','short','cover'],true))throw new GameError('交易方向不對。','invalid_side');
+        if(!is_int($qty)||$qty<1||$qty>1000000)throw new GameError('股數要是 1–1,000,000 的整數。','invalid_quantity');
         if(!in_array($type,['market','limit'],true))throw new GameError('委託種類不正確。','invalid_order_type');
-        if($type==='limit'&&(!is_int($limit)||$limit<100||$limit>2147483647))throw new GameError('限價必須是至少 100 分的整數。','invalid_limit_price');
+        if($type==='limit'&&(!is_int($limit)||$limit<100||$limit>2147483647))throw new GameError('限價最少 1 元（100 分），要是整數分。','invalid_limit_price');
         if($type==='limit'&&!MarketRules::onTick($limit))throw new GameError(sprintf('限價 %s 元不符合升降單位：這個價位每檔 %s 元，可改為 %s 或 %s 元。',number_format($limit/100,2),number_format(MarketRules::tick($limit)/100,2),number_format(MarketRules::floorTick($limit)/100,2),number_format(MarketRules::ceilTick($limit)/100,2)),'invalid_tick_size');
         if($type==='market')$limit=null;
-        if($tifIn!==null&&!in_array($tifIn,['ROD','IOC','FOK'],true))throw new GameError('有效期別須為 ROD、IOC 或 FOK。','invalid_time_in_force');
-        if(!is_int($levIn)||!in_array($levIn,Leverage::LEVELS,true))throw new GameError('槓桿倍數須為 '.implode('、',Leverage::LEVELS).' 倍。','invalid_leverage');
+        if($tifIn!==null&&!in_array($tifIn,['ROD','IOC','FOK'],true))throw new GameError('有效期別只能是 ROD、IOC 或 FOK。','invalid_time_in_force');
+        if(!is_int($levIn)||!in_array($levIn,Leverage::LEVELS,true))throw new GameError('槓桿倍數要是 '.implode('、',Leverage::LEVELS).' 倍。','invalid_leverage');
         $lev=in_array($side,['buy','short'],true)?$levIn:1;
         $tif=$tifIn??self::defaultTif($type);
         if(!is_string($key)||!preg_match('/^[A-Za-z0-9_-]{8,64}$/D',$key))throw new GameError('訂單識別碼不正確。','invalid_key');
@@ -74,22 +74,22 @@ final class TradingEngine {
     private static function tifOf(array $i): string {return $i['time_in_force']??self::defaultTif($i['order_type']);}
     private function checkCompetition(?array $comp,DateTimeImmutable $now): void {
         if(!$comp||$comp['status']!=='active'||MarketWindow::hasEnded($comp,$now))throw new GameError('這場競賽已結束。','competition_closed',409);
-        if($now<new DateTimeImmutable($comp['starts_at'],new DateTimeZone('UTC')))throw new GameError('競賽尚未開始。','competition_not_started',409);
-        if($now->getTimestamp()-(new DateTimeImmutable($comp['last_tick_at'],new DateTimeZone('UTC')))->getTimestamp()>MarketClock::seconds($comp,MarketRules::STALE_QUOTE_SECONDS))throw new GameError('行情暫時未更新。','stale_market',409);
+        if($now<new DateTimeImmutable($comp['starts_at'],new DateTimeZone('UTC')))throw new GameError('競賽還沒開始。','competition_not_started',409);
+        if($now->getTimestamp()-(new DateTimeImmutable($comp['last_tick_at'],new DateTimeZone('UTC')))->getTimestamp()>MarketClock::seconds($comp,MarketRules::STALE_QUOTE_SECONDS))throw new GameError('行情暫停更新中。','stale_market',409);
     }
     /** Validates an order against the book and the member's free resources; returns the cash it must reserve while resting. */
     private function feasibility(int $mid,array $request,DateTimeImmutable $now): array {
         extract($request);
         $batch=$this->latestBatch();
         ['low'=>$lo,'high'=>$hi,'ref'=>$ref]=$this->band($symbol,$now);
-        if($type==='limit'&&($limit<$lo||$limit>$hi))throw new GameError(sprintf('限價必須在今日漲跌停 %s–%s 元之間。',number_format($lo/100,2),number_format($hi/100,2)),'price_limit',409);
+        if($type==='limit'&&($limit<$lo||$limit>$hi))throw new GameError(sprintf('限價要在今天的漲跌停 %s–%s 元之間。',number_format($lo/100,2),number_format($hi/100,2)),'price_limit',409);
         $r=$this->resources($mid,$symbol);$bid=in_array($side,['buy','cover'],true);
         if($side==='sell'&&$qty>$r['available_quantity'])throw new GameError('可賣股數不足。','insufficient_shares',409);
         if($side==='cover'&&$qty>$r['cover_quantity'])throw new GameError('可買回股數不足。','insufficient_short_shares',409);
         $tif??=self::defaultTif($type);
         $walk=$this->walk($symbol,$bid,$qty,$limit,$mid,$lo,$hi);
-        if($tif==='FOK'&&$walk['quantity']<$qty)throw new GameError('目前無法立即全部成交，FOK 委託整筆取消。','fok_not_filled',409);
-        if($type==='market'&&$tif!=='ROD'&&$walk['quantity']===0)throw new GameError('目前沒有可成交的對手掛單。','no_liquidity',409);
+        if($tif==='FOK'&&$walk['quantity']<$qty)throw new GameError('現在不能馬上全部成交，FOK 委託整筆取消。','fok_not_filled',409);
+        if($type==='market'&&$tif!=='ROD'&&$walk['quantity']===0)throw new GameError('現在沒有可以成交的對手掛單。','no_liquidity',409);
         $reserve=0;
         // A resting market ROD may fill anywhere up to the limit, so its remainder is reserved at the limit-up price.
         // The part the visible book fills at once is reserved at the book's prices (2026-12-06; before, every share was
@@ -105,9 +105,9 @@ final class TradingEngine {
         }
         if($side==='short'||$side==='cover'){
             $short=$this->one('SELECT * FROM short_positions WHERE membership_id=? AND symbol=?',[$mid,$symbol]);
-            if($short&&$short['risk_error'])throw new GameError('空單需管理員處理。','short_risk_error',409);
+            if($short&&$short['risk_error'])throw new GameError('這筆空單要找管理員處理。','short_risk_error',409);
             if($side==='cover'&&$walk['quantity']>0){$owned=(int)$short['quantity'];$q=$walk['quantity'];$locked=$q===$owned?(int)$short['proceeds_cents']+(int)$short['collateral_cents']:intdiv(((int)$short['proceeds_cents']+(int)$short['collateral_cents'])*$q,$owned);
-                if($locked<$walk['amount'])throw new GameError('買回金額超出鎖定款項，需管理員處理。','cover_exceeds_locked_funds',409);}
+                if($locked<$walk['amount'])throw new GameError('買回金額超過鎖定款，要找管理員處理。','cover_exceeds_locked_funds',409);}
         }
         return ['batch'=>$batch,'reserve'=>$reserve,'protect'=>$protect,'tif'=>$tif,'walk'=>$walk,'low'=>$lo,'high'=>$hi,'ref'=>$ref];
     }
@@ -194,7 +194,7 @@ final class TradingEngine {
             $mid=(int)$i['membership_id'];$symbol=$i['symbol'];$side=$i['side'];$amount=$qty*$price;
             $m=$this->one('SELECT * FROM memberships WHERE id=? FOR UPDATE',[$mid]);
             $cur=$this->one('SELECT * FROM trade_instructions WHERE id=? FOR UPDATE',[$i['id']]);
-            if($cur['status']!=='pending'||(int)$cur['quantity']-(int)$cur['filled_quantity']<$qty)throw new GameError('委託已不在簿上。','instruction_not_pending',409);
+            if($cur['status']!=='pending'||(int)$cur['quantity']-(int)$cur['filled_quantity']<$qty)throw new GameError('委託已經不在委託簿上。','instruction_not_pending',409);
             $filled=(int)$cur['filled_quantity']+$qty;$left=(int)$cur['quantity']-$filled;
             $basis=$cur['limit_price_cents']??$cur['protect_price_cents'];$lev=max(1,(int)($cur['leverage']??1));
             $reserved=($side==='buy'||$side==='short')&&$basis!==null&&$left>0?Leverage::margin($left*(int)$basis,$lev)+MarketRules::fee($left*(int)$basis):0;
@@ -212,7 +212,7 @@ final class TradingEngine {
                 $this->run('INSERT INTO positions(membership_id,symbol,quantity,cost_basis_cents,loan_cents) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE quantity=?,cost_basis_cents=?,loan_cents=?',[$mid,$symbol,$next,$nextCost,$nextLoan,$next,$nextCost,$nextLoan]);
             }else{
                 $s=$this->one('SELECT * FROM short_positions WHERE membership_id=? AND symbol=? FOR UPDATE',[$mid,$symbol]);
-                if($s&&$s['risk_error'])throw new GameError('空單需管理員處理。','short_risk_error',409);
+                if($s&&$s['risk_error'])throw new GameError('這筆空單要找管理員處理。','short_risk_error',409);
                 if($side==='short'){
                     $margin=Leverage::margin($amount,$lev);
                     if($margin+$fee>$free)throw new GameError('成交時保證金不足（含手續費）。','insufficient_cash',409);
@@ -224,7 +224,7 @@ final class TradingEngine {
                 }else{
                     $owned=(int)($s['quantity']??0);if($qty>$owned)throw new GameError('可買回股數不足。','insufficient_short_shares',409);
                     $proceeds=$qty===$owned?(int)$s['proceeds_cents']:intdiv((int)$s['proceeds_cents']*$qty,$owned);$collateral=$qty===$owned?(int)$s['collateral_cents']:intdiv((int)$s['collateral_cents']*$qty,$owned);
-                    if($proceeds+$collateral<$amount)throw new GameError('買回金額超出鎖定款項，需管理員處理。','cover_exceeds_locked_funds',409);
+                    if($proceeds+$collateral<$amount)throw new GameError('買回金額超過鎖定款，要找管理員處理。','cover_exceeds_locked_funds',409);
                     $delta=$proceeds+$collateral-$amount-$fee;
                     if($cash+$delta<$otherReserved+$reserved)throw new GameError('現金不足以支付手續費。','insufficient_cash',409);
                     $this->run('UPDATE short_positions SET quantity=quantity-?,proceeds_cents=proceeds_cents-?,collateral_cents=collateral_cents-?,leverage=IF(quantity-?=0,1,leverage),risk_error=NULL WHERE membership_id=? AND symbol=?',[$qty,$proceeds,$collateral,$qty,$mid,$symbol]);
@@ -287,7 +287,7 @@ final class TradingEngine {
             $this->one('SELECT id FROM competitions WHERE id=1 FOR UPDATE');
             $m=$this->one('SELECT id FROM memberships WHERE competition_id=1 AND user_id=? FOR UPDATE',[$userId]);
             $i=$m?$this->one('SELECT * FROM trade_instructions WHERE id=? AND membership_id=? FOR UPDATE',[$id,$m['id']]):null;
-            if(!$i)throw new GameError('找不到此委託。','instruction_not_found',404);
+            if(!$i)throw new GameError('找不到這筆委託。','instruction_not_found',404);
             if($i['status']==='pending')$this->cancelInstruction($id,'user_cancelled',$now);
             return $this->view($this->one('SELECT * FROM trade_instructions WHERE id=?',[$id]));
         });

@@ -38,7 +38,7 @@ final class Rounds {
     public function start(int $userId, int $minutes, DateTimeImmutable $wall): void {
         if (!in_array($minutes, self::MINUTES, true)) {
             $timed = implode('、', array_filter(self::MINUTES));
-            throw new GameError("一局時間須為手動結束或 {$timed} 分鐘。", 'invalid_round', 422);
+            throw new GameError("一局要選手動結束或 {$timed} 分鐘。", 'invalid_round', 422);
         }
         $open = $this->openRound();
         if ($open && $wall < $this->utc($open['ends_at'])) {

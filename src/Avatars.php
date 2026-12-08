@@ -73,7 +73,7 @@ final class Avatars {
             throw new GameError('圖片檔案空白或已損壞。', 'invalid_avatar', 422);
         }
         if ($len > self::MAX_BYTES) {
-            throw new GameError('圖片太大，請換一張小一點的圖片。', 'avatar_too_large', 413);
+            throw new GameError('圖片太大了，換一張小一點的。', 'avatar_too_large', 413);
         }
         $info = @getimagesizefromstring($bytes);
         if (!$info) {
@@ -90,7 +90,7 @@ final class Avatars {
             throw new GameError('只支援 JPG、PNG 或 WebP 圖片。', 'invalid_avatar', 422);
         }
         if ($width < 16 || $height < 16 || $width > self::MAX_DIM || $height > self::MAX_DIM) {
-            throw new GameError('圖片尺寸不合規定（需介於 16 至 ' . self::MAX_DIM . ' 像素）。', 'invalid_avatar', 422);
+            throw new GameError('圖片大小不對，邊長要在 16 到 ' . self::MAX_DIM . ' 像素之間。', 'invalid_avatar', 422);
         }
 
         $token = bin2hex(random_bytes(8));

@@ -88,15 +88,15 @@ END");
 
     /** Changes the rate; market time continues from where it is. Admin only. */
     public static function setRate(PDO $db,int $actor,int $rate,string $reason,DateTimeImmutable $real): array {
-        if(!in_array($rate,self::RATES,true))throw new GameError('倍率須為 '.implode('、',self::RATES).' 其中之一。','invalid_clock_rate');
+        if(!in_array($rate,self::RATES,true))throw new GameError('倍率要是 '.implode('、',self::RATES).' 其中之一。','invalid_clock_rate');
         $reason=trim($reason);
-        if(!preg_match('/^.{2,200}$/usD',$reason)||preg_match('/[\x00-\x1f\x7f]/u',$reason))throw new GameError('原因須為 2 至 200 字元。','invalid_reason');
+        if(!preg_match('/^.{2,200}$/usD',$reason)||preg_match('/[\x00-\x1f\x7f]/u',$reason))throw new GameError('原因要寫 2 到 200 個字。','invalid_reason');
         $db->beginTransaction();
         try{
             $comp=$db->query('SELECT * FROM competitions WHERE id=1 FOR UPDATE')->fetch(PDO::FETCH_ASSOC);
             $q=$db->prepare("SELECT id FROM users WHERE id=? AND role='admin' AND is_demo=0 AND username IS NOT NULL");$q->execute([$actor]);
             if(!$q->fetch())throw new GameError('只有管理員可以使用此功能。','admin_required',403);
-            if(!$comp)throw new GameError('市場尚未建立。','competition_missing',409);
+            if(!$comp)throw new GameError('市場還沒建立。','competition_missing',409);
             $old=self::rate($comp);$sim=self::at($comp,$real);
             if($rate!==$old){
                 $stamp=fn(DateTimeImmutable $t)=>$t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');

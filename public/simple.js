@@ -71,9 +71,9 @@ function simpleOrder(symbol,side){
    box.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-pressed',String(choices[b.dataset.choice][0]===amount)));
    box.querySelectorAll('[data-lev]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.lev)===lev)));
    if(!busy)$('#trade-submit').disabled=!q||!w.filled;
-   const levNote=lev>1?`<small>${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 將自動平倉保護</small>`:'';
+   const levNote=lev>1?`<small>${lev}× 槓桿操作約 ${dollars(w.amount)} · 虧損約 ${Math.round(75/lev)}% 會自動平倉</small>`:'';
    const pushNote=buy&&w.avg>c.price_cents*1.003?'<small>買得越多，價格會被推得越高</small>':isShort&&w.avg<c.price_cents*0.997?'<small>空得越多，價格會被壓得越低</small>':'';
-   const noBook=buy&&!c.best_ask_cents&&c.price_cents>=c.limit_up_cents?'已漲停鎖死，目前沒有人願意賣出。':!buy&&!c.best_bid_cents&&c.price_cents<=c.limit_down_cents?'已跌停鎖死，目前沒有人願意承接。':'現在沒有對手掛單，等幾秒再試。';
+   const noBook=buy&&!c.best_ask_cents&&c.price_cents>=c.limit_up_cents?'漲停鎖住了，現在沒人要賣。':!buy&&!c.best_bid_cents&&c.price_cents<=c.limit_down_cents?'跌停鎖住了，現在沒人要買。':'現在沒有對手掛單，等幾秒再試。';
    morph(box.querySelector('.simple-result'),!q?(bestRef?`一股要 ${dollars(bestRef)}，錢不夠買 1 股。`:noBook):!w.filled?noBook
     :buy?`大約買到 <b>${q.toLocaleString('zh-TW')} 股</b>，一股 ${price2(w.avg)} 元${levNote||pushNote}`
     :isShort?`大約放空 <b>${q.toLocaleString('zh-TW')} 股</b>，均價 ${price2(w.avg)} 元${levNote||pushNote||'<small>看跌獲利：股價跌越多賺越多</small>'}`
@@ -167,17 +167,17 @@ async function quickStart(e){e.preventDefault();if(busy)return;busy=true;$('#sta
 
 /** Avatars: client-side 256px square crop + upload to avatar.php, or one-tap built-in presets. */
 async function cropAvatar(file){
- if(!file||!file.type.startsWith('image/'))throw new Error('請選擇圖片檔案（JPG、PNG 或 WebP）。');
- const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('無法讀取這張圖片，請換一張試試。'))};i.src=u});
+ if(!file||!file.type.startsWith('image/'))throw new Error('選一張 JPG、PNG 或 WebP 圖片。');
+ const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('讀不到這張圖片，換一張試試。'))};i.src=u});
  const side=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-side)/2,sy=(img.naturalHeight-side)/2;
  const c=document.createElement('canvas');c.width=256;c.height=256;const g=c.getContext('2d');
  g.fillStyle='#ffffff';g.fillRect(0,0,256,256);g.drawImage(img,sx,sy,side,side,0,0,256,256);
- return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('圖片壓縮失敗，請換一張試試。')),'image/jpeg',0.86));
+ return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('圖片壓縮失敗，換一張試試。')),'image/jpeg',0.86));
 }
 async function uploadAvatarBlob(blob){
  const fd=new FormData();fd.append('avatar',blob,'avatar.jpg');
- let r;try{r=await fetch('avatar.php',{method:'POST',headers:{'X-CSRF-Token':$('meta[name="csrf-token"]').content},body:fd,cache:'no-store',signal:AbortSignal.timeout(15000)})}catch{throw new Error('上傳中斷，請檢查網路後重試。')}
- let d;try{d=await r.json()}catch{throw new Error('伺服器回應異常，請重試。')}
+ let r;try{r=await fetch('avatar.php',{method:'POST',headers:{'X-CSRF-Token':$('meta[name="csrf-token"]').content},body:fd,cache:'no-store',signal:AbortSignal.timeout(15000)})}catch{throw new Error('上傳中斷了，檢查網路後再試一次。')}
+ let d;try{d=await r.json()}catch{throw new Error('伺服器回應怪怪的，再試一次。')}
  if(!r.ok||d.error)throw new Error(d.error||'頭像上傳失敗。');
  return d.avatar;
 }
@@ -246,7 +246,7 @@ document.addEventListener('click',e=>{
  const ap=e.target.closest('[data-avatar-preset]');if(ap){pickAvatarPreset(ap.dataset.avatarPreset);return}
  const scope=e.target.closest('[data-ranking]');if(scope){rankingScope=scope.dataset.ranking;render();return}
  const lively=e.target.closest('[data-lively]');if(lively){setLively(lively.dataset.lively==='1');return}
- const ms=e.target.closest('[data-mode-switch]');if(ms){const want=ms.dataset.modeSwitch||(simpleMode?'advanced':'simple');if(want===(simpleMode?'simple':'advanced'))return;try{localStorage.setItem('tide-mode',want)}catch{notify('瀏覽器不允許儲存設定，無法切換模式。');return}location.reload();return}
+ const ms=e.target.closest('[data-mode-switch]');if(ms){const want=ms.dataset.modeSwitch||(simpleMode?'advanced':'simple');if(want===(simpleMode?'simple':'advanced'))return;try{localStorage.setItem('tide-mode',want)}catch{notify('瀏覽器不讓網站存設定，沒辦法切換模式。');return}location.reload();return}
  const side=e.target.closest('[data-simple-side]');if(side){simpleOrder(selected,side.dataset.simpleSide);return}
  const news=e.target.closest('[data-news]');if(news){publishNews(news);return}
  if(e.target.closest('[data-close-trade]')){$('#trade-dialog').close();return}

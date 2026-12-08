@@ -39,7 +39,7 @@ function renderInsight(){
  $('#home-feed').hidden=true;
  if(!d){$('#company-people').hidden=true;$('#company-money').hidden=true;$('#company-about').hidden=!st;
   if(st==='loading')morph($('#company-about'),'<div class="skeleton" aria-busy="true" aria-label="載入公司資料中"><i></i><i></i></div>');
-  else if(st==='error')morph($('#company-about'),`<p class="empty">暫時無法載入公司資料。<button type="button" class="link" data-retry-insight="${esc(symbol)}">點此重試</button></p>`);
+  else if(st==='error')morph($('#company-about'),`<p class="empty">公司資料載入失敗。<button type="button" class="link" data-retry-insight="${esc(symbol)}">再試一次</button></p>`);
   return}
  for(const id of ['#company-about','#company-people','#company-money'])$(id).hidden=false;
  if(!c)return;

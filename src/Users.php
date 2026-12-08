@@ -7,14 +7,14 @@ final class Users {
     public function register(string $name, string $username, string $password, bool $demo = false): array {
         $name = trim($name); $username = strtolower(trim($username));
         $length = preg_match_all('/./us', $name);
-        if ($length === false || $length < 1 || $length > 40) { throw new GameError('名稱請填寫 1–40 個字。', 'invalid_name'); }
-        if (!preg_match('/^.{1,40}$/usD',$username) || preg_match('/\p{Cc}/u',$username)) { throw new GameError('名稱請填寫 1–40 個字，且不可包含控制字元。','invalid_username'); }
-        if (strlen($password)<8 || strlen($password)>128) { throw new GameError('密碼請使用 8–128 個字元。','invalid_password'); }
+        if ($length === false || $length < 1 || $length > 40) { throw new GameError('名稱要 1–40 個字。', 'invalid_name'); }
+        if (!preg_match('/^.{1,40}$/usD',$username) || preg_match('/\p{Cc}/u',$username)) { throw new GameError('名稱要 1–40 個字，不能有控制字元。','invalid_username'); }
+        if (strlen($password)<8 || strlen($password)>128) { throw new GameError('密碼要 8–128 個字元。','invalid_password'); }
         try {
             $q=$this->db->prepare('INSERT INTO users(name,username,password_hash,is_demo) VALUES(?,?,?,?)');
             $q->execute([$name,$username,password_hash($password,PASSWORD_ARGON2ID),(int)$demo]);
         } catch (\PDOException $e) {
-            if (($e->errorInfo[1]??null)===1062) { throw new GameError('此名稱已被使用，名稱不可重複；請改用其他名稱或登入。','username_exists',409); }
+            if (($e->errorInfo[1]??null)===1062) { throw new GameError('這個名稱有人用了，換一個，或直接登入。','username_exists',409); }
             throw $e;
         }
         return $this->get((int)$this->db->lastInsertId());

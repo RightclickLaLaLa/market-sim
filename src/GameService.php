@@ -34,7 +34,7 @@ final class GameService {
             $this->execute('UPDATE competitions SET lively_until=GREATEST(COALESCE(lively_until,?),?),next_event_at=LEAST(next_event_at,?) WHERE id=1',[$until,$until,$this->sql($now)]);
         }));
     }
-    private function requireAdmin(int $userId): void {if(((new Users($this->db))->get($userId)['role']??'')!=='admin')throw new GameError('只有管理員可以使用此功能。','admin_required',403);}
+    private function requireAdmin(int $userId): void {if(((new Users($this->db))->get($userId)['role']??'')!=='admin')throw new GameError('這個功能只有管理員能用。','admin_required',403);}
     /** Show mode (PriceModel::LIVELY_*) for the next LIVELY_MINUTES of market time, or off. Administrators only. */
     public function setLively(int $userId,bool $on,DateTimeImmutable $now): ?string {
         $this->requireAdmin($userId);
@@ -301,7 +301,7 @@ final class GameService {
     }
     /** The player's executions as CSV rows (header first), oldest first, times in Taipei. */
     public function tradeStatement(int $userId): array {
-        $labels=['buy'=>'買進','sell'=>'賣出','short'=>'放空','cover'=>'回補'];$sources=['user'=>'自行下單','forced_cover'=>'維持率不足強制回補','bot'=>'機器人'];
+        $labels=['buy'=>'買進','sell'=>'賣出','short'=>'放空','cover'=>'買回'];$sources=['user'=>'自行下單','forced_cover'=>'維持率不足，強制買回','bot'=>'機器人'];
         $rows=[['成交時間（台北）','股票代號','公司','買賣','股數','成交價（元）','成交金額（元）','手續費（元）','現金變動（元）','委託編號','來源']];
         $q=$this->all('SELECT * FROM v_player_statement WHERE competition_id=1 AND user_id=? ORDER BY id',[$userId]);
         $money=static fn($c)=>number_format($c/100,2,'.','');
@@ -340,12 +340,12 @@ final class GameService {
         $this->execute("UPDATE competitions SET status='closed' WHERE id=1");
     }
     private function requireActive(?array $comp,DateTimeImmutable $now): void {
-        if(!$comp || $comp['status']!=='active' || MarketWindow::hasEnded($comp,$now))throw new GameError('這場競賽已結束，無法再加入或交易。','competition_closed',409);
-        if($now < $this->date($comp['starts_at']))throw new GameError('競賽尚未開始，請稍後再試。','competition_not_started',409);
+        if(!$comp || $comp['status']!=='active' || MarketWindow::hasEnded($comp,$now))throw new GameError('這場競賽結束了，不能再加入或交易。','competition_closed',409);
+        if($now < $this->date($comp['starts_at']))throw new GameError('競賽還沒開始，等一下再來。','competition_not_started',409);
     }
     private function requireRegistered(int $userId): void {
         $user=(new Users($this->db))->get($userId);
-        if(!$user||$user['is_demo']||$user['username']===null)throw new GameError('請使用已註冊的個人帳號。','registration_required',403);
+        if(!$user||$user['is_demo']||$user['username']===null)throw new GameError('要用註冊過的帳號。','registration_required',403);
     }
     private function orderView(array $order): array {
         $result=[];foreach(['id','quantity','price_cents','amount_cents'] as $k)$result[$k]=(int)$order[$k];

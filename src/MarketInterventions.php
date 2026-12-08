@@ -62,7 +62,7 @@ final class MarketInterventions {
   $before=$this->one("SELECT e.payload FROM market_interventions i JOIN game_events e ON e.id=i.event_id WHERE i.actor_user_id=? AND i.idempotency_key=?",[$userId,$idempotencyKey]);
   $seconds=$before?(int)json_decode($before['payload'],true)['duration_seconds']:(GameService::isLively($this->one('SELECT lively_until FROM competitions WHERE id=1'),$now)?30:60);
   try{return $this->publish($userId,(int)$key['id'],['scope'=>$scope,'target_id'=>$target,'sentiment'=>$sentiment,'strength'=>'high','title'=>$title,'reason'=>'管理員在網站發布','duration_seconds'=>$seconds,'idempotency_key'=>$idempotencyKey],$now);}
-  catch(GameError $e){throw new GameError(match($e->tag){'event_cooldown'=>'兩則消息要間隔 30 秒，請稍候再發布。','actor_event_limit','market_event_limit'=>'同時進行的消息太多，請等前面的消息結束。','worker_offline','stale_market'=>'行情暫停更新，恢復後才能發布消息。','competition_closed','competition_not_started'=>'市場未開放，無法發布消息。',default=>$e->getMessage()},$e->tag,$e->status);}
+  catch(GameError $e){throw new GameError(match($e->tag){'event_cooldown'=>'兩則消息要隔 30 秒，等一下再發。','actor_event_limit','market_event_limit'=>'同時進行的消息太多了，等前面的消息結束。','worker_offline','stale_market'=>'行情暫停更新，恢復後才能發布消息。','competition_closed','competition_not_started'=>'市場沒開，不能發消息。',default=>$e->getMessage()},$e->tag,$e->status);}
  }
  public function cancel(int $userId,?int $keyId,string $eventId,string $reason,DateTimeImmutable $now,bool $adminOverride=false):array{
   if(!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iD',$eventId))throw new GameError('Invalid event ID.','invalid_event');$reason=$this->text($reason,5,300);

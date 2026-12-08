@@ -12,7 +12,7 @@ const assert=require('assert');const crypto=require('crypto');const path=require
  const csrf=await page.locator('meta[name=csrf-token]').getAttribute('content');
  const duplicate=await page.request.post(base+'/game-api.php',{headers:{'X-CSRF-Token':csrf},data:{action:'register',name,username:'different_'+crypto.randomBytes(5).toString('hex'),password}});assert.equal(duplicate.status(),409,'Separate legacy username cannot bypass name uniqueness');
  await page.locator('[data-action=logout]').click();await page.waitForFunction(()=>document.querySelectorAll('#account a').length===2);
- await page.goto(base+'/?auth=register');await page.locator('#name').fill(name);await page.locator('#password').fill(password);await page.locator('#wall-submit').click();await page.locator('#wall-error').filter({hasText:'不可重複'}).waitFor();
+ await page.goto(base+'/?auth=register');await page.locator('#name').fill(name);await page.locator('#password').fill(password);await page.locator('#wall-submit').click();await page.locator('#wall-error').filter({hasText:'有人用了'}).waitFor();
  await page.locator('#login-tab').click();assert.equal(await page.locator('#wall-form input').count(),2);await page.locator('#wall-submit').click();await page.waitForURL(base+'/');await page.waitForFunction(()=>!!document.querySelector('#account [data-action=logout]'));
  state=await page.request.get(base+'/game-api.php').then(r=>r.json());assert.equal(state.portfolio.cash_cents,10000000);assert.equal(state.user.name,name);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);console.log('PASS: Chrome375px twofields Chinese register/login, duplicate error,100k once,playerrole, anonymous readonly,dynamiccount,noJSerrors');

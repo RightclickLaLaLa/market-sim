@@ -33,7 +33,7 @@ final class AgentGateway {
         $status=500;$response=[];$headers=[];$route='unknown';$orderId=null;$keys=null;$db=null;$key=null;$now=\utcNow();$wall=null;
         if($method==='GET'&&in_array($query['resource']??'status',self::READ_RESOURCES,true))$route=$query['resource']??'status';
         try {
-            if(!preg_match('/^Bearer (mkt_[a-f0-9]{64})$/iD',$authorization,$match))throw new GameError('請提供 Bearer API 金鑰。','invalid_token',401);
+            if(!preg_match('/^Bearer (mkt_[a-f0-9]{64})$/iD',$authorization,$match))throw new GameError('要帶 Bearer API 金鑰。','invalid_token',401);
             $db=\gameDb();$keys=new ApiKeys($db);$key=$keys->authenticate($match[1],$now);
             // Authentication may itself wait on a key lock; business validation uses a fresh anchor, in market time
             // (MarketClock). $wall keeps the wall clock for the audit log.
@@ -53,10 +53,10 @@ final class AgentGateway {
                 if($snapshot['user']!==null)$snapshot['user']=array_intersect_key($snapshot['user'],array_flip(['id','name']));
                 $response=array_intersect_key($snapshot,array_flip($fields[$resource]));$status=200;}
             } elseif($method==='POST') {
-                if(strtolower(trim(explode(';',$contentType??'')[0]))!=='application/json')throw new GameError('請使用 application/json。','unsupported_media_type',415);
-                if($raw===null||strlen($raw)>self::MAX_BODY)throw new GameError('請求內容過大。','payload_too_large',413);
+                if(strtolower(trim(explode(';',$contentType??'')[0]))!=='application/json')throw new GameError('要用 application/json。','unsupported_media_type',415);
+                if($raw===null||strlen($raw)>self::MAX_BODY)throw new GameError('請求內容太大了。','payload_too_large',413);
                 try{$body=json_decode($raw,false,16,JSON_THROW_ON_ERROR);}catch(JsonException){throw new GameError('JSON 格式不正確。','invalid_json',400);}
-                if(!$body instanceof stdClass)throw new GameError('請提供 JSON 物件。','invalid_body');
+                if(!$body instanceof stdClass)throw new GameError('要送 JSON 物件。','invalid_body');
                 $data=(array)$body;$action=$data['action']??null;
                 if($key['scope']==='market_events'&&!in_array($action,self::EVENT_ACTIONS,true))throw new GameError('市場事件金鑰無法交易或發放資金。','insufficient_scope',403);
                 if(!in_array($action,self::ACTIONS,true))throw new GameError('未知的操作。','invalid_action');
@@ -65,7 +65,7 @@ final class AgentGateway {
                     $keys->requireMarketEvents($key);$events=new MarketInterventions($db,$market());
                     if($action==='preview_market_event')$response=['ok'=>true,'preview'=>$events->preview($key['user_id'],$key['id'],$data,$now)];
                     elseif($action==='publish_market_event')$response=['ok'=>true,'intervention'=>$events->publish($key['user_id'],$key['id'],$data,$now)];
-                    else{if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))throw new GameError('請提供事件編號及終止原因。','invalid_event');$response=['ok'=>true,'intervention'=>$events->cancel($key['user_id'],$key['id'],$data['event_id'],$data['reason'],$now)];}
+                    else{if(!is_string($data['event_id']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','event_id','reason']))throw new GameError('要填事件編號和終止原因。','invalid_event');$response=['ok'=>true,'intervention'=>$events->cancel($key['user_id'],$key['id'],$data['event_id'],$data['reason'],$now)];}
                     if($action!=='preview_market_event')GameService::publicChanged($db);
                 }
                 else{$keys->requireTrade($key);
@@ -79,7 +79,7 @@ final class AgentGateway {
                 else{$order=$game->order($key['user_id'],$data,$now,'api');$orderId=($order['status']??'filled')==='filled'?($order['order_id']??$order['id']??null):null;$response=['ok'=>true,'order'=>$order];}
                 }
                 $status=200;
-            } else {$headers['Allow']='GET, POST';throw new GameError('僅支援 GET 與 POST。','method_not_allowed',405);}
+            } else {$headers['Allow']='GET, POST';throw new GameError('只支援 GET 和 POST。','method_not_allowed',405);}
         } catch(HistoryIntervalError $e) {
             $status=422;$response=['error'=>$e->getMessage(),'code'=>'interval_too_fine','suggested_interval'=>$e->suggestedInterval];
         } catch(GameError $e) {
@@ -88,11 +88,11 @@ final class AgentGateway {
             if($status===429)$headers['Retry-After']=(string)($e->tag==='event_cooldown'?30:($keys?->retryAfter??60));
         } catch(Throwable) {
             // Exception messages may contain request data; keep logs free of credentials.
-            error_log('agent-api internal failure');$status=500;$response=['error'=>'服務暫時無法處理請求。','code'=>'server_error'];
+            error_log('agent-api internal failure');$status=500;$response=['error'=>'伺服器暫時處理不了。','code'=>'server_error'];
         }
         if($db!==null&&$keys?->recognizedKey!==null){
             try{(new AgentAudit($db))->record($keys->recognizedKey,$route,in_array($method,['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'],true)?$method:'OTHER',$status,$orderId,$wall??$now);}
-            catch(Throwable){error_log('agent-api audit write failed');$status=500;$response=['error'=>'服務暫時無法處理請求；請先查詢原操作，重試時使用相同識別碼。','code'=>'server_error'];}
+            catch(Throwable){error_log('agent-api audit write failed');$status=500;$response=['error'=>'伺服器暫時處理不了。先查回原本的操作，重試時用同一個識別碼。','code'=>'server_error'];}
         }
         if($status>=400){
             $code=$response['code']??'server_error';

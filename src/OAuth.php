@@ -91,7 +91,7 @@ final class OAuth {
      */
     public function checkRequest(array $q): array {
         $client=is_string($q['client_id']??null)?$this->client($q['client_id']):null;
-        if(!$client)throw new OAuthPageError('這個 AI 工具尚未在本站登記，或登記資料已失效。請回到 AI 工具重新連線。');
+        if(!$client)throw new OAuthPageError('這個 AI 工具還沒在這裡登記，或登記已經失效，回到 AI 工具重新連線。');
         $redirect=$q['redirect_uri']??null;
         if($redirect===null&&count($client['redirect_uris'])===1)$redirect=$client['redirect_uris'][0];
         if(!is_string($redirect)||!self::matchRedirect($client['redirect_uris'],$redirect))throw new OAuthPageError('回傳網址與這個 AI 工具登記的不符，為了安全已停止授權。');
