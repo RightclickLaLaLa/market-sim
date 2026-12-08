@@ -5,7 +5,7 @@ $config=require getenv('MARKET_DB_CONFIG');
 if($config['database']!=='market_sim_test')throw new RuntimeException('Only market_sim_test is permitted.');
 require __DIR__.'/game.php';
 use MarketSim\{EquityHistory,GameError,GameService,LoginLog,Rounds};
-Rounds::migrate($db);$db->exec('DELETE FROM game_rounds');$db->exec('DELETE FROM equity_points');
+$db->exec('DELETE FROM game_rounds');$db->exec('DELETE FROM equity_points');
 $db->exec("UPDATE competitions SET status='active',ends_at=NULL,lively_until=NULL,last_tick_at='2026-11-17 00:00:00',next_tick_at='2026-11-18 00:00:00',next_event_at='2026-11-18 00:00:00' WHERE id=1");
 $deny=function(callable $f,string $tag): void {try{$f();}catch(GameError $e){ok($e->tag===$tag,"expected $tag, got {$e->tag}");return;}ok(false,"expected $tag");};
 $now=new DateTimeImmutable('2026-11-17T00:00:00Z');$wall=utcNow();$suffix=random_int(1000,99999);$id=[];$rounds=new Rounds($db);

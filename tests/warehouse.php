@@ -4,7 +4,7 @@ declare(strict_types=1);
 // are labelled agent, and the ROLLUP / CUBE reports add up to the tape. Run after tests/game.php (isolated test DB).
 require dirname(__DIR__).'/src/game-bootstrap.php';
 require_once __DIR__.'/book-fixture.php';
-use MarketSim\Warehouse;
+use MarketSim\{Derived,Warehouse};
 $db=gameDb();
 if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test'))throw new RuntimeException('Isolated test DB only.');
 $checks=0;
@@ -27,7 +27,7 @@ wh($channel==='api','API order stored with channel api');
 $agentBuy=(int)$db->query("SELECT COALESCE(SUM(quantity),0) FROM fact_trading_daily WHERE symbol='$symbol' AND side='buy' AND trader_type='agent'")->fetchColumn();
 wh($agentBuy===5,'agent buy quantity in the fact table');
 wh((int)$db->query("SELECT COALESCE(SUM(quantity),0) FROM fact_trading_daily WHERE symbol='$symbol' AND side='buy' AND trader_type='player'")->fetchColumn()>=3,'web buy counted as player');
-wh(Warehouse::audit($db)===0,'fact table equals a fresh aggregation');
+wh(Derived::audit($db)['fact_trading_daily']===0,'fact table equals a fresh aggregation');
 
 // 2. Reports add up to the tape.
 $w=new Warehouse($db);$tape=$db->query('SELECT COUNT(*) n,SUM(quantity) q,SUM(price_cents*quantity) t FROM trade_fills WHERE competition_id=1')->fetch(PDO::FETCH_ASSOC);
@@ -50,8 +50,8 @@ foreach([['report'=>'nope'],['report'=>'company','from'=>'2026-02-30'],['report'
 
 // 3. Tampering is caught, rebuild repairs it, migrate is idempotent.
 $db->exec("UPDATE fact_trading_daily SET quantity=quantity+1 WHERE symbol='$symbol' AND side='buy' AND trader_type='agent'");
-wh(Warehouse::audit($db)===2,'audit catches a tampered row (missing and extra)');
-Warehouse::migrate($db);wh(Warehouse::audit($db)===0,'migrate sees the totals differ and rebuilds');
-$before=$db->query('SELECT COUNT(*) FROM fact_trading_daily')->fetchColumn();Warehouse::migrate($db);
-wh($db->query('SELECT COUNT(*) FROM fact_trading_daily')->fetchColumn()===$before&&Warehouse::audit($db)===0,'second migrate changes nothing');
+wh(Derived::audit($db)['fact_trading_daily']===2,'audit catches a tampered row (missing and extra)');
+Derived::rebuild($db);wh(Derived::audit($db)['fact_trading_daily']===0,'migrate sees the totals differ and rebuilds');
+$before=$db->query('SELECT COUNT(*) FROM fact_trading_daily')->fetchColumn();Derived::rebuild($db);
+wh($db->query('SELECT COUNT(*) FROM fact_trading_daily')->fetchColumn()===$before&&Derived::audit($db)['fact_trading_daily']===0,'second migrate changes nothing');
 echo "PASS: $checks warehouse assertions\n";

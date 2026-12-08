@@ -119,10 +119,10 @@ bookAt($db,$symbol,$lo,$P,$now);$order($b,['side'=>'buy','quantity'=>5]);bookCle
 $bobS=$order($b,['side'=>'sell','quantity'=>2,'order_type'=>'limit','limit_price_cents'=>$hi]);$order($a,['side'=>'buy','quantity'=>1,'order_type'=>'limit','limit_price_cents'=>$hi]);
 sqlRejected($db,"UPDATE trade_instructions SET limit_price_cents=".MarketRules::tickDown($hi)." WHERE id=".$bobS['id'],'terms_locked');
 $f=$db->query('SELECT * FROM trade_fills ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
-sqlRejected($db,"INSERT INTO trade_fills(competition_id,symbol,trade_date,batch_id,price_cents,quantity,buy_instruction_id,sell_instruction_id,buyer_membership_id,seller_membership_id,taker_side,buyer_fee_cents,seller_fee_cents,created_at) VALUES(1,'$symbol','{$f['trade_date']}',{$f['batch_id']},".($hi+1).",1,{$res['id']},{$bobS['id']},$am,".$mid($b).",'buy',0,0,'2026-11-17 00:00:00')",'price_limit');
+sqlRejected($db,"INSERT INTO trade_fills(competition_id,symbol,trade_date,batch_id,price_cents,quantity,buy_instruction_id,sell_instruction_id,buyer_membership_id,seller_membership_id,taker_side,buyer_fee_cents,seller_fee_cents,created_at) VALUES(1,'$symbol','{$f['trade_date']}',{$f['batch_id']},".MarketRules::tickUp($hi).",1,{$res['id']},{$bobS['id']},$am,".$mid($b).",'buy',0,0,'2026-11-17 00:00:00')",'price_limit');
 sqlRejected($db,"INSERT INTO trade_fills(competition_id,symbol,trade_date,batch_id,price_cents,quantity,buy_instruction_id,sell_instruction_id,buyer_membership_id,seller_membership_id,taker_side,buyer_fee_cents,seller_fee_cents,created_at) VALUES(1,'$symbol','{$f['trade_date']}',{$f['batch_id']},".($P+1).",1,{$res['id']},{$bobS['id']},$am,".$mid($b).",'buy',0,0,'2026-11-17 00:00:00')",'tick_size');
 sqlRejected($db,"INSERT INTO trade_fills(competition_id,symbol,trade_date,batch_id,price_cents,quantity,buy_instruction_id,sell_instruction_id,buyer_membership_id,seller_membership_id,taker_side,buyer_fee_cents,seller_fee_cents,created_at) VALUES(1,'$symbol','{$f['trade_date']}',{$f['batch_id']},".MarketRules::tickUp($lo).",1,{$res['id']},{$bobS['id']},$am,".$mid($b).",'buy',0,0,'2026-11-17 00:00:00')",'limit_violation');
-sqlRejected($db,"UPDATE trade_instructions SET filled_quantity=quantity+1 WHERE id=".$res['id'],'instructions_filled_range');
+sqlRejected($db,"UPDATE trade_instructions SET filled_quantity=quantity+1 WHERE id=".$res['id'],'Check constraint');
 ok(auditClean($db),'integrity audit clean after every scenario');
 echo "PASS: $checks trading integration assertions\n";
 

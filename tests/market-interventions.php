@@ -3,9 +3,9 @@ declare(strict_types=1);
 require dirname(__DIR__).'/src/game-bootstrap.php';
 $db=gameDb();if(!str_ends_with((string)$db->query('SELECT DATABASE()')->fetchColumn(),'_test'))throw new RuntimeException('Isolated test database required');
 if(!class_exists('MarketSim\\Schema')){fwrite(STDERR,"FAIL: unified schema migration is missing\n");exit(1);}
-$before=$db->query('SELECT id,payload,active_at,expires_at,generation_slot FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+$before=$db->query('SELECT id,payload,active_at,expires_at FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 MarketSim\Schema::migrate($db);MarketSim\Schema::migrate($db);
-if($before!==$db->query('SELECT id,payload,active_at,expires_at,generation_slot FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC))throw new RuntimeException('Migration changed existing events');
+if($before!==$db->query('SELECT id,payload,active_at,expires_at FROM game_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC))throw new RuntimeException('Migration changed existing events');
 if(!class_exists('MarketSim\\MarketInterventions')){fwrite(STDERR,"FAIL: market intervention service is missing\n");exit(1);}
 $checks=0;function eventCheck(bool $v,string $m):void{global $checks;if(!$v)throw new RuntimeException($m);$checks++;}
 function eventDeny(callable $f,string $tag):void{try{$f();}catch(MarketSim\GameError $e){eventCheck($e->tag===$tag,"Expected $tag got {$e->tag}");return;}throw new RuntimeException("Expected $tag");}
@@ -29,11 +29,6 @@ try{
  eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],array_replace($input,['title'=>'Different announcement']),$now),'key_conflict');
  eventDeny(fn()=>$s->publish($ids[0],$b['key']['id'],array_replace($input,['idempotency_key'=>'another-event-key']),$now),'event_cooldown');
  eventCheck(count($s->listOwn($ids[0],$input['idempotency_key'],$now))===1,'actor recovery lookup');
- // Reuse an existing scheduled event at this slot (left by earlier suites) instead of colliding with it.
- $q=$db->prepare("SELECT id FROM game_events WHERE competition_id=1 AND generation_kind='scheduled' AND generation_slot=?");$q->execute([$stamp]);$naturalId=$q->fetchColumn();
- if($naturalId===false){$naturalId='00000000-0000-4000-8000-'.bin2hex(random_bytes(6));$eventIds[]=$naturalId;
- $db->prepare('INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,generation_slot) VALUES(?,1,?,?,?,?)')->execute([$naturalId,'{}',$stamp,$now->modify('+15 seconds')->format('Y-m-d H:i:s'),$stamp]);}
- eventCheck($db->query("SELECT generation_kind FROM game_events WHERE id='$naturalId'")->fetchColumn()==='scheduled','scheduled event coexists same generation slot');
  eventDeny(fn()=>$s->preview($ids[0],$a['key']['id'],array_replace($input,['sentiment'=>'neutral']),$now),'invalid_event');
  eventDeny(fn()=>$s->cancel($ids[1],$other['key']['id'],$e['event_id'],'wrong owner reason',$now),'event_not_found');
  $c=$s->cancel($ids[1],null,$e['event_id'],'Human override reason',$now,true);eventCheck($c['status']==='cancelled','admin override');

@@ -7,7 +7,6 @@ if($config['database']!=='market_sim_test')throw new RuntimeException('Only mark
 require __DIR__.'/game.php';
 use MarketSim\{IntegrityAudit,Leverage,MarketBots,MarketRules,Rounds};
 
-Leverage::migrate($db);
 $lastSlot=$db->query('SELECT MAX(slot_at) FROM market_batches WHERE competition_id=1')->fetchColumn();
 $now=(new DateTimeImmutable($lastSlot.' UTC'))->modify('+5 seconds');
 $db->prepare("UPDATE competitions SET status='active',ends_at=NULL,lively_until=NULL,last_tick_at=?,next_tick_at=?,next_event_at='2026-11-18 00:00:00' WHERE id=1")->execute([$lastSlot,$now->format('Y-m-d H:i:s')]);

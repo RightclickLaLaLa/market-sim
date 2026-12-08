@@ -17,7 +17,7 @@ ok(P::indexCents($profiles,['A'=>2000,'B'=>4000])===200000,'index doubles when e
 ok(P::indexCents($profiles,['A'=>1100,'B'=>2000])===106000,'index is market-cap weighted');
 $w=P::weightsBps($profiles,['A'=>1000,'B'=>2000]);ok($w===['A'=>6000,'B'=>4000],'weights in bps');
 $d=P::depthPct($profiles,['A'=>1000,'B'=>2000]);ok($d['A']>100&&$d['B']<100,'bigger company gets a deeper book');
-ok(P::depthPct(['X'=>['shares'=>1]]+$profiles,['X'=>1,'A'=>1000,'B'=>2000])['X']===P::DEPTH_MIN_PCT,'depth floor');
+ok(P::depthPct(['X'=>['shares'=>1]]+$profiles,['X'=>1,'A'=>1000,'B'=>2000])['X']===40,'depth floor');
 ok(P::volatilityLabel(150)==='高'&&P::volatilityLabel(70)==='低'&&P::volatilityLabel(100)==='中','volatility labels');
 
 // Config: every company has a size and a volatility
@@ -26,8 +26,6 @@ foreach($market['companies'] as $s=>$c){ok(($c['shares']??0)>=1000000,"$s shares
 
 // Database: columns, sync, snapshot and history
 $db=gameDb();
-P::ensureColumns($db);P::ensureColumns($db);
-ok((bool)$db->query("SHOW COLUMNS FROM companies LIKE 'shares_outstanding'")->fetch(),'shares column');
 // sync() is what setup runs; it only copies config values, so it is safe on the shared test database.
 P::sync($db,$market);$all=P::all($db);
 foreach($market['companies'] as $s=>$c)ok($all[$s]['shares']===$c['shares']&&$all[$s]['volatility_pct']===$c['volatility_pct'],"$s synced");

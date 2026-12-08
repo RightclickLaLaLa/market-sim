@@ -3,265 +3,175 @@ declare(strict_types=1);
 namespace MarketSim;
 
 use DateTimeImmutable;
-use DateTimeZone;
-use PDO;
 
-/** Accounts: registration, quick-join by name, Argon2id login and profile reads. */
+/** 帳號：註冊、只填名字就開始、登入。密碼用 Argon2id 雜湊，資料庫裡看不到原文。 */
 final class Users {
-    public const NO_PASSWORD = '!';
-    public function __construct(private PDO $db) {}
+    public const NO_PASSWORD = '!'; // 只填名字的玩家沒有密碼，永遠不能用密碼登入
+    public function __construct(private Db $db) {}
 
     public function register(string $name, string $username, string $password, bool $demo = false): array {
         $name = trim($name);
         $username = strtolower(trim($username));
-        $length = preg_match_all('/./us', $name);
-        if ($length === false || $length < 1 || $length > 40) throw new GameError('名稱請填寫 1–40 個字。', 'invalid_name');
-        if (!preg_match('/^.{1,40}$/usD', $username) || preg_match('/\p{Cc}/u', $username)) throw new GameError('名稱請填寫 1–40 個字，且不可包含控制字元。', 'invalid_username');
+        if (!preg_match('/^.{1,40}$/usD', $name)) throw new GameError('名稱請填寫 1–40 個字。', 'invalid_name');
+        self::checkUsername($username);
         if (strlen($password) < 8 || strlen($password) > 128) throw new GameError('密碼請使用 8–128 個字元。', 'invalid_password');
-        try {
-            $this->db->prepare('INSERT INTO users(name,username,password_hash,is_demo) VALUES(?,?,?,?)')
-                ->execute([$name, $username, password_hash($password, PASSWORD_ARGON2ID), (int)$demo]);
-        } catch (\PDOException $e) {
-            if (($e->errorInfo[1] ?? null) === 1062) throw new GameError('此名稱已被使用，名稱不可重複；請改用其他名稱或登入。', 'username_exists', 409);
-            throw $e;
-        }
-        return $this->get((int)$this->db->lastInsertId());
+        return $this->create($name, $username, password_hash($password, PASSWORD_ARGON2ID), $demo) ?? throw new GameError('此名稱已被使用，名稱不可重複；請改用其他名稱或登入。', 'username_exists', 409);
     }
 
+    /** 只填名字：撞名就在後面加數字。 */
     public function quick(string $name): array {
         $name = trim(preg_replace('/[\p{C}\s]+/u', ' ', $name) ?? '');
         if (!preg_match('/^.{0,12}$/usD', $name)) throw new GameError('名字最多 12 個字。', 'invalid_name');
         for ($try = 0; $try < 12; $try++) {
-            $candidate = $name === '' ? '玩家' . random_int(1000, 9999) : ($try === 0 ? $name : $name . random_int(2, $try < 6 ? 99 : 9999));
-            try {
-                $this->db->prepare('INSERT INTO users(name,username,password_hash) VALUES(?,?,?)')->execute([$candidate, strtolower($candidate), self::NO_PASSWORD]);
-                return $this->get((int)$this->db->lastInsertId());
-            } catch (\PDOException $e) {
-                if (($e->errorInfo[1] ?? null) !== 1062) throw $e;
-            }
+            $candidate = match (true) { $name === '' => '玩家' . random_int(1000, 9999), $try === 0 => $name, default => $name . random_int(2, $try < 6 ? 99 : 9999) };
+            if ($user = $this->create($candidate, strtolower($candidate), self::NO_PASSWORD)) return $user;
         }
         throw new GameError('這個名字很多人用，換一個試試。', 'username_exists', 409);
     }
 
     public function login(string $username, string $password): array {
-        $q = $this->db->prepare('SELECT id, password_hash, is_demo, username FROM users WHERE username=?');
-        $q->execute([strtolower(trim($username))]);
-        $user = $q->fetch(PDO::FETCH_ASSOC);
+        $user = $this->db->row('SELECT id,password_hash FROM users WHERE username=? AND is_demo=0', [strtolower(trim($username))]);
+        // 帳號不存在也照樣比對一次，讓外人無法從回應時間猜出有哪些帳號
         $hash = $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
-        $legacyTooLong = str_starts_with($hash, '$2y$') && strlen($password) > 72;
-        if (!password_verify($password, $hash) || !$user || $legacyTooLong || $user['is_demo'] || $user['username'] === null) {
-            throw new GameError('名稱或密碼不正確。', 'bad_login', 401);
-        }
-        if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) {
-            $this->db->prepare('UPDATE users SET password_hash=? WHERE id=?')->execute([password_hash($password, PASSWORD_ARGON2ID), $user['id']]);
-        }
-        return $this->get((int)$user['id']);
+        $tooLong = str_starts_with($hash, '$2y$') && strlen($password) > 72;
+        if (!password_verify($password, $hash) || !$user || $tooLong) throw new GameError('名稱或密碼不正確。', 'bad_login', 401);
+        if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) $this->db->run('UPDATE users SET password_hash=? WHERE id=?', [password_hash($password, PASSWORD_ARGON2ID), $user['id']]);
+        return $this->get($user['id']);
     }
 
     public function get(int $id): ?array {
-        $q = $this->db->prepare("SELECT id,name,username,is_demo,role,avatar,password_hash='!' AS quick FROM users WHERE id=?");
-        $q->execute([$id]);
-        $row = $q->fetch(PDO::FETCH_ASSOC);
-        if (!$row) return null;
-        $row['id'] = (int)$row['id'];
-        $row['is_demo'] = (bool)$row['is_demo'];
-        $row['quick'] = (bool)$row['quick'];
-        return $row;
+        $user = $this->db->row("SELECT id,name,username,is_demo,role,avatar,password_hash='!' AS quick FROM users WHERE id=?", [$id]);
+        return $user ? ['is_demo' => (bool)$user['is_demo'], 'quick' => (bool)$user['quick']] + $user : null;
+    }
+
+    public static function checkUsername(string $username): void {
+        if (!preg_match('/^\P{Cc}{1,40}$/uD', $username)) throw new GameError('名稱請填寫 1–40 個字，且不可包含控制字元。', 'invalid_username');
+    }
+
+    private function create(string $name, string $username, string $hash, bool $demo = false): ?array {
+        try {
+            return $this->get($this->db->insert('users', ['name' => $name, 'username' => $username, 'password_hash' => $hash, 'is_demo' => (int)$demo]));
+        } catch (\PDOException $e) {
+            if ($e->errorInfo[1] === 1062) return null; // 名稱重複
+            throw $e;
+        }
     }
 }
 
-/**
- * Player avatars stored directly on the users row (single-row atomic UPDATE; no separate user_avatars table or multi-table lock).
- */
+/** 大頭貼：預設圖（p:名稱）或玩家上傳的圖（u:隨機代碼，圖片存在 users 表）。 */
 final class Avatars {
     public const MAX_BYTES = 200_000;
     public const MAX_DIM = 1024;
     public const PRESETS = [
-        'classic' => ['經典', 'classic.jpg'], 'firefly' => ['流螢', 'firefly.jpg'],
-        'aha' => ['啊哈', 'aha.jpg'], 'aha2' => ['啊哈★', 'aha2.jpg'],
-        'claude' => ['Claude', 'claude.svg'], 'bull' => ['紅盤', 'bull.svg'],
-        'rocket' => ['起飛', 'rocket.svg'], 'whale' => ['大戶', 'whale.svg'],
+        'classic' => ['經典', 'classic.jpg'], 'firefly' => ['流螢', 'firefly.jpg'], 'aha' => ['啊哈', 'aha.jpg'], 'aha2' => ['啊哈★', 'aha2.jpg'],
+        'claude' => ['Claude', 'claude.svg'], 'bull' => ['紅盤', 'bull.svg'], 'rocket' => ['起飛', 'rocket.svg'], 'whale' => ['大戶', 'whale.svg'],
     ];
+    private const TYPES = [IMAGETYPE_JPEG => 'image/jpeg', IMAGETYPE_PNG => 'image/png', IMAGETYPE_WEBP => 'image/webp'];
 
-    public function __construct(private PDO $db) {}
-    public static function migrate(PDO $db): void { Schema::migrate($db); }
+    public function __construct(private Db $db) {}
 
     public function setPreset(int $userId, ?string $preset): ?string {
-        if ($preset !== null && !isset(self::PRESETS[$preset])) {
-            throw new GameError('找不到這個預設頭像。', 'invalid_avatar', 422);
-        }
-        $value = $preset === null ? null : 'p:' . $preset;
-        $this->db->prepare('UPDATE users SET avatar=?, avatar_token=NULL, avatar_mime=NULL, avatar_bytes=NULL, avatar_updated_at=NULL WHERE id=?')
-            ->execute([$value, $userId]);
-        $this->invalidate();
-        return $value;
+        if ($preset !== null && !isset(self::PRESETS[$preset])) throw new GameError('找不到這個預設頭像。', 'invalid_avatar');
+        return $this->save($userId, $preset === null ? null : "p:$preset");
     }
 
-    public function saveUpload(int $userId, string $bytes, DateTimeImmutable $now): string {
-        $len = strlen($bytes);
-        if ($len < 64) throw new GameError('圖片檔案空白或已損壞。', 'invalid_avatar', 422);
-        if ($len > self::MAX_BYTES) throw new GameError('圖片太大，請換一張小一點的圖片。', 'avatar_too_large', 413);
-        $info = @getimagesizefromstring($bytes);
-        if (!$info) throw new GameError('只支援 JPG、PNG 或 WebP 圖片。', 'invalid_avatar', 422);
-        [$width, $height, $type] = $info;
-        $mime = match ($type) {
-            IMAGETYPE_JPEG => str_starts_with($bytes, "\xFF\xD8\xFF") ? 'image/jpeg' : null,
-            IMAGETYPE_PNG => str_starts_with($bytes, "\x89PNG\r\n\x1A\n") ? 'image/png' : null,
-            IMAGETYPE_WEBP => str_starts_with($bytes, 'RIFF') && substr($bytes, 8, 4) === 'WEBP' ? 'image/webp' : null,
-            default => null,
-        };
-        if ($mime === null) throw new GameError('只支援 JPG、PNG 或 WebP 圖片。', 'invalid_avatar', 422);
-        if ($width < 16 || $height < 16 || $width > self::MAX_DIM || $height > self::MAX_DIM) {
-            throw new GameError('圖片尺寸不合規定（需介於 16 至 ' . self::MAX_DIM . ' 像素）。', 'invalid_avatar', 422);
-        }
-        $token = bin2hex(random_bytes(8));
-        $value = 'u:' . $token;
-        $at = $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-        $this->db->prepare('UPDATE users SET avatar=?, avatar_token=?, avatar_mime=?, avatar_bytes=?, avatar_updated_at=? WHERE id=?')
-            ->execute([$value, $token, $mime, $bytes, $at, $userId]);
-        $this->invalidate();
-        return $value;
+    public function saveUpload(int $userId, string $bytes): string {
+        if (strlen($bytes) > self::MAX_BYTES) throw new GameError('圖片太大，請換一張小一點的圖片。', 'avatar_too_large', 413);
+        [$width, $height, $type] = (strlen($bytes) >= 64 ? @getimagesizefromstring($bytes) : null) ?: [0, 0, 0];
+        $mime = self::TYPES[$type] ?? throw new GameError('只支援 JPG、PNG 或 WebP 圖片。', 'invalid_avatar');
+        if (min($width, $height) < 16 || max($width, $height) > self::MAX_DIM) throw new GameError('圖片尺寸不合規定（需介於 16 至 ' . self::MAX_DIM . ' 像素）。', 'invalid_avatar');
+        return $this->save($userId, 'u:' . bin2hex(random_bytes(8)), $mime, $bytes);
     }
 
     public function readByToken(string $token): ?array {
-        if (!preg_match('/^[0-9a-f]{16}$/', $token)) return null;
-        $q = $this->db->prepare('SELECT avatar_mime AS mime, avatar_bytes AS bytes FROM users WHERE avatar_token=?');
-        $q->execute([$token]);
-        $row = $q->fetch(PDO::FETCH_ASSOC);
-        return ($row && $row['mime'] !== null && $row['bytes'] !== null) ? $row : null;
+        return $this->db->row('SELECT avatar_mime mime,avatar_bytes bytes FROM users WHERE avatar=? AND avatar_bytes IS NOT NULL', ["u:$token"]);
     }
 
-    private function invalidate(): void {
+    private function save(int $userId, ?string $avatar, ?string $mime = null, ?string $bytes = null): ?string {
+        $this->db->run('UPDATE users SET avatar=?,avatar_mime=?,avatar_bytes=? WHERE id=?', [$avatar, $mime, $bytes, $userId]);
         GameService::publicChanged($this->db);
         ResultCache::forget('players-' . ResultCache::dbName($this->db));
+        return $avatar;
     }
 }
 
-/**
- * Persistent login/registration throttle backed by an atomic flock() JSON file (zero DB table overhead).
- */
+/** 登入次數限制：10 分鐘內同一帳號 10 次、同一來源 300 次（全班共用一個 IP）。存在檔案裡，不佔資料表。 */
 final class AuthLimits {
     public int $retryAfter = 600;
     public const ACCOUNT_LIMIT = 10;
     public const SOURCE_LIMIT = 300;
     private string $file;
 
-    public function __construct(PDO $db) {
-        $dir = dirname(__DIR__) . '/storage/cache';
-        if (!is_dir($dir)) @mkdir($dir, 0775, true);
-        $this->file = $dir . '/auth-limits-' . ResultCache::dbName($db) . '.json';
-    }
+    public function __construct(Db $db) { $this->file = ResultCache::file('auth-limits-' . ResultCache::dbName($db)); }
 
     public function attempt(string $username, string $source, DateTimeImmutable $now): void {
-        $ts = $now->getTimestamp();
-        $limits = [
-            hash('sha256', 'account:' . strtolower(trim($username))) => self::ACCOUNT_LIMIT,
-            hash('sha256', 'source:' . $source) => self::SOURCE_LIMIT,
-        ];
-        $this->mutate(function (array &$state) use ($limits, $ts): void {
-            foreach ($state as $k => $v) if ($ts - ($v['at'] ?? 0) > 3600) unset($state[$k]);
-            $next = [];
-            foreach ($limits as $hash => $limit) {
-                $row = $state[$hash] ?? null;
-                $elapsed = $row ? ($ts - (int)$row['win']) : 600;
-                $count = $elapsed >= 600 ? 0 : (int)$row['n'];
-                if ($count >= $limit) {
-                    $this->retryAfter = max(1, 600 - $elapsed);
+        $time = $now->getTimestamp();
+        $this->change(function (array $state) use ($username, $source, $time): array {
+            $state = array_filter($state, fn($v) => $time - $v['win'] < 600);
+            foreach ([self::account($username) => self::ACCOUNT_LIMIT, hash('sha256', "source:$source") => self::SOURCE_LIMIT] as $key => $limit) {
+                $state[$key] ??= ['n' => 0, 'win' => $time];
+                if (++$state[$key]['n'] > $limit) {
+                    $this->retryAfter = max(1, 600 - $time + $state[$key]['win']);
                     throw new GameError('登入或註冊嘗試過於頻繁，請稍後再試。', 'auth_rate_limited', 429);
                 }
-                $next[$hash] = ['n' => $count + 1, 'win' => $elapsed >= 600 ? $ts : (int)$row['win'], 'at' => $ts];
             }
-            foreach ($next as $hash => $entry) $state[$hash] = $entry;
+            return $state;
         });
     }
 
-    public function clearUsername(string $username): void {
-        $this->clearKeys([hash('sha256', 'account:' . strtolower(trim($username)))]);
-    }
+    public function clearUsername(string $username): void { $this->change(fn(array $state) => array_diff_key($state, [self::account($username) => 1])); }
 
-    public function clearKeys(array $hashes): void {
-        $this->mutate(function (array &$state) use ($hashes): void {
-            foreach ($hashes as $h) unset($state[$h]);
-        });
-    }
+    public static function resetFile(): void { array_map('unlink', glob(dirname(__DIR__) . '/storage/cache/auth-limits-*.json') ?: []); }
 
-    public static function resetFile(?string $dbName = null): void {
-        $dir = dirname(__DIR__) . '/storage/cache';
-        foreach (glob($dir . '/auth-limits-' . ($dbName ?? '*') . '.json') ?: [] as $f) @unlink($f);
-    }
+    private static function account(string $username): string { return hash('sha256', 'account:' . strtolower(trim($username))); }
 
-    private function mutate(callable $fn): void {
-        $lock = fopen($this->file . '.lock', 'c');
+    private function change(callable $update): void {
+        $lock = fopen("$this->file.lock", 'c');
         flock($lock, LOCK_EX);
         try {
-            $state = is_file($this->file) ? (json_decode((string)@file_get_contents($this->file), true) ?: []) : [];
-            $fn($state);
-            file_put_contents($this->file, json_encode($state, JSON_THROW_ON_ERROR));
+            file_put_contents($this->file, json($update(json_decode((string)@file_get_contents($this->file), true) ?: [])));
         } finally {
-            flock($lock, LOCK_UN);
             fclose($lock);
         }
     }
 }
 
-/** Sign-in history & online player presence backed by the unified audit_log table (category='login'). */
+/** 登入紀錄與目前在線的玩家。 */
 final class LoginLog {
-    public const KINDS = ['quick', 'register', 'login'];
     public const ONLINE_SECONDS = 120;
     public const SEEN_SECONDS = 45;
-
-    public function __construct(private PDO $db) {}
-    public static function migrate(PDO $db): void { Schema::migrate($db); }
+    public function __construct(private Db $db) {}
 
     public function record(int $userId, string $kind, string $userAgent, DateTimeImmutable $now): void {
-        $meta = json_encode(['kind' => $kind, 'device' => self::device($userAgent)], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $this->db->prepare("INSERT INTO audit_log(category,user_id,meta,created_at) VALUES('login',?,?,?)")
-            ->execute([$userId, $meta, $this->stamp($now)]);
+        $this->db->insert('audit_log', ['category' => 'login', 'user_id' => $userId, 'meta' => json(['kind' => $kind, 'device' => self::device($userAgent)]), 'created_at' => stamp($now)]);
         $this->seen($userId, $now);
     }
 
-    public function seen(int $userId, DateTimeImmutable $now): void {
-        $this->db->prepare('UPDATE users SET last_seen_at=? WHERE id=?')->execute([$this->stamp($now), $userId]);
-    }
+    public function seen(int $userId, DateTimeImmutable $now): void { $this->db->run('UPDATE users SET last_seen_at=? WHERE id=?', [stamp($now), $userId]); }
 
+    /** 管理員看的登入紀錄。 */
     public function admin(int $userId, DateTimeImmutable $now): array {
-        if (((new Users($this->db))->get($userId)['role'] ?? '') !== 'admin') {
-            throw new GameError('只有管理員可以使用此功能。', 'admin_required', 403);
-        }
-        $today = $now->setTimezone(new DateTimeZone('Asia/Taipei'))->setTime(0, 0);
-        $count = function (string $sql, DateTimeImmutable $at): int {
-            $q = $this->db->prepare($sql);
-            $q->execute([$this->stamp($at)]);
-            return (int)$q->fetchColumn();
-        };
-        $rows = $this->db->query("SELECT a.meta, a.created_at, u.name, u.last_seen_at FROM audit_log a JOIN users u ON u.id=a.user_id WHERE a.category='login' ORDER BY a.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
-        $iso = fn(?string $t) => $t === null ? null : (new DateTimeImmutable(substr($t, 0, 19), new DateTimeZone('UTC')))->format(DATE_ATOM);
+        Check::admin($this->db, $userId);
+        $rows = $this->db->rows("SELECT u.name,a.meta->>'$.kind' kind,a.meta->>'$.device' device,a.created_at at,u.last_seen_at FROM audit_log a JOIN users u ON u.id=a.user_id WHERE a.category='login' ORDER BY a.id DESC LIMIT 100");
         return [
-            'online' => $count('SELECT COUNT(*) FROM users WHERE last_seen_at>=?', $now->modify('-' . self::ONLINE_SECONDS . ' seconds')),
-            'today' => $count("SELECT COUNT(DISTINCT user_id) FROM audit_log WHERE category='login' AND created_at>=?", $today),
-            'logins' => array_map(function (array $r) use ($iso): array {
-                $m = json_decode($r['meta'], true) ?: [];
-                return ['name' => $r['name'], 'kind' => $m['kind'] ?? 'login', 'device' => $m['device'] ?? '其他', 'at' => $iso($r['created_at']), 'last_seen_at' => $iso($r['last_seen_at'])];
-            }, $rows),
+            'online' => $this->db->value('SELECT COUNT(*) FROM users WHERE last_seen_at>=?', [$this->onlineSince($now)]),
+            'today' => $this->db->value("SELECT COUNT(DISTINCT user_id) FROM audit_log WHERE category='login' AND created_at>=?", [stamp(taipeiDay($now))]),
+            'logins' => array_map(fn($r) => ['at' => iso($r['at']), 'last_seen_at' => iso($r['last_seen_at'])] + $r, $rows),
         ];
     }
 
+    /** 大家都看得到的在線名單。 */
     public function present(DateTimeImmutable $now): array {
-        $q = $this->db->prepare('SELECT u.name, u.avatar FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.last_seen_at>=? AND u.is_demo=0 AND u.username IS NOT NULL ORDER BY u.id');
-        $q->execute([$this->stamp($now->modify('-' . self::ONLINE_SECONDS . ' seconds'))]);
-        $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-        $avatars = [];
-        foreach ($rows as $r) if ($r['avatar'] !== null) $avatars[$r['name']] = $r['avatar'];
-        return ['players' => array_column($rows, 'name'), 'avatars' => $avatars];
+        $rows = $this->db->rows('SELECT u.name,u.avatar FROM users u JOIN memberships m ON m.user_id=u.id AND m.competition_id=1 WHERE u.last_seen_at>=? AND u.is_demo=0 AND u.username IS NOT NULL ORDER BY u.id', [$this->onlineSince($now)]);
+        return ['players' => array_column($rows, 'name'), 'avatars' => array_filter(array_column($rows, 'avatar', 'name'))];
     }
+
+    private function onlineSince(DateTimeImmutable $now): string { return stamp($now->modify('-' . self::ONLINE_SECONDS . ' seconds')); }
 
     public static function device(string $userAgent): string {
         return match (true) {
-            str_contains($userAgent, 'iPhone') => 'iPhone', str_contains($userAgent, 'iPad') => 'iPad',
-            str_contains($userAgent, 'Android') => 'Android',
+            str_contains($userAgent, 'iPhone') => 'iPhone', str_contains($userAgent, 'iPad') => 'iPad', str_contains($userAgent, 'Android') => 'Android',
             (bool)preg_match('/Windows|Macintosh|X11|CrOS/', $userAgent) => '電腦', default => '其他',
         };
     }
-
-    private function stamp(DateTimeImmutable $t): string { return $t->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'); }
 }

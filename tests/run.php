@@ -2,10 +2,6 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
-if (!is_file($root . '/src/TemplateEventProvider.php')) {
-    fwrite(STDERR, "FAIL: event generator is not implemented\n");
-    exit(1);
-}
 require $root . '/src/bootstrap.php';
 
 use MarketSim\TemplateEventProvider;

@@ -11,8 +11,8 @@ function denyAgent(callable $call,string $tag,int $status): void {try{$call();}c
 $ids=[];
 try {
     $suffix=bin2hex(random_bytes(6));
-    $insert=$db->prepare('INSERT INTO users(name,email,password_hash,is_demo,username) VALUES(?,?,?,?,?)');
-    foreach([[0,'agent-a-'.$suffix],[0,'agent-b-'.$suffix],[1,null],[0,null]] as $i=>[$demo,$student]) {$insert->execute(['Agent test','agent-'.$i.'-'.$suffix.'@example.invalid','unusable-test-password',$demo,$student]);$ids[]=(int)$db->lastInsertId();}
+    $insert=$db->prepare('INSERT INTO users(name,password_hash,is_demo,username) VALUES(?,?,?,?)');
+    foreach([[0,'agent-a-'.$suffix],[0,'agent-b-'.$suffix],[1,null],[0,null]] as $i=>[$demo,$student]) {$insert->execute(['Agent test','unusable-test-password',$demo,$student]);$ids[]=(int)$db->lastInsertId();}
     $keys=new MarketSim\ApiKeys($db);$now=new DateTimeImmutable('2026-11-17T12:00:00Z');
     $read=$keys->create($ids[0],'read bot','read');$trade=$keys->create($ids[1],'trade bot','trade');
     checkAgent(preg_match('/^mkt_[a-f0-9]{64}$/D',$read['token'])===1,'cryptographic token format');

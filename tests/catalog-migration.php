@@ -14,7 +14,7 @@ try {
     $bots="(SELECT m.id FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.role='bot')";
     foreach(['positions','orders','trade_instructions'] as $table)if($db->query("SELECT COUNT(*) FROM $table WHERE symbol IN ($new) AND membership_id NOT IN $bots")->fetchColumn())throw new RuntimeException('Run before players trade the new stocks in isolated test DB.');
     // House bots trade every listed stock; drop their rows for these four along with the stocks (rolled back below).
-    foreach(['trade_fills','trade_instructions','daily_reference','positions'] as $table)$db->exec("DELETE FROM $table WHERE symbol IN ($new)");
+    foreach(['fact_trading_daily','price_bars','trade_fills','trade_instructions','daily_reference','positions'] as $table)$db->exec("DELETE FROM $table WHERE symbol IN ($new)");
     $db->exec("DELETE FROM event_impacts WHERE symbol IN ($new)");
     $db->exec("UPDATE companies SET rival_symbol=NULL, rival_ratio_bps=NULL WHERE symbol IN ($new) OR rival_symbol IN ($new)");
 

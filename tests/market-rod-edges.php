@@ -98,9 +98,8 @@ ok($id($r1)===$id($r2)&&$cash($f)===$c1&&(int)$val("SELECT COUNT(*) FROM trade_i
 ok($free($f)===$c1-7*$hi-$fee(7*$hi),'replay does not reserve twice');
 $game->cancelOrder($f,$id($r1),$now);
 
-// 7. Fee rounding: resting market sells are one aggregated row in the walk but separate fills, and each fill's fee rounds
-// up, so the fills can cost a few cents more than the walk. With no spare cash the remainder is cancelled
-// (insufficient_cash) instead of leaving a short reservation; with the spare cents it rests at the exact formula.
+// 7. Fee rounding: every resting market sell is its own fill and each fee rounds up. The check counts them one by one,
+// so it is exact: one cent short is refused, the exact amount rests the remainder.
 bookClear($db,$now);$ladder([$P=>20]);
 $sellers=[];foreach(range(1,5) as $i){$s=$player("edge_seller$i");$rod($s,1);$sellers[]=$s;}
 bookClear($db,$now);
@@ -108,13 +107,7 @@ foreach($sellers as $s){$x=$rod($s,1,'sell');ok($row($id($x))['status']==='pendi
 $px=(int)$val("SELECT price_cents FROM trade_fills WHERE symbol='$symbol' ORDER BY id DESC LIMIT 1");
 $extra=5*$fee($px)-$fee(5*$px);ok($extra>0,"fixture: per-fill fees exceed the aggregated fee by $extra cents at $px");
 $walkCost=5*$px+$fee(5*$px);$rest=3;$exact=$walkCost+$rest*$hi+$fee($rest*$hi);
-$g1=$player('edge_gus');$setCash($g1,$exact);
-$r=$rod($g1,5+$rest);$m=$row($id($r));
-ok((int)$m['filled_quantity']===5&&$m['status']==='cancelled'&&$m['reason']==='insufficient_cash'&&(int)$m['reserved_cash_cents']===0,'remainder cancelled when the fills cost more than the walk and no cash is spare');
-ok($cash($g1)===$exact-5*$px-5*$fee($px),'the filled part is paid at the fill prices and fees');
-ok(auditClean($db),'audit clean after the cancelled remainder');
-$more=[];bookClear($db,$now);$ladder([$P=>20]);foreach(range(6,10) as $i){$s=$player("edge_seller$i");$rod($s,1);$more[]=$s;}
-bookClear($db,$now);foreach($more as $s)$rod($s,1,'sell');
+$g1=$player('edge_gus');$setCash($g1,$exact+$extra-1);denied(fn()=>$rod($g1,5+$rest),'insufficient_cash');
 $g2=$player('edge_gwen');$setCash($g2,$exact+$extra);
 $r=$rod($g2,5+$rest);$m=$row($id($r));
 ok($m['status']==='pending'&&(int)$m['filled_quantity']===5&&(int)$m['reserved_cash_cents']===$rest*$hi+$fee($rest*$hi),'with the spare cents the remainder rests at the exact formula');

@@ -15,8 +15,5 @@ try{
  try{for($i=0;$i<MarketSim\AuthLimits::SOURCE_LIMIT;$i++)$limiter->attempt("student_{$class}_$i",$class,$now);}catch(MarketSim\GameError){$blocked=$i;}
  if($blocked!==null)throw new RuntimeException("Source limit blocked student $blocked of a ".MarketSim\AuthLimits::SOURCE_LIMIT.'-student class');
  try{$limiter->attempt("student_{$class}_x",$class,$now);throw new RuntimeException('Source limit not enforced');}catch(MarketSim\GameError $e){if($e->status!==429)throw $e;}
- $hashes=[hash('sha256','source:'.$class)];
- for($i=0;$i<MarketSim\AuthLimits::SOURCE_LIMIT;$i++)$hashes[]=hash('sha256','account:'.strtolower("student_{$class}_$i"));
- $limiter->clearKeys($hashes);
  echo "PASS: persistent per-account/source authentication throttle, success reset and expiry\n";
-}finally{$limiter->clearKeys([hash('sha256','account:'.$username),hash('sha256','source:'.$source)]);}
+}finally{MarketSim\AuthLimits::resetFile();}

@@ -7,7 +7,7 @@ require __DIR__.'/game.php';
 require_once __DIR__.'/book-fixture.php';
 use MarketSim\{CompanyFundamentals,GameError,MarketInsight};
 $market=require dirname(__DIR__).'/config/market.php';
-CompanyFundamentals::migrate($db);CompanyFundamentals::sync($db,$market);
+CompanyFundamentals::sync($db,$market);
 $before=$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR);CompanyFundamentals::sync($db,$market);
 ok($before===$db->query('SELECT symbol,profile_json FROM companies ORDER BY symbol')->fetchAll(PDO::FETCH_KEY_PAIR),'running the setup twice changes nothing');
 foreach($market['companies'] as $symbol=>$c){

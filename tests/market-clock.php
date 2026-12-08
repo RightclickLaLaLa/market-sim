@@ -43,7 +43,7 @@ $c=$comp();
 $sqlRejected("UPDATE competitions SET clock_sim_at=clock_sim_at-INTERVAL 1 SECOND WHERE id=1",'clock_backwards');
 $sqlRejected("UPDATE competitions SET clock_real_at=clock_real_at+INTERVAL 1 HOUR WHERE id=1",'clock_backwards');
 $sqlRejected("UPDATE competitions SET clock_sim_at=NULL,clock_real_at=NULL WHERE id=1",'clock_backwards');
-$sqlRejected("UPDATE competitions SET clock_rate=500 WHERE id=1",'competitions_clock_rate');
+$sqlRejected("UPDATE competitions SET clock_rate=500 WHERE id=1",'Check constraint');
 ok($comp()['clock_sim_at']===$c['clock_sim_at'],'the anchor is unchanged after refused writes');
 
 // A sped-up market across the Taipei day boundary (2026-11-17 23:50 -> 2026-11-18 00:02 Taipei).
@@ -61,7 +61,7 @@ MarketClock::setRate($db,$admin,60,'cross the day',$Rr);
 // A strong news item active only between two batches (market 15:50:20-15:50:40): with one model step per batch it
 // would be missed; stepping every 5 market seconds counts it four times.
 $other=array_values(array_filter(array_column($game->snapshot(null,$Rs)['companies'],'symbol'),fn($s)=>$s!==$sym&&$s!=='TIDE'))[0];
-$db->exec("INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,generation_slot) VALUES('00000000-0000-4000-8000-00000000c10c',1,'".json_encode(['id'=>'00000000-0000-4000-8000-00000000c10c','headline'=>'時鐘測試消息','summary'=>'只在兩批報價之間生效','sentiment'=>'positive','affected_symbols'=>[$other],'impact_bps'=>300,'effects'=>[['symbol'=>$other,'impact_bps'=>300]],'active_at'=>'2026-11-17T15:50:20+00:00','expires_at'=>'2026-11-17T15:50:40+00:00','trigger'=>'scheduled'],JSON_UNESCAPED_UNICODE)."','2026-11-17 15:50:20','2026-11-17 15:50:40','2026-11-17 15:50:20')");
+$db->exec("INSERT INTO game_events(id,competition_id,payload,active_at,expires_at,created_at) VALUES('00000000-0000-4000-8000-00000000c10c',1,'".json_encode(['id'=>'00000000-0000-4000-8000-00000000c10c','headline'=>'時鐘測試消息','summary'=>'只在兩批報價之間生效','sentiment'=>'positive','affected_symbols'=>[$other],'impact_bps'=>300,'effects'=>[['symbol'=>$other,'impact_bps'=>300]],'active_at'=>'2026-11-17T15:50:20+00:00','expires_at'=>'2026-11-17T15:50:40+00:00','trigger'=>'scheduled'],JSON_UNESCAPED_UNICODE)."','2026-11-17 15:50:20','2026-11-17 15:50:40','2026-11-17 15:50:20')");
 $db->exec("INSERT INTO event_impacts(event_id,symbol,impact_bps) VALUES('00000000-0000-4000-8000-00000000c10c','$other',300)");
 $anchor0=(float)$val("SELECT anchor_cents FROM prices WHERE symbol='$other' ORDER BY batch_id DESC LIMIT 1");$quiet=array_values(array_filter(array_column($game->snapshot(null,$Rs)['companies'],'symbol'),fn($s)=>$s!==$other&&$s!==$sym&&$s!=='TIDE'))[0];
 $quiet0=(float)$val("SELECT anchor_cents FROM prices WHERE symbol='$quiet' ORDER BY batch_id DESC LIMIT 1");
