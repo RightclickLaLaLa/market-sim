@@ -5,8 +5,7 @@ declare(strict_types=1);
 require dirname(__DIR__).'/src/game-bootstrap.php';
 session_start(webSessionOptions());
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$account = isset($_SESSION['user_id']) ? (new MarketSim\Users(gameDb()))->get((int)$_SESSION['user_id']) : null;
-if (!$account || $account['is_demo'] || empty($account['username'])) unset($_SESSION['user_id']);
+sessionUser(gameDb()); // 帳號已經不在就登出
 session_write_close();
 pageHeaders("style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; img-src 'self' blob:; form-action 'self'");
 if (in_array($_GET['auth'] ?? '', ['login', 'register'], true)) { require __DIR__.'/auth-view.php'; exit; }

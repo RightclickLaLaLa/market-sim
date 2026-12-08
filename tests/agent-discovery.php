@@ -35,7 +35,7 @@ discoveryCheck($schema['components']['schemas']['MarketEventPublishRequest']['ad
 discoveryCheck($schema['components']['schemas']['MarketEventPublishRequest']['properties']['duration_seconds']['multipleOf']===5,'schema event duration increments');
 discoveryCheck($pointer['api_version']===$manifest['api_version'],'pointer version matches');
 $js=file_get_contents(dirname(__DIR__).'/public/agent.js');$html=file_get_contents(dirname(__DIR__).'/public/agent.php');
-foreach(['event-agent-prompt-text','copy-event-agent-prompt'] as $id)discoveryCheck(str_contains($html,'id="'.$id.'"')&&str_contains($js,$id),'separate event prompt '.$id);
+discoveryCheck(str_contains($html,'event-agent-prompt-text')&&str_contains($html,'data-copy="event-agent-prompt-text"'),'separate event prompt');
 $prompts=MarketSim\AgentPrompts::EVENT;discoveryCheck(str_contains($prompts,'ready_for_market_events')&&str_contains($prompts,'publish_market_event')&&str_contains($prompts,'{ORIGIN}')&&str_contains($js,'location.origin')&&str_contains($js,'dataset.template'),'current-origin event instructions');
 discoveryCheck($eventRules['combined_event_impact_cap_bps']===MarketSim\MarketRules::EVENT_LIMIT_BPS&&$eventRules['quote_move_cap_bps']===MarketSim\MarketRules::RETURN_LIMIT_BPS,'event caps track price engine');
 $catalog=require dirname(__DIR__).'/config/market.php';

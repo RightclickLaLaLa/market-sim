@@ -1,330 +1,145 @@
 <?php
 declare(strict_types=1);
+/* 網站的後端入口：網頁用 GET 拿資料（?resource=名稱），用 POST 做事（{"action":"名稱",...}）。
+   這裡只檢查格式和登入，真正的規則在 src/。 */
 require dirname(__DIR__).'/src/game-bootstrap.php';
+use MarketSim\{AdminFunding, AgentAudit, ApiKeys, AuthLimits, Avatars, Check, Db, EquityHistory, GameError, GameService, HistoryIntervalError, HistoryService, LoginLog, MarketClock, MarketInsight, MarketInterventions, MarketMining, ResultCache, Warehouse};
 
-ini_set('display_errors', '0');
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-header('X-Content-Type-Options: nosniff');
+apiHeaders();
+$news = static fn(Db $db): MarketInterventions => new MarketInterventions($db, require dirname(__DIR__).'/config/market.php');
 
-function gameReply(int $status, array $body): never {
-    http_response_code($status);
-    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    exit;
-}
-
-function clientIp(): string {
-    $source = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-    $forwarded = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '';
-    if (in_array($source, ['127.0.0.1', '::1'], true) && filter_var($forwarded, FILTER_VALIDATE_IP)) {
-        return $forwarded;
-    }
-    return $source;
-}
-
-/** Public read-only endpoints bypass PHP session locks so crowds polling the site never contend. */
-function handlePublicGet(string $resource): void {
-    if ($resource === 'history') {
-        $db = gameDb();
-        gameReply(200, (new MarketSim\HistoryService($db))->query($_GET, marketNow($db)));
-    }
-    if ($resource === 'insight') {
-        $db = gameDb();
-        gameReply(200, (new MarketSim\MarketInsight($db))->read($_GET['symbol'] ?? null, marketNow($db)));
-    }
-    if ($resource === 'players') {
-        $db = gameDb();
-        $key = 'players-' . MarketSim\ResultCache::dbName($db);
-        gameReply(200, MarketSim\ResultCache::remember($key, 2, fn() => (new MarketSim\LoginLog($db))->present(utcNow())));
-    }
-    if ($resource === 'analytics') {
-        gameReply(200, (new MarketSim\Warehouse(gameDb()))->report($_GET));
-    }
-    if ($resource === 'mining') {
+/** 不用登入的資料。不讀登入狀態，很多人同時看也不會互相等。 */
+$public = [
+    'history' => static fn(Db $db): array => (new HistoryService($db))->query($_GET, marketNow($db)),
+    'insight' => static fn(Db $db): array => (new MarketInsight($db))->read($_GET['symbol'] ?? null, marketNow($db)),
+    'players' => static fn(Db $db): array => ResultCache::remember('players-'.ResultCache::dbName($db), 2, fn() => (new LoginLog($db))->present(utcNow())),
+    'analytics' => static fn(Db $db): array => (new Warehouse($db))->report($_GET),
+    'mining' => static function (Db $db): array {
         $report = $_GET['report'] ?? '';
-        if (!is_string($report) || !in_array($report, MarketSim\MarketMining::REPORTS, true)) {
-            gameReply(422, ['error' => '分析報表不存在。', 'code' => 'invalid_report']);
-        }
-        gameReply(200, MarketSim\ResultCache::remember('mining-' . $report, 60, fn() => (new MarketSim\MarketMining(gameDb()))->report($report)));
-    }
-}
+        if (!in_array($report, MarketMining::REPORTS, true)) throw new GameError('分析報表不存在。', 'invalid_report');
+        return ResultCache::remember("mining-$report", 60, fn() => (new MarketMining($db))->report($report));
+    },
+    'bots' => static fn(Db $db): array => ['bots' => gameService($db)->bots()],
+];
 
-/** Session-aware GET endpoints (account snapshot, equity line, CSV statement, admin views). */
-function handlePrivateGet(PDO $db, ?int $userId, string $resource): never {
-    $authOnly = ['api_keys', 'api_activity', 'admin', 'admin_market_events', 'trades_csv', 'market_clock', 'logins', 'equity'];
-    if (in_array($resource, $authOnly, true) && $userId === null) {
-        gameReply(401, ['error' => '請先註冊帳號並登入。', 'code' => 'not_logged_in']);
-    }
-
-    match ($resource) {
-        'admin_market_events' => gameReply(200, [
-            'interventions' => (new MarketSim\MarketInterventions($db, require dirname(__DIR__).'/config/market.php'))->listAdmin($userId, marketNow($db)),
-        ]),
-        'api_activity' => gameReply(200, ['activity' => (new MarketSim\AgentAudit($db))->listOwn($userId)]),
-        'equity'       => gameReply(200, (new MarketSim\EquityHistory($db))->read($userId, $_GET['range'] ?? 'today', marketNow($db))),
-        'bots'         => gameReply(200, ['bots' => gameService($db)->bots()]),
-        'api_keys'     => gameReply(200, ['keys' => (new MarketSim\ApiKeys($db))->list($userId)]),
-        'logins'       => gameReply(200, (new MarketSim\LoginLog($db))->admin($userId, utcNow())),
-        'admin'        => gameReply(200, (new MarketSim\AdminFunding($db))->summary($userId, marketNow($db))),
-        default        => null,
-    };
-
-    if ($resource === 'trades_csv') {
+/** 登入後才能看的資料；管理員的資料由各個類別自己檢查身分。 */
+$private = [
+    'equity' => static fn(Db $db, int $me): array => (new EquityHistory($db))->read($me, $_GET['range'] ?? 'today', marketNow($db)),
+    'api_keys' => static fn(Db $db, int $me): array => ['keys' => (new ApiKeys($db))->list($me)],
+    'api_activity' => static fn(Db $db, int $me): array => ['activity' => (new AgentAudit($db))->listOwn($me)],
+    'logins' => static fn(Db $db, int $me): array => (new LoginLog($db))->admin($me, utcNow()),
+    'admin' => static fn(Db $db, int $me): array => (new AdminFunding($db))->summary($me, marketNow($db)),
+    'admin_market_events' => static fn(Db $db, int $me): array => ['interventions' => $news($db)->listAdmin($me, marketNow($db))],
+    'market_clock' => static function (Db $db, int $me): array {
+        Check::admin($db, $me);
+        return ['clock' => MarketClock::view($db->row('SELECT clock_rate, clock_real_at, clock_sim_at FROM competitions WHERE id = 1'), utcNow()), 'rates' => MarketClock::RATES, 'changes' => MarketClock::history($db)];
+    },
+    'trades_csv' => static function (Db $db, int $me): never {
         header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="trades-' . gmdate('Ymd') . '.csv"');
+        header('Content-Disposition: attachment; filename="trades-'.gmdate('Ymd').'.csv"');
         $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-        foreach (gameService($db)->tradeStatement($userId) as $row) {
-            fputcsv($out, $row, ',', '"', '');
-        }
-        fclose($out);
+        fwrite($out, "\xEF\xBB\xBF"); // Excel 靠這三個位元組認出 UTF-8
+        foreach (gameService($db)->tradeStatement($me) as $row) fputcsv($out, $row, ',', '"', '');
         exit;
-    }
+    },
+];
 
-    if ($resource === 'market_clock') {
-        $viewer = (new MarketSim\Users($db))->get($userId);
-        if (($viewer['role'] ?? '') !== 'admin') {
-            gameReply(403, ['error' => '只有管理員可以使用此功能。', 'code' => 'admin_required']);
-        }
-        $comp = $db->query('SELECT clock_rate, clock_real_at, clock_sim_at FROM competitions WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
-        gameReply(200, [
-            'clock'   => MarketSim\MarketClock::view($comp, utcNow()),
-            'rates'   => MarketSim\MarketClock::RATES,
-            'changes' => MarketSim\MarketClock::history($db),
-        ]);
-    }
+/** 登入後能做的事：[需要的欄位和型別, 格式錯誤時的訊息, 做什麼]。 */
+$actions = [
+    'join' => [[], '', static function (Db $db, int $me): array { gameService($db)->join($me, marketNow($db)); return []; }],
+    'order' => [[], '', static function (Db $db, int $me, array $d): array {
+        $order = gameService($db)->order($me, $d, marketNow($db));
+        (new MarketInsight($db))->changed($d['symbol']);
+        return ['order' => $order];
+    }],
+    'cancel_order' => [['instruction_id' => 'int'], '委託編號不正確。', static fn(Db $db, int $me, array $d): array => ['instruction' => gameService($db)->cancelOrder($me, $d['instruction_id'], marketNow($db))]],
+    'set_avatar' => [['preset' => '?string'], '頭像格式不正確。', static fn(Db $db, int $me, array $d): array => ['avatar' => (new Avatars($db))->setPreset($me, $d['preset'])]],
+    'create_api_key' => [['label' => 'string', 'scope' => 'string'], '請指定金鑰名稱與權限。', static fn(Db $db, int $me, array $d): array => (new ApiKeys($db))->create($me, $d['label'], $d['scope'])],
+    'revoke_api_key' => [['id' => 'int'], '金鑰編號不正確。', static function (Db $db, int $me, array $d): array { (new ApiKeys($db))->revoke($me, $d['id']); return []; }],
+    'admin_publish_news' => [['target' => 'string', 'sentiment' => 'string', 'idempotency_key' => 'string'], '請指定消息的對象與方向。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->publishFromSite($me, $d['target'], $d['sentiment'], $d['idempotency_key'], marketNow($db))]],
+    'admin_cancel_market_event' => [['event_id' => 'string', 'reason' => 'string'], '請提供事件編號及終止原因。', static fn(Db $db, int $me, array $d): array => ['intervention' => $news($db)->cancel($me, null, $d['event_id'], $d['reason'], marketNow($db), true)]],
+    'admin_set_lively' => [['on' => 'bool'], '請指定開始或結束。', static fn(Db $db, int $me, array $d): array => ['lively_until' => gameService($db)->setLively($me, $d['on'], marketNow($db))]],
+    'admin_set_round' => [['minutes' => '?int'], '請指定一局幾分鐘。', static function (Db $db, int $me, array $d): array { gameService($db)->setRound($me, $d['minutes'], marketNow($db), utcNow()); return []; }],
+    'admin_grant' => [['username' => 'string', 'amount_cents' => 'int', 'reason' => 'string', 'idempotency_key' => 'string'], '請填寫帳號、整數金額、原因與請求識別碼。', static fn(Db $db, int $me, array $d): array => ['grant' => (new AdminFunding($db))->grant($me, $d['username'], $d['amount_cents'], $d['reason'], $d['idempotency_key'], marketNow($db))]],
+    'admin_set_clock_rate' => [['rate' => 'int', 'reason' => 'string'], '請提供整數倍率與原因。', static fn(Db $db, int $me, array $d): array => ['clock' => MarketClock::setRate($db, $me, $d['rate'], $d['reason'], utcNow())]],
+];
 
-    if (isset($_GET['view']) && !is_string($_GET['view'])) {
-        gameReply(422, ['error' => '行情檢視格式不正確。', 'code' => 'invalid_view']);
-    }
-    gameReply(200, gameService($db)->snapshot($userId, marketNow($db), ($_GET['view'] ?? '') === 'lite', true));
-}
-
-function parseJsonBody(): array {
-    $contentType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
-    if ($contentType !== 'application/json') {
-        gameReply(415, ['error' => '請使用 JSON 格式。']);
-    }
-    $raw = file_get_contents('php://input', false, null, 0, 8193);
-    if ($raw === false || strlen($raw) > 8192) {
-        gameReply(413, ['error' => '請求內容過大。']);
-    }
-    try {
-        $body = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
-    } catch (JsonException) {
-        gameReply(400, ['error' => 'JSON 格式不正確。']);
-    }
-    if (!$body instanceof stdClass) {
-        gameReply(422, ['error' => '請提供 JSON 物件。']);
-    }
+/** 讀 POST 送來的 JSON。 */
+function jsonBody(): array {
+    if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') reply(415, ['error' => '請使用 JSON 格式。']);
+    $raw = (string)file_get_contents('php://input', false, null, 0, 8193);
+    if (strlen($raw) > 8192) reply(413, ['error' => '請求內容過大。']);
+    $body = json_decode($raw, false, 16);
+    if (json_last_error()) reply(400, ['error' => 'JSON 格式不正確。']);
+    if (!$body instanceof stdClass) reply(422, ['error' => '請提供 JSON 物件。']);
     return (array)$body;
 }
 
-$limiter = null;
+/** 註冊、登入、或只取名字就開始玩。 */
+function signIn(Db $db, string $action, array $d, AuthLimits $limits): array {
+    $name = $d['name'] ?? $d['username'] ?? '';
+    $password = $d['password'] ?? '';
+    $preset = $d['preset'] ?? null;
+    if (!is_string($name) || !is_string($password) || !is_string($preset ?? '')) throw new GameError('帳號欄位格式不正確。', 'invalid_account');
+    $quick = $action === 'quick_start';
+    $limits->attempt($quick ? bin2hex(random_bytes(8)) : $name, clientIp(), utcNow()); // 同名的人可以很多，所以「直接開始」只限制來源
+    if ($preset !== null && !isset(Avatars::PRESETS[$preset])) throw new GameError('找不到這個預設頭像。', 'invalid_avatar');
+    $game = gameService($db);
+    $user = match ($action) { 'quick_start' => $game->quickStart($name), 'register' => $game->register($name, $name, $password), 'login' => $game->login($name, $password) };
+    if (!$quick) $limits->clearUsername($user['username']);
+    if ($preset !== null) $user['avatar'] = (new Avatars($db))->setPreset($user['id'], $preset);
+    (new LoginLog($db))->record($user['id'], $quick ? 'quick' : $action, $_SERVER['HTTP_USER_AGENT'] ?? '', utcNow());
+    session_regenerate_id(true); // 登入後換新的編號，舊的被偷走也沒用
+    $_SESSION['user_id'] = $user['id'];
+    return $user;
+}
+
+$limits = null;
 try {
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    if ($method === 'GET') {
-        handlePublicGet((string)($_GET['resource'] ?? ''));
-    }
+    $resource = is_string($_GET['resource'] ?? '') ? $_GET['resource'] ?? '' : '';
+    if ($method === 'GET' && isset($public[$resource])) reply(200, $public[$resource](gameDb()));
 
-    if ($method === 'GET') {
-        readSession();
-    } else {
-        session_start(webSessionOptions());
-    }
-
-    $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+    $method === 'GET' ? readSession() : session_start(webSessionOptions());
     $db = gameDb();
-    $viewer = $userId ? (new MarketSim\Users($db))->get($userId) : null;
-    if (!$viewer || $viewer['is_demo'] || $viewer['username'] === null) {
-        $userId = null;
-        unset($_SESSION['user_id']);
-    }
+    $user = sessionUser($db);
+    $me = $user['id'] ?? null;
 
     if ($method === 'GET') {
-        $markSeen = $userId !== null && time() - (int)($_SESSION['seen'] ?? 0) >= MarketSim\LoginLog::SEEN_SECONDS;
-        if ($markSeen) {
-            $_SESSION['seen'] = time();
-        }
+        $seen = $me && time() - (int)($_SESSION['seen'] ?? 0) >= LoginLog::SEEN_SECONDS; // 每隔一段時間記一次「還在線上」
+        if ($seen) $_SESSION['seen'] = time();
         session_write_close();
-        if ($markSeen) {
-            (new MarketSim\LoginLog($db))->seen($userId, utcNow());
-        }
-        handlePrivateGet($db, $userId, (string)($_GET['resource'] ?? ''));
+        if ($seen) (new LoginLog($db))->seen($me, utcNow());
+        if (!isset($private[$resource])) reply(200, gameService($db)->snapshot($me, marketNow($db), ($_GET['view'] ?? '') === 'lite', true));
+        if (!$me) throw new GameError('請先註冊帳號並登入。', 'not_logged_in', 401);
+        reply(200, $private[$resource]($db, $me));
     }
+    if ($method !== 'POST') { header('Allow: GET, POST'); reply(405, ['error' => '僅支援 GET 與 POST。']); }
 
-    if ($method !== 'POST') {
-        session_write_close();
-        header('Allow: GET, POST');
-        gameReply(405, ['error' => '僅支援 GET 與 POST。']);
-    }
-
-    if (empty($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
-        gameReply(403, ['error' => '驗證已失效，請重新整理頁面後再試。']);
-    }
-
-    $data = parseJsonBody();
+    checkCsrf();
+    $data = jsonBody();
     $action = $data['action'] ?? null;
-    if (!is_string($action)) {
-        gameReply(422, ['error' => '請指定操作。']);
-    }
-    if ($action === 'demo') {
-        gameReply(403, ['error' => '遊客體驗已停用，請註冊個人帳號。', 'code' => 'guest_disabled']);
-    }
+    if ($action === 'logout') { unset($_SESSION['user_id']); session_regenerate_id(true); reply(200, ['ok' => true]); }
+    if ($action === 'quick_start' && $user) reply(200, ['ok' => true, 'user' => $user]);
+    if (in_array($action, ['login', 'register', 'quick_start'], true)) reply(200, ['ok' => true, 'user' => signIn($db, $action, $data, $limits = new AuthLimits($db))]);
 
-    foreach (['name', 'username', 'password'] as $field) {
-        if (isset($data[$field]) && !is_string($data[$field])) {
-            gameReply(422, ['error' => '帳號欄位格式不正確。']);
-        }
+    session_write_close(); // 先放開登入狀態的鎖，下單時才不會卡住同一個人的其他請求
+    if (!is_string($action) || !isset($actions[$action])) reply(422, ['error' => '不支援的操作。']);
+    if (!$me) throw new GameError('請先註冊個人帳號並登入。', 'not_logged_in', 401);
+    [$fields, $message, $run] = $actions[$action];
+    foreach ($fields as $name => $type) {
+        $value = $data[$name] ?? null;
+        if ($type[0] === '?' ? !array_key_exists($name, $data) || ($value !== null && get_debug_type($value) !== substr($type, 1)) : get_debug_type($value) !== $type) throw new GameError($message, 'invalid_request');
     }
-
-    if (in_array($action, ['login', 'register', 'quick_start'], true)) {
-        $limiter = new MarketSim\AuthLimits($db);
-        $identifier = $action === 'register'
-            ? ($data['name'] ?? $data['username'] ?? '')
-            : ($data['username'] ?? $data['name'] ?? '');
-        // Quick players may share a name (later ones get a suffix), so rate-limit by source IP.
-        $limiter->attempt($action === 'quick_start' ? bin2hex(random_bytes(8)) : (string)$identifier, clientIp(), utcNow());
-    }
-
-    if ($action === 'logout') {
-        unset($_SESSION['user_id']);
-        session_regenerate_id(true);
-        session_write_close();
-        gameReply(200, ['ok' => true]);
-    }
-
-    $game = gameService($db);
-
-    if ($action === 'quick_start') {
-        if ($userId !== null) {
-            gameReply(200, ['ok' => true, 'user' => $viewer]);
-        }
-        $preset = $data['preset'] ?? null;
-        if ($preset !== null && (!is_string($preset) || !isset(MarketSim\Avatars::PRESETS[$preset]))) {
-            gameReply(422, ['error' => '找不到這個預設頭像。', 'code' => 'invalid_avatar']);
-        }
-        $user = $game->quickStart($data['name'] ?? '');
-        if ($preset !== null) {
-            $user['avatar'] = (new MarketSim\Avatars($db))->setPreset($user['id'], $preset);
-        }
-        (new MarketSim\LoginLog($db))->record($user['id'], 'quick', $_SERVER['HTTP_USER_AGENT'] ?? '', utcNow());
-        session_regenerate_id(true);
-        $_SESSION['user_id'] = $user['id'];
-        session_write_close();
-        gameReply(200, ['ok' => true, 'user' => $user]);
-    }
-
-    if ($action === 'register' || $action === 'login') {
-        $accountName = $data['name'] ?? $data['username'] ?? '';
-        $user = $action === 'register'
-            ? $game->register($accountName, $accountName, $data['password'] ?? '')
-            : $game->login($data['username'] ?? $data['name'] ?? '', $data['password'] ?? '');
-        $limiter->clearUsername($user['username']);
-        (new MarketSim\LoginLog($db))->record($user['id'], $action, $_SERVER['HTTP_USER_AGENT'] ?? '', utcNow());
-        session_regenerate_id(true);
-        $_SESSION['user_id'] = $user['id'];
-        session_write_close();
-        gameReply(200, ['ok' => true, 'user' => $user]);
-    }
-
-    // Release session lock before database mutations so concurrent polls stay fast.
-    session_write_close();
-    if ($userId === null) {
-        gameReply(401, ['error' => '請先註冊個人帳號並登入。', 'code' => 'not_logged_in']);
-    }
-
-    if (in_array($action, ['admin_publish_news', 'admin_cancel_market_event', 'admin_grant'], true)) {
-        register_shutdown_function(fn() => MarketSim\GameService::publicChanged($db));
-    }
-
-    if ($action === 'join') {
-        $game->join($userId, marketNow($db));
-        gameReply(200, ['ok' => true]);
-    }
-    if ($action === 'set_avatar') {
-        $preset = $data['preset'] ?? null;
-        if ($preset !== null && !is_string($preset)) {
-            gameReply(422, ['error' => '頭像格式不正確。', 'code' => 'invalid_avatar']);
-        }
-        gameReply(200, ['ok' => true, 'avatar' => (new MarketSim\Avatars($db))->setPreset($userId, $preset)]);
-    }
-    if ($action === 'order') {
-        $order = $game->order($userId, $data, marketNow($db));
-        (new MarketSim\MarketInsight($db))->changed($data['symbol']);
-        gameReply(200, ['ok' => true, 'order' => $order]);
-    }
-    if ($action === 'cancel_order') {
-        if (!is_int($data['instruction_id'] ?? null) || $data['instruction_id'] < 1) {
-            gameReply(422, ['error' => '委託編號不正確。', 'code' => 'invalid_instruction']);
-        }
-        gameReply(200, ['ok' => true, 'instruction' => $game->cancelOrder($userId, $data['instruction_id'], marketNow($db))]);
-    }
-    if ($action === 'create_api_key') {
-        if (!is_string($data['label'] ?? null) || !is_string($data['scope'] ?? null)) {
-            gameReply(422, ['error' => '請指定金鑰名稱與權限。']);
-        }
-        gameReply(201, ['ok' => true] + (new MarketSim\ApiKeys($db))->create($userId, $data['label'], $data['scope']));
-    }
-    if ($action === 'revoke_api_key') {
-        if (!is_int($data['id'] ?? null) || $data['id'] < 1) {
-            gameReply(422, ['error' => '金鑰編號不正確。']);
-        }
-        (new MarketSim\ApiKeys($db))->revoke($userId, $data['id']);
-        gameReply(200, ['ok' => true]);
-    }
-    if ($action === 'admin_publish_news') {
-        foreach (['target', 'sentiment', 'idempotency_key'] as $field) {
-            if (!is_string($data[$field] ?? null)) {
-                gameReply(422, ['error' => '請指定消息的對象與方向。', 'code' => 'invalid_event']);
-            }
-        }
-        $interventions = new MarketSim\MarketInterventions($db, require dirname(__DIR__).'/config/market.php');
-        gameReply(200, ['ok' => true, 'intervention' => $interventions->publishFromSite($userId, $data['target'], $data['sentiment'], $data['idempotency_key'], marketNow($db))]);
-    }
-    if ($action === 'admin_set_lively') {
-        if (!is_bool($data['on'] ?? null)) {
-            gameReply(422, ['error' => '請指定開始或結束。']);
-        }
-        gameReply(200, ['ok' => true, 'lively_until' => $game->setLively($userId, $data['on'], marketNow($db))]);
-    }
-    if ($action === 'admin_set_round') {
-        if (!array_key_exists('minutes', $data) || ($data['minutes'] !== null && !is_int($data['minutes']))) {
-            gameReply(422, ['error' => '請指定一局幾分鐘。', 'code' => 'invalid_round']);
-        }
-        $game->setRound($userId, $data['minutes'], marketNow($db), utcNow());
-        gameReply(200, ['ok' => true]);
-    }
-    if ($action === 'admin_cancel_market_event') {
-        if (!is_string($data['event_id'] ?? null) || !is_string($data['reason'] ?? null) || array_diff(array_keys($data), ['action', 'event_id', 'reason'])) {
-            gameReply(422, ['error' => '請提供事件編號及終止原因。', 'code' => 'invalid_event']);
-        }
-        $interventions = new MarketSim\MarketInterventions($db, require dirname(__DIR__).'/config/market.php');
-        gameReply(200, ['ok' => true, 'intervention' => $interventions->cancel($userId, null, $data['event_id'], $data['reason'], marketNow($db), true)]);
-    }
-    if ($action === 'admin_grant') {
-        if (!is_string($data['username'] ?? null) || !is_int($data['amount_cents'] ?? null) || !is_string($data['reason'] ?? null) || !is_string($data['idempotency_key'] ?? null)) {
-            gameReply(422, ['error' => '請填寫帳號、整數金額、原因與請求識別碼。']);
-        }
-        $grant = (new MarketSim\AdminFunding($db))->grant($userId, $data['username'], $data['amount_cents'], $data['reason'], $data['idempotency_key'], marketNow($db));
-        gameReply(200, ['ok' => true, 'grant' => $grant]);
-    }
-    if ($action === 'admin_set_clock_rate') {
-        if (!is_int($data['rate'] ?? null) || !is_string($data['reason'] ?? null) || array_diff(array_keys($data), ['action', 'rate', 'reason'])) {
-            gameReply(422, ['error' => '請提供整數倍率與原因。', 'code' => 'invalid_clock_rate']);
-        }
-        gameReply(200, ['ok' => true, 'clock' => MarketSim\MarketClock::setRate($db, $userId, $data['rate'], $data['reason'], utcNow())]);
-    }
-
-    gameReply(422, ['error' => '不支援的操作。']);
-} catch (MarketSim\HistoryIntervalError $e) {
-    gameReply(422, ['error' => $e->getMessage(), 'code' => 'interval_too_fine', 'suggested_interval' => $e->suggestedInterval]);
-} catch (MarketSim\GameError $e) {
-    if ($e->status === 429) {
-        header('Retry-After: ' . ($limiter->retryAfter ?? 600));
-    }
-    gameReply($e->status, ['error' => $e->getMessage(), 'code' => $e->tag]);
+    $result = $run($db, $me, $data);
+    if (in_array($action, ['admin_publish_news', 'admin_cancel_market_event', 'admin_grant'], true)) GameService::publicChanged($db);
+    reply($action === 'create_api_key' ? 201 : 200, ['ok' => true] + $result);
+} catch (HistoryIntervalError $e) {
+    reply(422, ['error' => $e->getMessage(), 'code' => $e->tag, 'suggested_interval' => $e->suggestedInterval]);
+} catch (GameError $e) {
+    if ($e->status === 429) header('Retry-After: '.($limits->retryAfter ?? 600));
+    reply($e->status, ['error' => $e->getMessage(), 'code' => $e->tag]);
 } catch (Throwable $e) {
     error_log((string)$e);
-    gameReply(500, ['error' => '暫時無法完成操作，請稍後重試；若已下單，請先查看成交紀錄。', 'code' => 'server_error']);
+    reply(500, ['error' => '暫時無法完成操作，請稍後重試；若已下單，請先查看成交紀錄。', 'code' => 'server_error']);
 }
