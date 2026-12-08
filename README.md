@@ -36,17 +36,30 @@
 
 ## 簡單模式與進階模式（2026-12-08）
 
-網站預設是**簡單模式**，給沒買過股票的人用，以手機為主：一條走勢線（漲紅跌綠）、好消息／壞消息、兩個大按鈕「買進」（選花多少錢）和「賣出」（一半或全部），以及「我的」和「排行榜」。下單用市價 IOC，走同一套撮合、手續費與重送保護。頂欄的「進階」切到**進階模式**：K 線、五檔、限價單、ROD／IOC／FOK、放空、委託與成交紀錄、市場分析、AI Agent。選擇存在瀏覽器的 `localStorage`（`tide-mode`）。程式在 `public/simple.js`，兩種模式的畫面用 `simple-only`／`advanced-only` 區分。
+網站預設是**簡單模式**，給沒買過股票的人用，以手機為主。頂欄的「進階」切到**進階模式**：K 線（含歷史最高、最低線）、五檔、限價單、ROD／IOC／FOK、放空、委託與成交紀錄、市場分析、AI Agent。選擇存在瀏覽器的 `localStorage`（`tide-mode`）。兩種模式的畫面用 `simple-only`／`advanced-only` 與 `body[data-mode]` 區分。
+
+簡單模式的頁面：
+
+- **首頁**（`#market`）：大盤、十家公司的色塊（漲紅跌綠，顏色越深漲跌越大）、剛剛誰買了什麼。點色塊會展開成公司頁。
+- **公司頁**（`#stock-RCAI`）：走勢線（標出最高、最低和自己的買賣點）、最近的消息、誰在買賣、持有最多的人、公司在做什麼、營收、獲利、本益比、股利、財務報表。底部固定「買進」「賣出」。
+- **下單**：滑桿選金額或股數，用市價 IOC，走同一套撮合、手續費與重送保護。成交後有浪潮動畫、持股名次和成就。
+- **我的、排行榜**：賺賠、成就、再賺多少就超過前一名。
+
+程式：`public/simple.js`（首頁、公司頁、下單）、`public/company.js`（公司資料、財報、誰在買賣）、`public/simple-chart.js`（走勢線）、`public/motion.js`（數字滾動、浪潮、局部更新）、`public/simple.css`、`public/company.css`。數字字型是 Barlow（OFL 授權，`public/vendor/barlow/`）。
+
+**公司資料與誰在買賣**：`GET game-api.php?resource=insight&symbol=RCAI`（公開，快取 3 秒，`src/MarketInsight.php`），讀 `trade_fills`、`orders`、`positions` 和 `price_bars_1h`，只顯示排行榜上本來就公開的名字。代號給 `TIDE` 會回全市場的最新交易和最多人持有的股票。
+
+**財務報表**：`database/fundamentals.sql` 的四張表 `company_details`、`company_products`、`company_financials`、`company_dividends` 和檢視表 `v_company_financials`（用視窗函數算年增率與近四季合計）。數字是虛構的，由 `config/market.php` 的 `about` 經 `src/CompanyFundamentals.php` 產生，`bin/setup.php` 重跑結果相同。財報不影響股價。
 
 **直接開始玩**：訪客按「開始玩」，填一個名字（可留空）就有帳號和 10 萬元，不用註冊和密碼（`Users::quick`、動作 `quick_start`）。登入狀態存在瀏覽器 30 天；清除瀏覽資料、用無痕視窗或換手機就回不到原帳號。名字重複會自動加數字。要密碼或 API 金鑰的人仍可用 `?auth=register` 註冊。
 
 **登入紀錄**：管理員的「管理」頁顯示目前在線人數、今天登入人數和最近 100 筆登入（時間、玩家、方式、裝置種類、最後在線），存在 `login_log`（`src/LoginLog.php`），不存 IP。
 
-**排行榜**：簡單模式預設只比「今天加入」的人，可切到全部。
+**排行榜**：簡單模式預設只比「今天加入」的人，可切到全部。還沒交易過的人不列入。
 
 **展示模式**：平常 15 分鐘內一檔股票上下約 1%，課堂上看不出來。管理員在走勢圖下方按「開始 20 分鐘」後，消息改為每 20–45 秒一則、影響 3 倍，短期波動 4 倍，大盤 15 分鐘平均漲約 4%，時間到自動恢復（`competitions.lively_until`、`PriceModel::LIVELY_*`）。模擬 15 分鐘：一檔上下約 7%，約 7% 的股票收跌。每日漲跌停 ±10% 不變，所以同一天不要連開很多次。
 
-**發布消息按鈕**：管理員在行情頁的走勢圖下方可以對目前的公司或全市場發布「好消息」「壞消息」。每則是 60 秒的高強度事件（展示模式中 30 秒），本機實測約 70 秒漲 2%，對手反向約 1%；兩則間隔 30 秒、同時最多 3 則，紀錄在「事件管理」。展示流程見 [docs/30](docs/30-demo-runbook.md)。
+**發布消息按鈕**：管理員在首頁或公司頁的走勢圖下方可以對目前的公司或全市場發布「好消息」「壞消息」。每則是 60 秒的高強度事件（展示模式中 30 秒），本機實測約 70 秒漲 2%，對手反向約 1%；兩則間隔 30 秒、同時最多 3 則，紀錄在「事件管理」。展示流程見 [docs/30](docs/30-demo-runbook.md)。
 
 **股票代號**：2026-12-08 起 NOVA 改為 **RCAI**（右鍵AI）、CHIP 改為 **YZAI**（元智AI）。`bin/setup.php` 讀 `config/market.php` 的 `renamed_symbols`，用 `src/SymbolRename.php` 在一筆交易內改掉所有資料表，改完跑一致性稽核，有差異就全部退回。
 
@@ -206,6 +219,7 @@ python tests/trading-concurrency.py $php
 & $php tests/snapshot-cache.php
 & $php tests/symbol-rename.php
 & $php tests/quick-start.php
+& $php tests/insight.php
 Remove-Item Env:MARKET_DB_CONFIG
 ```
 

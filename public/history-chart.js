@@ -11,7 +11,8 @@
  const MA_WARMUP=20, MAX_BARS=1190; // extra candles before the window so MA20 starts at its left edge; server limit 1200
  // Simple mode (simple.js): always a line, red when it rose over the range and green when it fell, no settings.
  const SIMPLE=document.body?.dataset.mode==='simple';
- const KEY=SIMPLE?'market-history-simple-v1':'market-history-preferences-v3';
+ if(SIMPLE)Object.assign(PRESETS,{'1d':[300,96,'今天'],all:[3600,1100,'全部']});
+ const KEY=SIMPLE?'market-history-simple-v2':'market-history-preferences-v3';
  const TAIPEI=28800; // Lightweight Charts works in UTC; shifting by +8 h makes its axis read in Taipei time.
  const toChart=iso=>Math.floor(Date.parse(iso)/1000)+TAIPEI;
  const fmt=(t,withYear=false)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'UTC',...(withYear?{year:'numeric'}:{}),month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t*1000));
@@ -23,7 +24,7 @@
  class MarketHistoryChart {
   constructor(container,{symbol,name}={}) {
    this.el=container;this.symbol=symbol;this.name=name||symbol;this.version=0;this.live=true;this.bars=[];this.events=[];this.lines={};this.loadingOlder=false;
-   this.pref={preset:SIMPLE?'15m':'1d',type:'auto',ma:false,volume:!SIMPLE,trades:true};this.trades=[];this.orders=[];
+   this.pref={preset:'1d',type:'auto',ma:false,volume:!SIMPLE,trades:true};this.trades=[];this.orders=[];
    try{const p=JSON.parse(localStorage.getItem(KEY)||'{}');if(PRESETS[p.preset])this.pref.preset=p.preset;if(['auto','line','area','candles'].includes(p.type))this.pref.type=p.type;if(typeof p.ma==='boolean')this.pref.ma=p.ma;for(const k of ['volume','trades'])if(typeof p[k]==='boolean')this.pref[k]=p[k];}catch{}
    this.build();this.fetchHistory();
   }
@@ -84,12 +85,14 @@
    this.markers=LWC.createSeriesMarkers(this.main,[]);
    this.render(false);
   }
-  setSymbol(symbol,name){if(symbol===this.symbol)return;this.symbol=symbol;this.name=name||symbol;this.bars=[];this.events=[];this.hover=null;this.live=true;this.watermark?.applyOptions({lines:[{text:symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]});this.fetchHistory();}
+  setSymbol(symbol,name){if(symbol===this.symbol)return;this.symbol=symbol;this.record=null;this.name=name||symbol;this.bars=[];this.events=[];this.hover=null;this.live=true;this.watermark?.applyOptions({lines:[{text:symbol,fontSize:48,color:'rgba(128,128,128,.12)'}]});this.fetchHistory();}
   /** Called on every snapshot; refreshes reference/limit lines and, while following live, reloads the window. */
   updateQuote(company,batchTime,costCents=null){
    this.quote=company;this.cost=costCents;this.drawPriceLines();
    if(!batchTime||batchTime===this.lastBatch)return;this.lastBatch=batchTime;if(this.live&&!this.controller)this.fetchHistory(true);
   }
+  /** All-time high and low of this stock (MarketInsight), as price lines. */
+  setRecord(record){if(JSON.stringify(record)===JSON.stringify(this.record??null))return;this.record=record;this.drawPriceLines();}
   /** The player's executions in this stock (the snapshot's latest 100), drawn as 買/賣/空/回 markers. */
   setTrades(list){const next=(list||[]).filter(t=>t.symbol===this.symbol);if(JSON.stringify(next)===JSON.stringify(this.trades))return;this.trades=next;this.render(false);}
   /** The player's pending limit orders in this stock: a dashed price line each, and a cancel chip under the chart. */
@@ -163,6 +166,7 @@
    if(!this.main)return;for(const l of Object.values(this.lines))this.main.removePriceLine(l);this.lines={};const q=this.quote,c=this.colors();
    if(!q||q.symbol!==this.symbol)return;const add=(k,cents,color,title,style,width=1)=>{if(cents)this.lines[k]=this.main.createPriceLine({price:cents/100,color,lineWidth:width,lineStyle:style,axisLabelVisible:!!title,title});};
    if(!SIMPLE&&this.seconds()<3600){add('ref',q.reference_cents,c.muted,'',LWC.LineStyle.Dashed);add('up',q.limit_up_cents,c.up,'漲停',LWC.LineStyle.Dotted);add('down',q.limit_down_cents,c.down,'跌停',LWC.LineStyle.Dotted);}
+   if(!SIMPLE&&this.record){add('high',this.record.high_cents,c.muted,'歷史最高',LWC.LineStyle.SparseDotted);add('low',this.record.low_cents,c.muted,'歷史最低',LWC.LineStyle.SparseDotted);}
    if(this.cost)add('cost',this.cost,c.accent,SIMPLE?'我的買價':'成本',LWC.LineStyle.Solid);
    const names={buy:'買',sell:'賣',short:'空',cover:'回'};
    for(const o of this.orders)add('o'+o.id,o.limit_price_cents,['buy','cover'].includes(o.side)?c.up:c.down,`${names[o.side]||''} ${Number(o.quantity)-Number(o.filled_quantity||0)}`,LWC.LineStyle.LargeDashed,2);

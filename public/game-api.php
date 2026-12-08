@@ -7,6 +7,8 @@ function gameReply(int $status,array $body): never { http_response_code($status)
 try {
     // Public history bypasses sessions, account lookups and full market snapshots.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='history')gameReply(200,(new MarketSim\HistoryService($hdb=gameDb()))->query($_GET,marketNow($hdb)));
+    // Public company page: what the company does, its statements, and who holds and trades it.
+    if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='insight')gameReply(200,(new MarketSim\MarketInsight($idb=gameDb()))->read($_GET['symbol']??null,marketNow($idb)));
     // Public market analysis (aggregates only, no account data): OLAP reports over the star schema.
     if(($_SERVER['REQUEST_METHOD']??'')==='GET'&&($_GET['resource']??null)==='analytics')gameReply(200,(new MarketSim\Warehouse(gameDb()))->report($_GET));
     // Data mining results are cached for a minute: they scan up to a day of orders and the page is public.
@@ -14,12 +16,12 @@ try {
         $report=$_GET['report']??'';if(!is_string($report)||!in_array($report,MarketSim\MarketMining::REPORTS,true))gameReply(422,['error'=>'分析報表不存在。','code'=>'invalid_report']);
         gameReply(200,MarketSim\ResultCache::remember('mining-'.$report,60,fn()=>(new MarketSim\MarketMining(gameDb()))->report($report)));
     }
-    session_start(webSessionOptions());
+    $method=$_SERVER['REQUEST_METHOD'];
+    if($method==='GET')readSession();else session_start(webSessionOptions());
     $userId=isset($_SESSION['user_id'])?(int)$_SESSION['user_id']:null;
     $db=gameDb();
     $viewer=$userId?(new MarketSim\Users($db))->get($userId):null;
     if(!$viewer||$viewer['is_demo']||$viewer['username']===null){$userId=null;unset($_SESSION['user_id']);}
-    $method=$_SERVER['REQUEST_METHOD'];
     if($method==='GET') {
         // At most one write per player and SEEN_SECONDS; the page polls every second.
         $seen=$userId!==null&&time()-(int)($_SESSION['seen']??0)>=MarketSim\LoginLog::SEEN_SECONDS;if($seen)$_SESSION['seen']=time();
@@ -109,7 +111,7 @@ try {
         if(!is_int($data['rate']??null)||!is_string($data['reason']??null)||array_diff(array_keys($data),['action','rate','reason']))gameReply(422,['error'=>'請提供整數倍率與原因。','code'=>'invalid_clock_rate']);
         gameReply(200,['ok'=>true,'clock'=>MarketSim\MarketClock::setRate($db,$userId,$data['rate'],$data['reason'],utcNow())]);
     }
-    if($action==='order')gameReply(200,['ok'=>true,'order'=>$game->order($userId,$data,marketNow($db))]);
+    if($action==='order'){$order=$game->order($userId,$data,marketNow($db));(new MarketSim\MarketInsight($db))->changed($data['symbol']);gameReply(200,['ok'=>true,'order'=>$order]);}
     if($action==='cancel_order'){
         if(!is_int($data['instruction_id']??null)||$data['instruction_id']<1)gameReply(422,['error'=>'委託編號不正確。','code'=>'invalid_instruction']);
         gameReply(200,['ok'=>true,'instruction'=>$game->cancelOrder($userId,$data['instruction_id'],marketNow($db))]);

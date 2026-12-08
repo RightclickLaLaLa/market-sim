@@ -35,7 +35,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
  assert.equal(await page.evaluate(()=>typeof window.MarketHistoryChart),'function');
  assert.equal(requests[0].searchParams.get('interval'),'900','a day is drawn in 15-minute candles');
  const shown=()=>page.evaluate(()=>{const r=chart.chart.timeScale().getVisibleLogicalRange();return Math.min(chart.bars.length-1,Math.floor(r.to))-Math.ceil(r.from)+1;});
- await page.waitForTimeout(100); assert.ok(Math.abs(await shown()-96)<=1,'default range shows one day: '+await shown());
+ for(let i=0;i<40&&Math.abs(await shown()-96)>1;i++)await page.waitForTimeout(50); assert.ok(Math.abs(await shown()-96)<=1,'default range shows one day: '+await shown());
  assert.ok(await page.locator('.mh-canvas canvas').count()>0,'Lightweight Charts canvas rendered');
  assert.ok(await page.locator('#tv-attr-logo').count()===1,'TradingView attribution logo kept (Apache-2.0 notice)');
  const legend=await page.locator('.mh-legend').innerText(); assert.ok(legend.includes('近 1 日')&&legend.includes('最高')&&legend.includes('%'),'summary of the range on screen');

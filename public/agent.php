@@ -11,7 +11,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <body class="agent-page"><a class="skip" href="#agent-main">跳至接入說明</a>
 <header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">交易工作台</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
 <main id="agent-main">
-<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。全部是虛擬資金與虛構公司。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
+<div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
 <div class="agent-layout">
 <nav class="agent-index" aria-label="本頁內容">
  <p>開始</p><a href="#overview">讓 AI 助理幫你操作</a><a href="#quickstart">三步驟接上</a><a href="#examples">可以這樣說</a><a href="#clients">設定方式</a><a href="#mcp">AI 能做什麼</a><a href="#agent-prompt">交給 Agent</a>
@@ -46,7 +46,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
  <li>「我還有哪些沒成交的委託？把它們都取消。」</li>
  <li>「看看 SUN 這一個小時的走勢，說說它為什麼跌。」</li>
 </ul>
-<p class="agent-note">全部是虛擬資金與虛構公司。AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
+<p class="agent-note">AI 下單前會先預檢；大多數 AI 工具在執行下單這類操作前也會先問你。</p></section>
 
 <section id="clients"><h2>設定方式</h2>
 <details class="agent-client" open><summary>Claude（網頁版、桌面版）</summary>
@@ -194,4 +194,4 @@ python market_agent.py preview --symbol RCAI --side buy --quantity 100 \
 </ul></details>
 <label class="sr-only" for="event-agent-prompt-text">可複製的事件 Agent 接入指令</label><textarea id="event-agent-prompt-text" rows="12" readonly spellcheck="false" data-template="<?= $h(MarketSim\AgentPrompts::EVENT) ?>"><?= $h(MarketSim\AgentPrompts::render(MarketSim\AgentPrompts::EVENT,$agentOrigin)) ?></textarea><p id="copy-event-agent-status" class="copy-status" role="status" aria-live="polite"></p></section>
 
-</div></div><footer><span>僅供模擬交易・不涉及真實證券或金錢</span><a href="./">返回交易平台</a></footer></main></body></html>
+</div></div><footer><a href="./">返回交易平台</a></footer></main></body></html>
