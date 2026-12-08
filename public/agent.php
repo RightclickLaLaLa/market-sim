@@ -9,7 +9,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 ?>
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Agent 接入｜潮汐市場</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="service-desc" type="application/json" href="agent-openapi.json"><link rel="service-doc" type="text/markdown" href="agent-guide.md"><link rel="stylesheet" href="game.css?v=<?= $v('game.css') ?>"><link rel="stylesheet" href="agent.css?v=<?= $v('agent.css') ?>"><script src="agent.js?v=<?= $v('agent.js') ?>" defer></script></head>
 <body class="agent-page"><a class="skip" href="#agent-main">跳至接入說明</a>
-<header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">交易工作台</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
+<header class="topbar"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">潮汐市場</span></a><nav aria-label="主要導覽"><a href="./#market">行情</a><a href="agent.php" aria-current="page">AI Agent 接入</a></nav><div class="topbar-end"><a class="topbar-link" href="./#api-keys">管理 API 金鑰</a></div></header>
 <main id="agent-main">
 <div class="agent-heading"><div><h1>AI Agent 接入</h1><p>讓你的 AI 助理或自己寫的程式替你查行情、管理委託。</p></div><span class="agent-version">API <?= MarketSim\AgentDiscovery::VERSION ?></span></div>
 <div class="agent-layout">

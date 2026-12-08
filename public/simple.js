@@ -5,6 +5,7 @@
    of 我的. Loaded before game.js, whose helpers it uses. Under the price line: company.js. Motion: motion.js. */
 const simpleMode=(()=>{try{return localStorage.getItem('tide-mode')!=='advanced'}catch{return true}})();
 document.body.dataset.mode=simpleMode?'simple':'advanced';
+document.querySelectorAll('.mode-toggle [data-mode-switch]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.modeSwitch===document.body.dataset.mode)));
 const dollars=c=>'$'+Math.round((c||0)/100).toLocaleString('zh-TW');
 /** 賺 / 賠 with the amount and, when the cost is known, the percentage. */
 function gain(cents,cost){const v=Math.round(cents/100),p=cost>0?cents/cost*100:null,text=p===null||Math.abs(p)<.05?'':`（${Math.abs(p).toFixed(1)}%）`;return v===0?'<b class="flat">不賺不賠</b>':`<b class="${v>0?'up':'down'}">${v>0?'賺':'賠'} ${dollars(Math.abs(cents))}${text}</b>`}
@@ -245,7 +246,7 @@ document.addEventListener('click',e=>{
  const ap=e.target.closest('[data-avatar-preset]');if(ap){pickAvatarPreset(ap.dataset.avatarPreset);return}
  const scope=e.target.closest('[data-ranking]');if(scope){rankingScope=scope.dataset.ranking;render();return}
  const lively=e.target.closest('[data-lively]');if(lively){setLively(lively.dataset.lively==='1');return}
- if(e.target.closest('[data-mode-switch]')){try{localStorage.setItem('tide-mode',simpleMode?'advanced':'simple')}catch{notify('瀏覽器不允許儲存設定，無法切換模式。');return}location.reload();return}
+ const ms=e.target.closest('[data-mode-switch]');if(ms){const want=ms.dataset.modeSwitch||(simpleMode?'advanced':'simple');if(want===(simpleMode?'simple':'advanced'))return;try{localStorage.setItem('tide-mode',want)}catch{notify('瀏覽器不允許儲存設定，無法切換模式。');return}location.reload();return}
  const side=e.target.closest('[data-simple-side]');if(side){simpleOrder(selected,side.dataset.simpleSide);return}
  const news=e.target.closest('[data-news]');if(news){publishNews(news);return}
  if(e.target.closest('[data-close-trade]')){$('#trade-dialog').close();return}
