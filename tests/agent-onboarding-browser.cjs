@@ -14,7 +14,7 @@ const {chromium}=require('C:/Users/Administrator/.cache/codex-runtimes/codex-pri
   assert.equal(route.request().method(),'GET','browser validation never performs real writes');const resource=new URL(route.request().url()).searchParams.get('resource');
   if(resource==='api_keys')return route.fulfill({json:{keys:[{id:4,label:'我的 Agent',scope:'read',created_at:new Date().toISOString(),last_used_at:null,revoked_at:null}]}});
   if(resource==='api_activity')return route.fulfill({json:{activity:[{id:12,key_id:4,key_label:injection,resource:'bootstrap',method:'GET',status_code:200,order_id:null,created_at:new Date().toISOString()}]}});
-  if(resource==='history'){const now=new Date().toISOString();return route.fulfill({json:{symbol:'NOVA',available:{from:null,to:null},requested:{from:now,to:now},interval_seconds:5,points:[],gaps:[]}});}
+  if(resource==='history'){const now=new Date().toISOString();return route.fulfill({json:{symbol:'RCAI',available:{from:null,to:null},requested:{from:now,to:now},interval_seconds:5,points:[],gaps:[]}});}
   state.server_time=new Date().toISOString();state.worker_online=true;state.competition.last_tick_at=state.server_time;return route.fulfill({json:state});
  });
  await page.goto(base+'/#api-keys');await page.waitForSelector('#api-activity-table');assert((await page.locator('#api-activity-table').innerText()).includes('bootstrap'));assert((await page.locator('#api-activity-table').innerText()).includes(injection));assert.equal(await page.locator('#api-activity-table img').count(),0,'activity labels escaped');

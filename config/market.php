@@ -6,8 +6,8 @@ return [
     // issued shares (market cap = shares x price, the weight in the TIDE index and how deep the market maker quotes);
     // 'volatility_pct' scales the stock's sentiment and trend noise (100 = market average).
     'companies' => [
-        'NOVA' => ['name' => '右鍵AI', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120],
-        'CHIP' => ['name' => '元智AI', 'sector' => 'tech', 'initial_price_cents' => 8600, 'shares' => 180000000, 'volatility_pct' => 130],
+        'RCAI' => ['name' => '右鍵AI', 'sector' => 'tech', 'initial_price_cents' => 12500, 'shares' => 260000000, 'volatility_pct' => 120],
+        'YZAI' => ['name' => '元智AI', 'sector' => 'tech', 'initial_price_cents' => 8600, 'shares' => 180000000, 'volatility_pct' => 130],
         'SUN' => ['name' => '日曜能源', 'sector' => 'energy', 'initial_price_cents' => 6400, 'shares' => 90000000, 'volatility_pct' => 140],
         'GRID' => ['name' => '綠川電力', 'sector' => 'energy', 'initial_price_cents' => 4200, 'shares' => 120000000, 'volatility_pct' => 90],
         'MORI' => ['name' => '森日生活', 'sector' => 'consumer', 'initial_price_cents' => 9800, 'shares' => 110000000, 'volatility_pct' => 85],
@@ -17,10 +17,12 @@ return [
         'BANK' => ['name' => '安信金融', 'sector' => 'finance', 'initial_price_cents' => 6800, 'shares' => 350000000, 'volatility_pct' => 70],
         'NEXO' => ['name' => '新程金控', 'sector' => 'finance', 'initial_price_cents' => 9200, 'shares' => 220000000, 'volatility_pct' => 75],
     ],
+    // Old symbol => new symbol; bin/setup.php moves existing data once (SymbolRename).
+    'renamed_symbols' => ['NOVA' => 'RCAI', 'CHIP' => 'YZAI'],
     // Fictional gameplay rule: company-specific news has an opposite 50% rival effect.
     'rivals' => [
-        'NOVA' => ['symbol' => 'CHIP', 'ratio_bps' => 5000],
-        'CHIP' => ['symbol' => 'NOVA', 'ratio_bps' => 5000],
+        'RCAI' => ['symbol' => 'YZAI', 'ratio_bps' => 5000],
+        'YZAI' => ['symbol' => 'RCAI', 'ratio_bps' => 5000],
         'SUN' => ['symbol' => 'GRID', 'ratio_bps' => 5000],
         'GRID' => ['symbol' => 'SUN', 'ratio_bps' => 5000],
         'MORI' => ['symbol' => 'TASTE', 'ratio_bps' => 5000],

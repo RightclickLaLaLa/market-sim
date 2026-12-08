@@ -22,7 +22,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <div class="agent-body">
 
 <section id="overview"><h2>讓 AI 助理幫你操作</h2>
-<p class="oauth-lead">把潮汐市場接到你的 AI 助理（Claude、Cursor、VS Code 等）之後，就能直接用中文說「幫我看看哪支股票漲最多」「用 50 元掛單買 10 股 NOVA」，AI 會替你查行情、預檢並下單。只需要一個網址，不用安裝任何東西，也不用複製金鑰。</p>
+<p class="oauth-lead">把潮汐市場接到你的 AI 助理（Claude、Cursor、VS Code 等）之後，就能直接用中文說「幫我看看哪支股票漲最多」「用 50 元掛單買 10 股 RCAI」，AI 會替你查行情、預檢並下單。只需要一個網址，不用安裝任何東西，也不用複製金鑰。</p>
 <div class="agent-url"><span>連接網址</span><code><?= $h($agentOrigin) ?>/mcp.php</code></div>
 <div class="agent-paths">
  <a href="#quickstart" class="is-default"><strong>接上 AI 助理<span class="badge">推薦</span></strong><span>在 AI 工具新增連接器、貼上網址，瀏覽器會打開潮汐市場讓你登入並按「允許」。三步驟完成。</span></a>
@@ -41,8 +41,8 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <ul class="agent-examples">
  <li>「現在市場上哪支股票今天漲最多？最近有什麼新聞？」</li>
  <li>「我的帳戶有多少現金、持有哪些股票、目前賺多少？」</li>
- <li>「幫我預檢：用市價買 10 股 NOVA，大概要花多少錢、手續費多少？」</li>
- <li>「用 120 元掛單買 5 股 CHIP，當日有效。」</li>
+ <li>「幫我預檢：用市價買 10 股 RCAI，大概要花多少錢、手續費多少？」</li>
+ <li>「用 120 元掛單買 5 股 YZAI，當日有效。」</li>
  <li>「我還有哪些沒成交的委託？把它們都取消。」</li>
  <li>「看看 SUN 這一個小時的走勢，說說它為什麼跌。」</li>
 </ul>
@@ -126,7 +126,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <pre><code>POST /agent-api.php
 {
   "action": "preview_order",
-  "symbol": "NOVA",
+  "symbol": "RCAI",
   "side": "buy",
   "quantity": 100,
   "order_type": "limit",
@@ -171,7 +171,7 @@ $v=static fn(string $f):int=>filemtime(__DIR__.'/'.$f);
 <pre><code>python market_agent.py doctor      # 唯讀連線檢查
 python market_agent.py market      # 行情與五檔
 python market_agent.py portfolio   # 資產與部位
-python market_agent.py preview --symbol NOVA --side buy --quantity 100 \
+python market_agent.py preview --symbol RCAI --side buy --quantity 100 \
   --order-type limit --limit-price-cents 12500 --idempotency-key 我的識別碼</code></pre>
 <p>每個子命令都有 <code>--help</code>。真正的 <code>order</code> 與 <code>cancel</code> 必須加上 <code>--execute</code> 才會送出。</p></section>
 

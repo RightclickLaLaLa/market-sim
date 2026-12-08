@@ -4,7 +4,7 @@
 
 | 產業 | 公司 | 競爭公司 |
 | --- | --- | --- |
-| 科技 | NOVA 右鍵AI | CHIP 元智AI |
+| 科技 | RCAI 右鍵AI | YZAI 元智AI |
 | 能源 | SUN 日曜能源 | GRID 綠川電力 |
 | 消費 | MORI 森日生活 | TASTE 味境食品 |
 | 移動 | APEX 峰岳汽車 | VOLT 伏特動力 |

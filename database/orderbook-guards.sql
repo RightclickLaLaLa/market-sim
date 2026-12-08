@@ -29,6 +29,8 @@ DROP TRIGGER IF EXISTS instructions_guard_bu;
 --;;
 CREATE TRIGGER instructions_guard_bu BEFORE UPDATE ON trade_instructions FOR EACH ROW
 BEGIN
+ -- A ticker rename (SymbolRename) rewrites only the symbol of every order; the audit checks the result.
+ IF @market_rename IS NULL THEN
  IF OLD.status<>'pending' AND (NEW.status<>OLD.status OR NEW.filled_quantity<>OLD.filled_quantity) THEN
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='instruction_final: filled or cancelled orders cannot change';
  END IF;
@@ -50,6 +52,7 @@ BEGIN
     COALESCE((SELECT quantity FROM positions WHERE membership_id=NEW.membership_id AND symbol=NEW.symbol),0)
     - (SELECT COALESCE(SUM(quantity-filled_quantity),0) FROM trade_instructions WHERE membership_id=NEW.membership_id AND symbol=NEW.symbol AND side='sell' AND status='pending' AND id<>NEW.id) THEN
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='insufficient_shares: sell exceeds unreserved shares';
+ END IF;
  END IF;
 END;
 --;;

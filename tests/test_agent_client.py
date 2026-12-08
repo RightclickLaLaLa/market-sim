@@ -51,7 +51,7 @@ class ClientTests(unittest.TestCase):
         return sdk.MarketClient(opener=transport, sleep=lambda _: None), transport
 
     def payload(self):
-        return dict(symbol='NOVA', side='buy', quantity=1, order_type='limit', limit_price_cents=100, idempotency_key='stable_key_01')
+        return dict(symbol='RCAI', side='buy', quantity=1, order_type='limit', limit_price_cents=100, idempotency_key='stable_key_01')
 
     def test_client_exists(self):
         self.assertTrue(hasattr(sdk, 'MarketClient'), 'standalone SDK must expose MarketClient')
@@ -216,8 +216,8 @@ class ClientTests(unittest.TestCase):
 
     def test_history_cli_accepts_documented_range_all(self):
         with patch.object(sdk.MarketClient, 'history', return_value={'points': []}) as history, patch('sys.stdout', new_callable=io.StringIO):
-            self.assertEqual(sdk.main(['history', '--symbol', 'NOVA', '--range', 'all']), 0)
-        history.assert_called_once_with(symbol='NOVA', range='all')
+            self.assertEqual(sdk.main(['history', '--symbol', 'RCAI', '--range', 'all']), 0)
+        history.assert_called_once_with(symbol='RCAI', range='all')
 
     def test_write_success_requires_known_semantic_state_and_identity(self):
         malformed = ({}, {'ok': True}, {'ok': True, 'order': {}},

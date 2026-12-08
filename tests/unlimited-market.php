@@ -7,7 +7,7 @@ $now=new DateTimeImmutable('2099-01-01T00:00:00Z');$game=gameService($db);$game-
 $u=$game->register('無期限測試','unlimited_'.bin2hex(random_bytes(6)),'test-password',$now);
 $s=$game->snapshot($u['id'],$now);
 if($s['competition']['ends_at']!==null||!$s['competition']['is_open_ended']||$s['competition']['status']!=='active'||$s['portfolio']['cash_cents']!==10000000)throw new RuntimeException('Unlimited signup or snapshot failed');
-$order=$game->order($u['id'],['symbol'=>'NOVA','side'=>'buy','quantity'=>1,'idempotency_key'=>'unlimited-buy-01'],$now);
+$order=$game->order($u['id'],['symbol'=>'RCAI','side'=>'buy','quantity'=>1,'idempotency_key'=>'unlimited-buy-01'],$now);
 if($order['quantity']!==1)throw new RuntimeException('Unlimited trading failed');
 $db->prepare("UPDATE users SET role='admin' WHERE id=?")->execute([$u['id']]);
 $grant=(new MarketSim\AdminFunding($db))->grant($u['id'],$u['username'],100,'無限期發放測試','unlimited-grant-01',$now);

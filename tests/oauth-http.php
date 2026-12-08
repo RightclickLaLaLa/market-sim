@@ -85,7 +85,7 @@ ok($mcp($t['access_token'],'ping')[0]===401,'revoked token: 401 on MCP');
 // 7. Read scope chosen by the person; cannot trade.
 $flow=function(array $over=[],string $scope='read')use($http,$auth,$csrfOf,$form,$fhdr):array{$r=$http('GET',$auth($over));$c=$csrfOf($r[1]);$r=$http('POST',$auth($over),$form(['csrf'=>$c,'action'=>'allow','scope'=>$scope]),$fhdr);parse_str((string)parse_url($r[2]['location']??'',PHP_URL_QUERY),$q);return [$r,$q];};
 [,$q]=$flow([],'read');$t2=$json($token(['code'=>$q['code']]+$exchange));ok($t2['scope']==='read','person can lower the scope to read');
-$r=$mcp($t2['access_token'],'tools/call',['name'=>'place_order','arguments'=>['symbol'=>'NOVA','side'=>'buy','quantity'=>1,'idempotency_key'=>'oauth-read-0001']]);
+$r=$mcp($t2['access_token'],'tools/call',['name'=>'place_order','arguments'=>['symbol'=>'RCAI','side'=>'buy','quantity'=>1,'idempotency_key'=>'oauth-read-0001']]);
 ok(json_decode($r[1],true)['result']['structuredContent']['code']==='insufficient_scope','read token cannot trade');
 // A tampered scope value falls back to read.
 [,$q]=$flow([],'market_events');ok($json($token(['code'=>$q['code']]+$exchange))['scope']==='read','unknown scope value becomes read');

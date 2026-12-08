@@ -64,7 +64,7 @@ With trade scope POST JSON to `/agent-api.php`:
 ```json
 {
   "action": "preview_order",
-  "symbol": "NOVA",
+  "symbol": "RCAI",
   "side": "buy",
   "quantity": 1,
   "order_type": "limit",
@@ -144,8 +144,8 @@ python market_agent.py discovery
 python market_agent.py doctor
 python market_agent.py market
 python market_agent.py portfolio
-python market_agent.py history --symbol NOVA --range all
-python market_agent.py preview --symbol NOVA --side buy --quantity 1 --order-type limit --limit-price-cents 100 --idempotency-key example-intended-order-0001
+python market_agent.py history --symbol RCAI --range all
+python market_agent.py preview --symbol RCAI --side buy --quantity 1 --order-type limit --limit-price-cents 100 --idempotency-key example-intended-order-0001
 ```
 
 `doctor` adds a local `doctor_summary`: `key_kind` (read, trade or market_events), `can_trade_now`, `can_publish_events_now`, the `blocking_reasons` that matter for that key kind only, and a `next_step`. It is computed from bootstrap; the server fields remain authoritative.
@@ -174,7 +174,7 @@ Illustrative **preview-only** payload; do not publish it without concrete author
 {
   "action": "preview_market_event",
   "scope": "company",
-  "target_id": "NOVA",
+  "target_id": "RCAI",
   "sentiment": "neutral",
   "strength": "none",
   "title": "Isolated market verification announcement",
@@ -202,7 +202,7 @@ Python commands (read-only unless explicitly executed):
 python market_agent.py doctor
 python market_agent.py market-interventions
 python market_agent.py market-interventions --idempotency-key example-event-intent-0001
-python market_agent.py event-preview --scope company --target-id NOVA --sentiment neutral --strength none --title "Isolated market verification announcement" --reason "Owner-authorized isolated preview only" --duration-seconds 15 --idempotency-key example-event-intent-0001
+python market_agent.py event-preview --scope company --target-id RCAI --sentiment neutral --strength none --title "Isolated market verification announcement" --reason "Owner-authorized isolated preview only" --duration-seconds 15 --idempotency-key example-event-intent-0001
 ```
 
 For a separately authorized publication, use `event-publish` with the same flags and `--execute`; for a separately authorized termination use `event-cancel --event-id OWN_EVENT_UUID --reason "Administrator requested termination" --execute`. Without --execute those commands must not write; event-preview does not accept execute. Preserve the original intent/key when changing preview to publication. Do not run sample writes on production to test connectivity. A complete publish→lookup→cancel acceptance exercise belongs only in an explicitly authorized isolated market.

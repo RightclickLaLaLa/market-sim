@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-// Reverse split, e.g.  php bin/reverse-split.php SUN=20 CHIP=5            (rehearsal: runs and rolls back)
-//                      php bin/reverse-split.php SUN=20 CHIP=5 --apply    (commits each symbol in its own transaction)
+// Reverse split, e.g.  php bin/reverse-split.php SUN=20 YZAI=5            (rehearsal: runs and rolls back)
+//                      php bin/reverse-split.php SUN=20 YZAI=5 --apply    (commits each symbol in its own transaction)
 // See src/CorporateActions.php. Prints each symbol's summary and the integrity audit afterwards.
 require dirname(__DIR__).'/src/game-bootstrap.php';
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}

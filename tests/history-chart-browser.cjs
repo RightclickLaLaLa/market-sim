@@ -28,7 +28,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   await page.addStyleTag({content:read('public/history-chart.css')});
   await page.addScriptTag({content:read('public/vendor/lightweight-charts/lightweight-charts.standalone.production.js')});
   await page.addScriptTag({content:read('public/history-chart.js')});
-  await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'NOVA',name:'右鍵AI'}));
+  await page.evaluate(()=>window.chart=new MarketHistoryChart(document.querySelector('#chart'),{symbol:'RCAI',name:'右鍵AI'}));
   await page.waitForFunction(()=>document.querySelector('.mh-legend')?.textContent.includes('一筆'));
  };
  await boot();
@@ -42,25 +42,25 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
  await page.locator('.mh-canvas').hover({position:{x:400,y:150}}); await page.waitForTimeout(100); const hovered=await page.locator('.mh-legend').innerText(); assert.ok(['開','高','低','收','量'].every(x=>hovered.includes(x)),'hovering shows that candle'); await page.mouse.move(5,5);
  assert.equal(await page.evaluate(()=>chart.events.length),2,'events loaded for the hover note');
  // price lines from the quote, and the cost line only when a cost is given
- await page.evaluate(()=>chart.updateQuote({symbol:'NOVA',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,10250));
+ await page.evaluate(()=>chart.updateQuote({symbol:'RCAI',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,10250));
  assert.deepEqual(await page.evaluate(()=>Object.keys(chart.lines).sort()),['cost','down','ref','up']);
- await page.evaluate(()=>chart.updateQuote({symbol:'NOVA',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,null));
+ await page.evaluate(()=>chart.updateQuote({symbol:'RCAI',reference_cents:10000,limit_up_cents:11000,limit_down_cents:9000},null,null));
  assert.ok(!(await page.evaluate(()=>'cost' in chart.lines)),'no cost line without a holding');
  // chart type, MA and volume toggles persist
  await page.locator('.mh-settings summary').click(); await page.getByLabel('圖形').selectOption('line'); await page.getByLabel('均線 MA5／MA20').check();
  const pref=await page.evaluate(()=>JSON.parse(localStorage.getItem('market-history-preferences-v3'))); assert.equal(pref.type,'line'); assert.equal(pref.ma,true);
  await page.getByLabel('圖形').selectOption('auto'); await page.locator('.mh-canvas').click({position:{x:60,y:60}}); assert.ok(await page.getByLabel('圖形').isHidden(),'clicking elsewhere closes the settings');
  // live polling: a new batch refetches once, the same batch does not
- let n=requests.length; const count=await page.evaluate(()=>chart.bars.length); await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(150);
+ let n=requests.length; const count=await page.evaluate(()=>chart.bars.length); await page.evaluate(()=>chart.updateQuote({symbol:'RCAI'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(150);
  assert.equal(requests.length,n+1,'new batch refetches while live'); assert.ok(Date.parse(requests.at(-1).searchParams.get('to'))-Date.parse(requests.at(-1).searchParams.get('from'))<=901000,'a refresh only asks for the newest candle'); const kept=await page.evaluate(()=>chart.bars.length)-count; assert.ok(kept>=0&&kept<=1,'and keeps the rest');
- await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(80); assert.equal(requests.length,n+1,'same batch does not refetch');
+ await page.evaluate(()=>chart.updateQuote({symbol:'RCAI'},'2026-12-04T03:00:05Z')); await page.waitForTimeout(80); assert.equal(requests.length,n+1,'same batch does not refetch');
  // infinite history: scrolling to the left edge loads the span before the first bar
  n=requests.length; const first=await page.evaluate(()=>chart.bars[0].time);
  await page.evaluate(()=>{chart.userMoved=true;chart.settleUntil=0;chart.chart.timeScale().setVisibleLogicalRange({from:-3,to:40});}); await page.waitForTimeout(300);
  assert.ok(requests.length>n,'older page requested'); assert.ok(Date.parse(requests.at(-1).searchParams.get('to'))<(first-28800)*1000,'older page ends before the first bar');
  assert.ok(await page.evaluate(f=>chart.bars[0].time<f,first),'older bars prepended');
  assert.ok(await page.locator('[data-action=live]').isVisible(),'scrolled back shows 回到即時');
- n=requests.length; await page.evaluate(()=>chart.updateQuote({symbol:'NOVA'},'2026-12-04T03:00:10Z')); await page.waitForTimeout(80); assert.equal(requests.length,n,'paused history does not refetch');
+ n=requests.length; await page.evaluate(()=>chart.updateQuote({symbol:'RCAI'},'2026-12-04T03:00:10Z')); await page.waitForTimeout(80); assert.equal(requests.length,n,'paused history does not refetch');
  await page.getByRole('button',{name:'回到即時',exact:true}).click(); await page.waitForTimeout(150); assert.ok(await page.locator('[data-action=live]').isHidden());
  // plain wheel keeps page scrolling; ctrl+wheel zooms the chart
  assert.equal(await page.locator('.mh-canvas').evaluate(el=>{const e=new WheelEvent('wheel',{deltaY:100,bubbles:true,cancelable:true});el.dispatchEvent(e);return e.defaultPrevented;}),false,'plain wheel scrolls the page');

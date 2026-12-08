@@ -107,16 +107,13 @@ final class GameService {
             $anchors=array_column($previous,'anchor_cents','symbol');$fairs=array_column($previous,'fair_cents','symbol');$quotes=array_column($previous,'price_cents','symbol');
             $longRun=[];$storedLongRun=[];foreach($this->all('SELECT symbol,long_run_cents FROM companies') as $r){$storedLongRun[$r['symbol']]=$r['long_run_cents']===null?null:(float)$r['long_run_cents'];
                 $longRun[$r['symbol']]=$storedLongRun[$r['symbol']]??(float)($anchors[$r['symbol']]??$fairs[$r['symbol']]??$quotes[$r['symbol']]??0);}
-            // The long-run value grows once per Taipei trading day (several days at once after downtime).
-            $days=(int)(new DateTimeImmutable(MarketRules::tradeDate(new DateTimeImmutable($latest['slot_at'],new \DateTimeZone('UTC')))))->diff(new DateTimeImmutable(MarketRules::tradeDate($slot)))->format('%r%a');
-            if($days>0)foreach($longRun as $s=>$v)$longRun[$s]=$v*PriceModel::dailyDrift()**$days;
             // Per-company character: volatility_pct scales the stock's own sentiment and trend noise.
             $profiles=CompanyProfiles::all($this->db);
             // Event impacts of every symbol for the batch's slots in one query. Events last at most a few minutes, so
             // the active_at range is bounded to an hour before the first slot (index on competition_id, active_at).
             $first=$slot->modify('-'.(($steps-1)*MarketRules::TICK_SECONDS).' seconds');
             $eventRows=$this->all("SELECT i.symbol,i.impact_bps,e.active_at,e.expires_at FROM event_impacts i JOIN game_events e ON e.id=i.event_id WHERE e.competition_id=1 AND e.active_at<=? AND e.active_at>? AND e.expires_at>? AND JSON_EXTRACT(e.payload,'$.cancelled_at') IS NULL",[$this->sql($slot),$this->sql($first->modify('-1 hour')),$this->sql($first)]);
-            $bands=[];$cur=[];$noise=[];
+            $bands=[];$cur=[];$noise=[];$growth=PriceModel::growth();
             foreach($previous as $row){$symbol=$row['symbol'];$bands[$symbol]=$engine->band($symbol,$slot);$old=(int)($row['fair_cents']??$row['price_cents']);
                 $cur[$symbol]=['anchor'=>(float)($row['anchor_cents']??$old),'transient'=>(float)($row['transient_bps']??0),'trend'=>(float)($row['trend_bps']??0),'fair'=>$old];$noise[$symbol]=0.0;}
             for($j=$steps-1;$j>=0;$j--){
@@ -126,7 +123,8 @@ final class GameService {
                 $impacts=[];foreach($eventRows as $e)if($e['active_at']<=$at&&$e['expires_at']>$at)$impacts[$e['symbol']]=($impacts[$e['symbol']]??0)+(int)$e['impact_bps'];
                 foreach($symbols as $symbol){
                     $impact=max(-MarketRules::EVENT_LIMIT_BPS,min(MarketRules::EVENT_LIMIT_BPS,(int)($impacts[$symbol]??0)));
-                    $state[$symbol]=PriceModel::step($cur[$symbol],$impact,$shocks[$symbol],$longRun[$symbol]??(float)$cur[$symbol]['fair'],$bands[$symbol],$trendShocks[$symbol]);
+                    $cur[$symbol]['anchor']*=$growth;$longRun[$symbol]=($longRun[$symbol]??(float)$cur[$symbol]['fair'])*$growth;
+                    $state[$symbol]=PriceModel::step($cur[$symbol],$impact,$shocks[$symbol],$longRun[$symbol],$bands[$symbol],$trendShocks[$symbol]);
                     $longRun[$symbol]=$state[$symbol]['long_run'];$noise[$symbol]+=$shocks[$symbol];
                     $cur[$symbol]=['anchor'=>$state[$symbol]['anchor'],'transient'=>$state[$symbol]['transient'],'trend'=>$state[$symbol]['trend'],'fair'=>$state[$symbol]['fair']];
                     $parts[$symbol]=[(int)round($noise[$symbol]),$impact];

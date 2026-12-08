@@ -18,12 +18,12 @@ try{
  $now=new DateTimeImmutable($db->query('SELECT slot_at FROM market_batches ORDER BY slot_at DESC LIMIT 1')->fetchColumn(),new DateTimeZone('UTC'));$stamp=$now->format('Y-m-d H:i:s');
  $db->prepare("UPDATE competitions SET status='active',starts_at=?,ends_at=NULL,last_tick_at=?,worker_heartbeat_at=? WHERE id=1")->execute([$now->modify('-1 hour')->format('Y-m-d H:i:s'),$stamp,$stamp]);
  $s=new MarketSim\MarketInterventions($db,require dirname(__DIR__).'/config/market.php');
- $input=['scope'=>'company','target_id'=>'NOVA','sentiment'=>'positive','strength'=>'high','title'=>'Event test announcement','reason'=>'isolated test reason','duration_seconds'=>120,'idempotency_key'=>'event-test-'.bin2hex(random_bytes(6))];
+ $input=['scope'=>'company','target_id'=>'RCAI','sentiment'=>'positive','strength'=>'high','title'=>'Event test announcement','reason'=>'isolated test reason','duration_seconds'=>120,'idempotency_key'=>'event-test-'.bin2hex(random_bytes(6))];
  $count=(int)$db->query('SELECT COUNT(*) FROM game_events')->fetchColumn();$p=$s->preview($ids[0],$a['key']['id'],$input,$now);
  eventCheck($p['preview_only']&&$p['impact_range_bps']===[61,100],'preview range');eventCheck((int)$db->query('SELECT COUNT(*) FROM game_events')->fetchColumn()===$count,'preview zero writes');
  foreach([['effects'=>[]],['price_cents'=>100],['impact_bps'=>1],['duration_seconds'=>16],['target_id'=>'UNKNOWN']] as $bad)eventDeny(fn()=>$s->preview($ids[0],$a['key']['id'],array_replace($input,$bad),$now),'invalid_event');
  $e=$s->publish($ids[0],$a['key']['id'],$input,$now);$eventIds[]=$e['event_id'];eventCheck($e['status']==='scheduled'&&$e['active_at']===$now->modify('+5 seconds')->format(DATE_ATOM),'strict next slot');
- eventCheck($e['impact_bps']>=61&&$e['impact_bps']<=100&&$e['event']['rival_impacts']['CHIP']===-(int)round($e['impact_bps']*.5),'server impact and rival');
+ eventCheck($e['impact_bps']>=61&&$e['impact_bps']<=100&&$e['event']['rival_impacts']['YZAI']===-(int)round($e['impact_bps']*.5),'server impact and rival');
  eventCheck($s->publish($ids[0],$a['key']['id'],$input,$now)['event_id']===$e['event_id'],'idempotent replay');
  eventCheck($s->publish($ids[0],$b['key']['id'],$input,$now)['event_id']===$e['event_id'],'rotated key idempotent replay');
  eventDeny(fn()=>$s->publish($ids[0],$a['key']['id'],array_replace($input,['title'=>'Different announcement']),$now),'key_conflict');
