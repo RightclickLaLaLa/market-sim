@@ -16,7 +16,7 @@ function renderSimple(s){
  renderSimpleHead(s);
  morph($('#related-events'),simpleNews(s.events.filter(e=>indexView||(e.affected_symbols||[]).includes(c.symbol)).slice(0,3),indexView?null:c.symbol));
  $('#home-top').hidden=!indexView;
- if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)))}</div>`);
+ if(indexView)morph($('#home-top'),`${p?heroHTML(p):'<div class="hero"><h2>近 15 分鐘行情</h2></div>'}<div class="map" role="group" aria-label="十家公司近 15 分鐘的走勢與漲跌">${tilesHTML(s.companies,innerWidth>900?720:358,400,new Set(longs().map(x=>x.symbol)),new Set(shorts().map(x=>x.symbol)))}</div>`);
  renderSimpleTrade(c,p);renderAccount();renderRanking(s);
  announceNews(s.events);cheer()}
 
@@ -38,12 +38,12 @@ function renderSimpleHead(s){
  if(!ix)morph($('#mini'),`<b>${esc(c.name)}</b><span class="${tone(c.day_change_bps)}">${price2(c.price_cents)}</span>`)} // 往下捲時頂端顯示股價
 const simpleNews=(events,symbol)=>events.length?`<ul class="s-news">${events.map(e=>{
  const {v,rival}=newsFor(e,symbol),about=!symbol&&e.scope==='company'&&e.affected_symbols?.[0],title=esc(e.title);
- return `<li data-key="${esc(e.id)}"><i class="${tone(v)}" aria-label="${v>0?'好消息':v<0?'壞消息':'消息'}">${v>0?'▲':v<0?'▼':'－'}</i><span>${about?`<button type="button" class="link" data-tile="${esc(about)}">${title}</button>`:title}<small>${rival?`對手的${v<0?'好消息':'壞消息'}，對${esc(current().name)}是${v<0?'壞事':'好事'}。`:''}${ago(e.active_at)}${newsLive(e)?'，影響中':''}</small></span></li>`}).join('')}</ul>`:'<p class="empty">最近沒有消息。</p>';
+ return `<li data-key="${esc(e.id)}"><i class="${tone(v)}" aria-label="${v>0?'好消息':v<0?'壞消息':'消息'}">${v>0?'▲':v<0?'▼':'－'}</i><span>${about?`<button type="button" class="link" data-tile="${esc(about)}">${title}</button>`:title}<small>${rival?`對手的${v<0?'好消息':'壞消息'}，對${esc(current().name)}是${v<0?'壞事':'好事'}。`:''}${ago(e.active_at)}${newsLive(e)?'，剛發布':''}</small></span></li>`}).join('')}</ul>`:'<p class="empty">最近沒有消息。</p>';
 
 /* ---- 買賣：電腦在右邊，手機固定在最下面 ---- */
 function renderSimpleTrade(c,p){
  const box=$('#simple-trade'),h=holding(c),sh=shorting(c),start=(attr,label)=>`<div class="simple-buttons one"><button type="button" class="simple-buy" ${attr}>${label}</button></div>`,lev=x=>x.leverage>1?` · ${x.leverage}×`:'';
- const own=(x,title,price,cost)=>x?`<p class="simple-state"><b>${title} ${shares(x.quantity)}<small>${price}${lev(x)}</small></b>${gain(x.unrealized_cents,cost)}</p>`:'',sides=['buy',h&&'sell','short',sh&&'cover'].filter(Boolean);
+ const own=(x,title,price,cost)=>x?`<p class="simple-state"><b>${title} ${shares(x.quantity)}<small>${price}${lev(x)}</small></b>${gain(x.unrealized_cents,cost)}</p>`:'',sides=h?['buy','sell',sh&&'cover'].filter(Boolean):sh?['short','cover']:['buy','short'];
  box.hidden=!!p&&indexView;
  morph(box,!state.user?start('data-start="buy"','開始玩'):!p?start('data-action="join"','加入競賽')
   :own(h,'我有',h&&'買價 '+price2(h.cost_basis_cents/h.quantity),h?.margin_cents||h?.cost_basis_cents)+own(sh,'放空',sh&&'空價 '+price2(sh.proceeds_cents/sh.quantity),sh?.collateral_cents)
@@ -84,7 +84,7 @@ function celebrate({symbol,side,quantity,leverage:lev=1},r){
  tide.full(`<svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><path d="M14 27l8.5 8.5L39 18"/></svg><p>${title}</p><strong>${shares(n)}</strong><span>${name}${lev>1?`（${lev}×）`:''} ${made?shares(n):''}，${open?side==='buy'&&lev===1?'花了 '+dollars(sum):margin:(cover?'平倉 ':'拿回 ')+dollars(sum)}</span><span class="tide-place"></span>${newBadges().map(b=>`<div class="won"><i aria-hidden="true">${b.icon}</i><span><b>${b.name}</b>${b.how}</span></div>`).join('')}<button type="button" data-close="trade-dialog" data-close-trade>好</button>`);
  $('#tide').dataset.side=made>0||side==='buy'||cover&&!made?'buy':'sell';
  if(made)countTo($('#tide strong'),made,v=>(made<0?'賠 $':'+$')+count(Math.abs(Math.round(v))));
- loadInsight(symbol,true).then(()=>{const place=insights[symbol]?.holders?.top.find(x=>isMe(x.name))?.place,line=$('.tide-place');if(side==='buy'&&place&&line)line.textContent=`你是第 ${place} 大股東`});
+ loadInsight(symbol,true).then(()=>{const place=insights[symbol]?.holders?.top.find(x=>isMe(x.name))?.place,line=$('.tide-place');if(side==='buy'&&place&&line)line.textContent=`你是玩家第 ${place} 大股東`});
  return true}
 
 /* ---- 成就：從帳戶算出來，記在這台裝置 ---- */
@@ -119,9 +119,18 @@ function cheer(){
  if(bestRank&&me.rank<=10&&me.return_pct>0)notify(`你衝到第 ${me.rank} 名了`,{tone:'won',to:'#leaderboard'});bestRank=me.rank}
 
 /* ---- 我的、排行榜 ---- */
+/** 把同一筆下單分多次成交的列合併成一筆顯示。 */
+function groupOrders(orders){
+ const map=new Map(),out=[];
+ for(const o of orders||[]){
+  const k=o.instruction_id?`i${o.instruction_id}`:`o${o.id}`,g=map.get(k);
+  if(g){g.quantity+=o.quantity;g.amount_cents+=o.amount_cents;g.price_cents=Math.round(g.amount_cents/g.quantity)}
+  else{const row={...o,key:k};map.set(k,row);out.push(row)}
+ }
+ return out}
 function renderAccount(){
  const s=state,p=s.portfolio;if(!p){morph($('#portfolio-content'),'<p class="empty">還沒開始玩。<br><button type="button" class="simple-buy start-inline" data-start>開始玩</button></p>');return}
- const rows=longs().sort((a,b)=>b.market_value_cents-a.market_value_cents),short=shorts().sort((a,b)=>b.liability_cents-a.liability_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,own=ownBadges(),recent=(s.orders||[]).slice(0,15);
+ const rows=longs().sort((a,b)=>b.market_value_cents-a.market_value_cents),short=shorts().sort((a,b)=>b.liability_cents-a.liability_cents),waiting=(s.instructions||[]).filter(i=>i.status==='pending').length,own=ownBadges(),recent=groupOrders(s.orders).slice(0,15);
  const bar=(cls,key,v)=>`<i class="${cls}" data-key="${key}" data-css="--w:${(Math.max(0,v)/Math.max(1,p.equity_cents)*100).toFixed(1)}%"></i>`;
  const row=(x,key,dot,tag,sub,value,result,side)=>`<li data-key="${key}"><button type="button" class="simple-open" data-tile="${x.symbol}"><i class="dot ${dot}"></i><span><b>${esc(x.name)}${tag}</b><small>${shares(x.quantity)}${sub}</small></span><span class="feed-sum">${dollars(value)}<small>${result}</small></span></button><button type="button" class="simple-${side}" data-position-side="${side}" data-position-symbol="${x.symbol}">${sideName[side]}</button></li>`;
  morph($('#portfolio-content'),`<div class="profile-bar">${face(s.user.name,s.user.avatar)}<b>${esc(s.user.name)}</b><button type="button" class="avatar-edit" data-open-avatar>換頭像</button></div>${heroHTML(p,lineMoment(p))}${lineHTML(p)}
@@ -129,7 +138,7 @@ function renderAccount(){
  ${waiting?`<p class="balance-note">你在進階模式還有 ${waiting} 筆未成交的委託。<button type="button" class="text-button" data-mode-switch>切換到進階模式處理</button></p>`:''}
  <ul class="simple-holdings">${rows.map((x,i)=>{const total=x.unrealized_cents,day=x.day_pnl_cents??total,loan=x.loan_cents>0;
   return row(x,x.symbol,'m'+i%5,loan?`<em class="tag-lev">${x.leverage}×</em>`:'',Math.abs(day-total)<100?'':` · 累計 ${gain(total)}`,x.market_value_cents,'今天 '+gain(day,loan&&x.margin_cents||(x.day_basis_cents??x.cost_basis_cents)),'sell')}).join('')}${short.map(x=>row(x,'s-'+x.symbol,'mshort',`<em class="tag-short">放空${x.leverage>1?` ${x.leverage}×`:''}</em>`,` · 保證金 ${dollars(x.collateral_cents)}`,x.liability_cents,gain(x.unrealized_cents,x.collateral_cents),'cover')).join('')}<li data-key="cash"><div class="simple-open"><i class="dot mcash"></i><span><b>現金</b></span><span class="feed-sum">${dollars(p.cash_cents)}</span></div></li></ul>${rows.length||short.length?'':'<p class="empty"><a class="button primary" href="#market">去挑一家公司</a></p>'}
- <details class="simple-history"><summary>最近買賣紀錄${recent.length?`（${recent.length} 筆）`:''}</summary>${recent.length?`<ul class="simple-trades">${recent.map(o=>`<li data-key="o${o.id}"><span><b class="${buying(o.side)?'up':'down'}">${sideName[o.side]}</b> ${esc(o.company_name||o.symbol)}<small>${shares(o.quantity)} @ ${price2(o.price_cents)} · ${ago(o.created_at)}</small></span><span class="feed-sum">${dollars(o.amount_cents)}</span></li>`).join('')}</ul>`:'<p class="empty">還沒有買賣紀錄。</p>'}</details>
+ <details class="simple-history"><summary>最近買賣紀錄${recent.length?`（${recent.length} 筆）`:''}</summary>${recent.length?`<ul class="simple-trades">${recent.map(o=>`<li data-key="${o.key}"><span><b class="${buying(o.side)?'up':'down'}">${sideName[o.side]}</b> ${esc(o.company_name||o.symbol)}<small>${shares(o.quantity)} @ ${price2(o.price_cents)} · ${ago(o.created_at)}</small></span><span class="feed-sum">${dollars(o.amount_cents)}</span></li>`).join('')}</ul>`:'<p class="empty">還沒有買賣紀錄。</p>'}</details>
  <h3>成就 <small>${own.length}／${BADGES.length}</small></h3><ul class="badges">${BADGES.map(b=>`<li class="${own.includes(b.id)?'got':''}"><i aria-hidden="true">${b.icon}</i><b>${b.name}</b><small>${b.how}</small></li>`).join('')}</ul>${s.user.quick?'':'<p class="sign-out"><button type="button" class="text-button" data-action="logout">登出</button></p>'}`)}
 /** 排行榜只顯示全部玩家（有開小型比賽局時可切換當局與全部）。沒買過任何股票（剛好 0%）的人不列入。 */
 let rankingScope=null;
@@ -185,7 +194,7 @@ let seenNews=null;
 function announceNews(events){
  const fresh=seenNews?events.filter(e=>!seenNews.has(e.id)&&e.sentiment!=='neutral'):[];seenNews=new Set([...(seenNews||[]),...events.map(e=>e.id)]);
  if(!fresh.length||!quiet())return;
- const about=e=>e.scope==='company'?e.target_id:null,mine=e=>longs().some(x=>x.symbol===about(e)),e=fresh.find(mine)||fresh.find(x=>!indexView&&about(x)===selected)||fresh.find(x=>x.scope==='market');
+ const about=e=>e.scope==='company'?e.target_id:null,mine=e=>longs().some(x=>x.symbol===about(e))||shorts().some(x=>x.symbol===about(e)),e=fresh.find(mine)||fresh.find(x=>!indexView&&about(x)===selected)||fresh.find(x=>x.scope==='market');
  if(e)notify((mine(e)?'你的股票，':'')+e.title,{tone:e.sentiment==='positive'?'up':'down',to:about(e)?'#stock-'+about(e):'#events'})}
 
 /* ---- 點擊 ---- */

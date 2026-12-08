@@ -220,7 +220,7 @@ final class GameService {
 
     private function publicState(array $batch, DateTimeImmutable $now, bool $lite): array {
         $engine = $this->engine();
-        $books = $engine->books(5);
+        $fullBooks = $engine->books(10);
         $profiles = CompanyProfiles::all($this->db);
         $rows = array_column($this->db->rows('SELECT c.symbol,c.name,c.sector,p.price_cents,p.change_bps FROM companies c JOIN prices p ON p.symbol=c.symbol AND p.batch_id=? ORDER BY c.symbol', [$batch['id']]), null, 'symbol');
         $rows = array_replace(array_intersect_key($this->market['companies'], $rows), $rows); // 照設定檔的順序
@@ -242,7 +242,8 @@ final class GameService {
         foreach ($rows as $symbol => $c) {
             $ref = $refs[$symbol] ??= $engine->lastPrice($symbol); // 今天還沒成交過，參考價就是最後價格
             [$low, $high] = MarketRules::band($ref);
-            $book = $books[$symbol] ?? ['bids' => [], 'asks' => []];
+            $depthBook = $fullBooks[$symbol] ?? ['bids' => [], 'asks' => []];
+            $book = ['bids' => array_slice($depthBook['bids'], 0, 5), 'asks' => array_slice($depthBook['asks'], 0, 5)];
             $p = $profiles[$symbol];
             $rawPts = $sparkRaw[$symbol] ?? [$c['price_cents']];
             $nPts = count($rawPts);
@@ -255,7 +256,7 @@ final class GameService {
             $change15m = $this->bps($c['price_cents'], $rawPts[0] ?? $c['price_cents']);
             $companies[] = $c + ['reference_cents' => $ref, 'limit_down_cents' => $low, 'limit_up_cents' => $high, 'day_change_bps' => $this->bps($c['price_cents'], $ref),
                 'change_15m_bps' => $change15m, 'spark_15m' => $spark,
-                'best_bid_cents' => $book['bids'][0]['price_cents'] ?? null, 'best_ask_cents' => $book['asks'][0]['price_cents'] ?? null, 'book' => $book, 'rival_symbol' => $this->market['rivals'][$symbol]['symbol'] ?? null,
+                'best_bid_cents' => $book['bids'][0]['price_cents'] ?? null, 'best_ask_cents' => $book['asks'][0]['price_cents'] ?? null, 'book' => $book, 'depth' => $depthBook, 'rival_symbol' => $this->market['rivals'][$symbol]['symbol'] ?? null,
                 'shares_outstanding' => $p['shares'], 'market_cap_cents' => $p['shares'] * $c['price_cents'], 'volatility_pct' => $p['volatility_pct'], 'volatility_label' => CompanyProfiles::volatilityLabel($p['volatility_pct']),
                 'index_weight_bps' => $weights[$symbol], 'limit_capital_cents' => $this->limitCapital($initialCash, $depths[$symbol], $scalePlayers)] + ($lite ? [] : ['history' => $history[$symbol] ?? []]);
         }
@@ -311,7 +312,7 @@ final class GameService {
         $equity = $cash + $holding - $loan + $locked - $liability;
         $initial = $this->db->value('SELECT initial_cash_cents FROM memberships WHERE id=?', [$mid]);
         $basis = $initial + $granted;
-        $orders = $this->db->rows('SELECT o.id,o.symbol,o.side,o.quantity,o.price_cents,o.amount_cents,o.fee_cents,o.source,o.created_at,c.name company_name FROM orders o JOIN companies c USING(symbol) WHERE o.membership_id=? ORDER BY o.id DESC LIMIT 100', [$mid]);
+        $orders = $this->db->rows('SELECT o.id,o.instruction_id,o.symbol,o.side,o.quantity,o.price_cents,o.amount_cents,o.fee_cents,o.source,o.created_at,c.name company_name FROM orders o JOIN companies c USING(symbol) WHERE o.membership_id=? ORDER BY o.id DESC LIMIT 100', [$mid]);
         $isoDates = fn(array $rows) => array_map(fn($r) => ['created_at' => iso($r['created_at'])] + $r, $rows);
         return ['portfolio' => ['cash_cents' => $cash, 'holdings_value_cents' => $holding, 'margin_loan_cents' => $loan, 'equity_cents' => $equity, 'initial_cash_cents' => $initial, 'grants_cents' => $granted, 'invested_cents' => $basis,
                 'profit_cents' => $equity - $basis, 'return_pct' => $this->returnPct($equity, $basis), 'rank' => null, 'positions' => $positions, 'short_positions' => $shorts, 'short_collateral_cents' => $locked, 'short_liability_cents' => $liability,

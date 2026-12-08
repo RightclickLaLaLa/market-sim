@@ -87,7 +87,7 @@ $pendingCover=$order($sh,['side'=>'cover','quantity'=>60,'order_type'=>'limit','
 $pendingShort=$order($sh,['side'=>'short','quantity'=>1,'order_type'=>'limit','limit_price_cents'=>$hi]);
 // Same-day prices cannot move 30%; shrink the collateral so the position falls below 130% maintenance.
 $preclaim='forced-'.(int)$db->value('SELECT MAX(id) FROM market_batches').'-'.$mid($sh).'-'.$symbol;
-$game->cancelOrder($sh,$game->order($sh,['symbol'=>$symbol,'side'=>'buy','quantity'=>1,'order_type'=>'limit','limit_price_cents'=>$lo,'idempotency_key'=>$preclaim],$now)['id'],$now);
+$game->cancelOrder($sh,$game->order($sh,['symbol'=>$symbol,'side'=>'short','quantity'=>1,'order_type'=>'limit','limit_price_cents'=>$hi,'idempotency_key'=>$preclaim],$now)['id'],$now);
 $db->exec('UPDATE short_positions SET collateral_cents='.(10*$P).' WHERE membership_id='.$mid($sh));
 $margin=function()use($db,$market,$now){$db->beginTransaction();$db->query('SELECT id FROM competitions WHERE id=1 FOR UPDATE')->fetchAll();(new MarketSim\TradingEngine($db,$market))->marginCalls((int)$db->value('SELECT MAX(id) FROM market_batches'),$now);$db->commit();};
 $margin();

@@ -20,11 +20,11 @@ final class CompanyProfiles {
         return array_column($db->rows('SELECT symbol,shares_outstanding shares,volatility_pct,initial_price_cents FROM companies ORDER BY symbol'), null, 'symbol');
     }
 
-    /** 掛單厚度（%）：和市值的平方根成正比，平均是 100，限制在 60–250（避免小盤股人多時瞬間空盤）。 */
+    /** 掛單厚度（%）：和市值的平方根成正比，平均是 100，限制在 40–320（讓小型股更有感、權值股夠厚）。 */
     public static function depthPct(array $profiles, array $prices): array {
         $caps = self::caps($profiles, $prices);
         $average = array_sum($caps) / max(1, count($caps));
-        return array_map(fn($cap) => (int)max(60, min(250, round(100 * sqrt($cap / $average)))), $caps);
+        return array_map(fn($cap) => (int)max(40, min(320, round(100 * sqrt($cap / $average)))), $caps);
     }
 
     /** 潮汐指數 = 全部公司現在市值 ÷ 起始市值 × 1000 點。 */
@@ -145,7 +145,12 @@ final class MarketInsight {
     private function holders(string $symbol): array {
         $rows = $this->db->rows('SELECT RANK() OVER (ORDER BY p.quantity DESC) place,COUNT(*) OVER () total,u.name,u.avatar,p.quantity,p.quantity*q.price_cents value_cents,p.cost_basis_cents cost ' . self::PLAYERS . '
             JOIN v_latest_quotes q ON q.symbol=p.symbol WHERE p.symbol=? AND p.quantity>0 ORDER BY p.quantity DESC,u.id LIMIT 5', [$symbol]);
-        return ['total' => $rows[0]['total'] ?? 0, 'top' => array_map(fn($r) => array_diff_key($r, ['total' => 1, 'cost' => 1]) + ['return_pct' => round(($r['value_cents'] - $r['cost']) * 100 / max(1, $r['cost']), 2)], $rows)];
+        $bots = $this->db->row("SELECT COALESCE(SUM(p.quantity),0) quantity,COALESCE(SUM(p.quantity*q.price_cents),0) value_cents FROM positions p
+            JOIN memberships m ON m.id=p.membership_id AND m.competition_id=1 JOIN users u ON u.id=m.user_id AND u.role='bot'
+            JOIN v_latest_quotes q ON q.symbol=p.symbol WHERE p.symbol=? AND p.quantity>0", [$symbol]) ?: ['quantity' => 0, 'value_cents' => 0];
+        return ['total' => $rows[0]['total'] ?? 0,
+            'bots' => ['quantity' => (int)$bots['quantity'], 'value_cents' => (int)$bots['value_cents']],
+            'top' => array_map(fn($r) => array_diff_key($r, ['total' => 1, 'cost' => 1]) + ['return_pct' => round(($r['value_cents'] - $r['cost']) * 100 / max(1, $r['cost']), 2)], $rows)];
     }
 
     /** 最近一小時，玩家和各種機器人各買賣了多少錢。 */

@@ -27,7 +27,7 @@
 .tile>span>:not(.tile-spark){position:relative;z-index:1}
 .tile{container-type:size}.tile b{font-size:min(17px,17cqw);line-height:1.25;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.22)}.tile em{font-style:normal;font-weight:600;font-size:15px;opacity:.96;text-shadow:0 1px 2px rgba(0,0,0,.22)}.tile em small{font-size:10.5px;font-weight:500;opacity:.78;margin-left:4px}
 .tile.small>span{padding:7px 8px}.tile.small b{font-size:min(13.5px,17cqw)}.tile.small em{font-size:12.5px}.tile.small em small{display:none}.tile.small .tile-spark{inset:8% 0 42% 0;height:46%}
-.tile i{position:absolute;top:9px;right:9px;font-style:normal;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:rgba(255,255,255,.92);color:#122033}.tile:is(.small,.low) i{font-size:0;padding:0;width:9px;height:9px}
+.tile i{position:absolute;top:9px;right:9px;font-style:normal;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:rgba(255,255,255,.92);color:#122033}.tile i.short-badge{background:rgba(13,130,80,.92);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.45)}.tile:is(.small,.low) i{font-size:0;padding:0;width:9px;height:9px}
 .tile:active{transform:scale(.96)}@media (hover:hover){.tile:hover>span{filter:brightness(1.08)}}
 @media (prefers-color-scheme:dark){.map{--calm:#45536a}}
 
@@ -61,6 +61,7 @@ img.face{display:block;object-fit:cover;background:var(--surface-3)}
 .place{width:22px;text-align:center;color:var(--muted)}.place.p1{color:#c98a1b}.place:is(.p1,.p2,.p3){font-size:18px}
 .holders .me{margin-inline:-10px;padding-inline:10px;border-radius:12px;background:var(--brand-soft);border-color:transparent}
 .flow li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tag-bot{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:99px;font-style:normal;font-size:11px;font-weight:600;vertical-align:middle;background:var(--surface-3);color:var(--muted)}
 .flow-bars{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:2px;height:6px}
 .flow-bars i{width:var(--w);border-radius:3px;transition:width .5s var(--ease)}
 .flow-sold{background:var(--down);justify-self:end}.flow-bought{background:var(--up)}

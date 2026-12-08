@@ -90,7 +90,7 @@ for ($step = 0; $step < 45; $step++) {
             }
         }
     } catch (GameError $e) {
-        ok(in_array($e->tag, ['insufficient_cash', 'insufficient_shares', 'insufficient_short_shares', 'no_liquidity', 'insufficient_margin'], true), 'expected domain rejection: ' . $e->tag);
+        ok(in_array($e->tag, ['insufficient_cash', 'insufficient_shares', 'insufficient_short_shares', 'no_liquidity', 'insufficient_margin', 'opposite_position_open', 'too_many_pending_orders'], true), 'expected domain rejection: ' . $e->tag);
     }
 
     // Core accounting invariants must hold for this player after EVERY single step.

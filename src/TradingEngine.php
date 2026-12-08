@@ -142,6 +142,17 @@ final class TradingEngine {
         ['symbol' => $symbol, 'side' => $side, 'quantity' => $qty, 'type' => $type, 'limit' => $limit, 'tif' => $tif, 'leverage' => $lev] = $o;
         $band = $this->band($symbol, $now);
         if ($type === 'limit' && ($limit < $band['low'] || $limit > $band['high'])) throw new GameError(sprintf('限價要在今天的漲跌停 %.2f–%.2f 元之間。', $band['low'] / 100, $band['high'] / 100), 'price_limit', 409);
+        if (!$this->isBot($mid)) {
+            if (($type === 'limit' || $tif === 'ROD') && (int)$this->db->value("SELECT COUNT(*) FROM trade_instructions WHERE membership_id=? AND status='pending'", [$mid]) >= MarketRules::MAX_PENDING_ORDERS_PER_USER) {
+                throw new GameError('同時最多只能保留 ' . MarketRules::MAX_PENDING_ORDERS_PER_USER . ' 筆未成交委託，先撤掉幾筆再掛。', 'too_many_pending_orders', 409);
+            }
+            if ($side === 'buy' && ($this->short($mid, $symbol)['quantity'] > 0 || $this->db->value("SELECT 1 FROM trade_instructions WHERE membership_id=? AND symbol=? AND side='short' AND status='pending' LIMIT 1", [$mid, $symbol]))) {
+                throw new GameError('你目前有這檔的空單，先買回平倉才能買進。', 'opposite_position_open', 409);
+            }
+            if ($side === 'short' && (($this->db->value('SELECT quantity FROM positions WHERE membership_id=? AND symbol=?', [$mid, $symbol]) ?? 0) > 0 || $this->db->value("SELECT 1 FROM trade_instructions WHERE membership_id=? AND symbol=? AND side='buy' AND status='pending' LIMIT 1", [$mid, $symbol]))) {
+                throw new GameError('你目前持有這檔現股，先賣出才能放空。', 'opposite_position_open', 409);
+            }
+        }
         if (in_array($side, ['sell', 'cover'], true) && $qty > $this->db->value('SELECT free_shares(?,?,?,0)', [$mid, $symbol, $side])) {
             throw $side === 'sell' ? new GameError('可賣股數不足。', 'insufficient_shares', 409) : new GameError('可買回股數不足。', 'insufficient_short_shares', 409);
         }

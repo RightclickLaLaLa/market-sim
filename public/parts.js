@@ -40,7 +40,7 @@ function face(name,avatar){
 let mapBoxes=null,mapFor='';
 function mapLayout(companies,w,h){
  const key=companies.map(c=>c.symbol).join()+w+'x'+h;if(mapFor===key)return mapBoxes;mapFor=key;
- const size=companies.map(c=>Math.max(1,c.market_cap_cents||1)**.55),sum=list=>list.reduce((a,b)=>a+b,0),least=.65*sum(size)/size.length; // 最小的格子也要放得下名字
+ const size=companies.map(c=>Math.max(1,c.market_cap_cents||1)**.58),sum=list=>list.reduce((a,b)=>a+b,0),least=.35*sum(size)/size.length; // 保留大小層次，同時讓小盤股仍放得下名稱
  const big=size.map(v=>Math.max(v,least)),items=companies.map((c,i)=>({s:c.symbol,a:big[i]/sum(big)*w*h})).sort((a,b)=>b.a-a.a),out={};
  let x=0,y=0,cw=w,ch=h,row=[];
  const area=r=>sum(r.map(i=>i.a)),worst=(r,side)=>{const t=(area(r)/side)**2;return Math.max(...r.map(i=>Math.max(t/i.a,i.a/t)))}; // 最不像正方形的那一格
@@ -56,12 +56,13 @@ function sparkHTML(points){
  const lo=Math.min(...points),hi=Math.max(...points),span=hi-lo||1,n=points.length-1;
  const pts=points.map((p,i)=>`${(i*100/n).toFixed(1)},${(28-(p-lo)/span*24).toFixed(1)}`).join(' ');
  return `<svg class="tile-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,32 ${pts} 100,32"/><polyline points="${pts}"/></svg>`}
-/** 地圖的格子。以近 15 分鐘漲跌上色並畫出 15 分鐘走勢線；held 是玩家持有的股票。 */
-function tilesHTML(companies,w,h,held=new Set()){
+/** 地圖的格子。以近 15 分鐘漲跌上色並畫出 15 分鐘走勢線；held/shorted 分別是玩家做多／放空的股票。 */
+function tilesHTML(companies,w,h,held=new Set(),shorted=new Set()){
  const at=mapLayout(companies,w,h);
  return companies.map(c=>{
   const v=c.change_15m_bps??c.day_change_bps??0,[x,y,tw,th]=at[c.symbol],small=tw/100*w<84||th/100*h<70?'small':'',low=th/100*h<100?'low':'',heat=v?Math.round(40+Math.min(1,Math.abs(v)/300)*60):0;
-  return `<button type="button" class="tile ${v>0?'rose':v<0?'fell':''} ${small} ${low}" data-key="${esc(c.symbol)}" data-tile="${esc(c.symbol)}" data-css="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${tw.toFixed(2)}%;height:${th.toFixed(2)}%;--heat:${heat}%"><span>${sparkHTML(c.spark_15m)}<b>${esc(c.name)}</b><em>${v>0?'+':''}${(v/100).toFixed(2)}%<small>15分</small></em>${held.has(c.symbol)?'<i>持有</i>':''}</span></button>`}).join('')}
+  const badge=held.has(c.symbol)?'<i>持有</i>':shorted.has(c.symbol)?'<i class="short-badge">放空</i>':'';
+  return `<button type="button" class="tile ${v>0?'rose':v<0?'fell':''} ${small} ${low}" data-key="${esc(c.symbol)}" data-tile="${esc(c.symbol)}" data-css="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${tw.toFixed(2)}%;height:${th.toFixed(2)}%;--heat:${heat}%"><span>${sparkHTML(c.spark_15m)}<b>${esc(c.name)}</b><em>${v>0?'+':''}${(v/100).toFixed(2)}%<small>15分</small></em>${badge}</span></button>`}).join('')}
 
 /** 一局的狀態：running 進行中、counting 算成績、over 結束。ms 是伺服器現在的時間。 */
 function roundNow(r,ms){

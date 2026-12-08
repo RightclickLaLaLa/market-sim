@@ -1,7 +1,7 @@
 'use strict';
 /* 進階模式的畫面：股票清單、五檔、下單表單、委託／成交／持股、我的。
    下單的算法（bookWalk、maxShares）簡單模式也在用。 */
-const reasonName={user_cancelled:'使用者撤單',maintenance_cover:'維持率不足，強制平倉',insufficient_cash:'可用資金不足',insufficient_margin:'保證金不足',insufficient_cash_at_fill:'成交時可用資金不足',insufficient_margin_at_fill:'成交時保證金不足',insufficient_shares:'現股可賣股數不足',insufficient_short:'空單可買回股數不足',insufficient_short_shares:'空單可買回股數不足',insufficient_collateral:'空單鎖定款不夠，找管理員處理',no_liquidity:'市場上沒有對手掛單',partial_no_liquidity:'對手掛單不夠，剩下的股數取消了',requote:'造市商更新報價',price_limit:'超出今日漲跌停',short_risk_error:'空單需管理員處理',cover_exceeds_locked_funds:'買回金額超出鎖定款',instruction_not_pending:'委託已不在委託簿上',expired_end_of_day:'ROD 當日有效，收盤後自動取消',fok_not_filled:'FOK 不能馬上全部成交，整筆取消'};
+const reasonName={user_cancelled:'使用者撤單',maintenance_cover:'維持率不足，強制平倉',insufficient_cash:'可用資金不足',insufficient_margin:'保證金不足',insufficient_cash_at_fill:'成交時可用資金不足',insufficient_margin_at_fill:'成交時保證金不足',insufficient_shares:'現股可賣股數不足',insufficient_short:'空單可買回股數不足',insufficient_short_shares:'空單可買回股數不足',insufficient_collateral:'空單鎖定款不夠，找管理員處理',no_liquidity:'市場上沒有對手掛單',partial_no_liquidity:'對手掛單不夠，剩下的股數取消了',requote:'造市商更新報價',price_limit:'超出今日漲跌停',short_risk_error:'空單需管理員處理',cover_exceeds_locked_funds:'買回金額超出鎖定款',instruction_not_pending:'委託已不在委託簿上',expired_end_of_day:'ROD 當日有效，收盤後自動取消',fok_not_filled:'FOK 不能馬上全部成交，整筆取消',too_many_pending_orders:'同時最多保留 20 筆未成交委託',opposite_position_open:'同檔股票需先平倉反向部位'};
 const reasonText=r=>reasonName[r]||'委託停止了，看一下可用資金和交易規則', note=text=>text?`<small class="instruction-reason">${text}</small>`:'';
 const stock=x=>`${esc(x.company_name||x.name)} <small>${esc(x.symbol)}</small>`;
 
@@ -10,11 +10,11 @@ const fee=amount=>Math.ceil(amount*399/1e6); // 手續費 0.0399%，無條件進
 const tickOf=p=>p<1000?1:p<5000?5:p<10000?10:p<50000?50:p<100000?100:500; // 升降單位（分）
 const owns=(c,side)=>side==='sell'?c.available_quantity??c.owned_quantity??0:c.cover_quantity??0;
 const bestPrice=(c,side)=>buying(side)?c.best_ask_cents:c.best_bid_cents;
-/** 五檔裡別人掛的單：自己的掛單不會跟自己成交，要扣掉。 */
+/** 委託簿裡別人掛的單（最多 10 檔）：自己的掛單不會跟自己成交，要扣掉。 */
 function bookLevels(c,side){
  const mine={};
  for(const i of state.instructions||[])if(i.symbol===c.symbol&&i.status==='pending'&&i.order_type==='limit'&&buying(i.side)!==buying(side))mine[i.limit_price_cents]=(mine[i.limit_price_cents]||0)+i.quantity-i.filled_quantity;
- return (c.book?.[buying(side)?'asks':'bids']||[]).map(l=>({...l,quantity:l.quantity-(mine[l.price_cents]||0)})).filter(l=>l.quantity>0)}
+ return ((c.depth||c.book)?.[buying(side)?'asks':'bids']||[]).map(l=>({...l,quantity:l.quantity-(mine[l.price_cents]||0)})).filter(l=>l.quantity>0)}
 /** 從最好的價格一檔一檔吃，q 股現在能成交多少。 */
 function bookWalk(c,side,q,limit=null){
  let filled=0,amount=0,fees=0;
@@ -50,7 +50,7 @@ function problem(c,o){
 const totalName={buy:'預估金額（含手續費）',cover:'預估金額（含手續費）',sell:'預估收入（扣手續費）',short:'預估自有保證金'};
 /** 現在成交多少、剩下的會怎樣。 */
 function outcome({side,type,tif},{w,rest}){
- return (w.filled?`前五檔可以馬上成交 ${w.filled} 股，均價約 ${price2(w.avg)}。`:'')
+ return (w.filled?`目前委託簿可以馬上成交 ${w.filled} 股，均價約 ${price2(w.avg)}。`:'')
   +(rest<=0?'':{FOK:'不能一次全部成交，整筆會取消。',IOC:`剩下 ${rest} 股直接取消。`,ROD:`剩下 ${rest} 股掛到今天收盤${type==='market'&&opening(side)?'，先用漲停價圈存，成交後退差額':'，隨時可以撤單'}。`}[tif])
   +({short:'另鎖定放空收入。',cover:'由空單鎖定款支付。'}[side]||'')}
 const centsOf=text=>/^\d+(\.\d{1,2})?$/.test(text.trim())&&Math.round(text*100)>=100?Math.round(text*100):null;
@@ -79,6 +79,7 @@ function ticketChanged(){$('#ticket-error').textContent='';renderTicket()}
 /** 限價只屬於一檔股票，換股票就清掉。 */
 function selectStock(symbol){if(symbol!==selected){$('#ticket-limit').value=$('#ticket-error').textContent=''}selected=symbol;indexView=false}
 $('#ticket-form').addEventListener('input',ticketChanged);
+$('#ticket-type').addEventListener('change',()=>{$('#ticket-tif').value=$('#ticket-type').value==='limit'?'ROD':'IOC';ticketChanged()});
 $('#ticket-stock').onchange=e=>{selectStock(e.target.value);render()};
 $('#stock-filter').oninput=()=>{if(state)renderCompanies()};
 $('#ticket-form').onsubmit=e=>{
@@ -101,10 +102,10 @@ function quickOrder(c,side){
  const part=b=>Math.max(1,Math.floor(max*b.dataset.quickFraction));
  openTrade(`${sideName[side]} ${c.symbol} ${c.name}`,`<div class="quick-order"><dl class="quick-facts">${pairs([[sell?'可賣':'可買回',max+' 股'],[sell?'平均成本':'平均放空價',avg?price2(avg):'—'],[sell?'最佳買價':'最佳賣價',best?price2(best):'—'],['漲跌停',price2(c.limit_down_cents)+'–'+price2(c.limit_up_cents)]])}</dl>
   <fieldset class="quick-qty"><legend>股數</legend><div class="quick-presets">${[[1,'全部'],[.5,'一半'],[.25,'1/4']].map(([f,l])=>`<button type="button" data-quick-fraction="${f}">${l}</button>`).join('')}</div><input id="quick-quantity" type="number" inputmode="numeric" min="1" max="${max}" value="${max}" aria-label="股數"></fieldset>
-  <fieldset class="quick-type"><legend>委託種類</legend><label><input type="radio" name="quick-type" value="market" checked> 市價</label><label><input type="radio" name="quick-type" value="limit"> 限價</label><input id="quick-limit" type="text" inputmode="decimal" value="${best?price2(best):''}" aria-label="限價（元）" hidden><label class="quick-tif">有效期別 <select id="quick-tif">${Object.entries(tifName).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label></fieldset>
+  <fieldset class="quick-type"><legend>委託種類</legend><label><input type="radio" name="quick-type" value="market" checked> 市價</label><label><input type="radio" name="quick-type" value="limit"> 限價</label><input id="quick-limit" type="text" inputmode="decimal" value="${best?price2(best):''}" aria-label="限價（元）" hidden><label class="quick-tif">有效期別 <select id="quick-tif">${Object.entries(tifName).map(([k,v])=>`<option value="${k}"${k==='IOC'?' selected':''}>${v}</option>`).join('')}</select></label></fieldset>
   <p class="quick-estimate" aria-live="polite"></p><p class="quick-note"></p></div>`,`確認${sideName[side]}`,{prepare(){const o=read(),error=problem(c,o);if(!error)trade.payload=orderPayload(c,o);return error}},'取消');
  box.onclick=e=>{const b=e.target.closest('[data-quick-fraction]');if(b){$('#quick-quantity').value=part(b);update()}};
- box.oninput=update;update();$('#quick-quantity').select()}
+ box.oninput=e=>{if(e.target?.name==='quick-type')$('#quick-tif').value=e.target.value==='limit'?'ROD':'IOC';update()};update();$('#quick-quantity').select()}
 
 /* ---- 畫面 ---- */
 const quoteHead=(name,sub,cents,bps,ref,extra='')=>`<div class="detail-head"><div><h2>${esc(name)}</h2><small>${esc(sub)}</small>${extra}</div><div class="quote"><strong class="detail-price">${price2(cents)}</strong><span class="today">${change((bps||0)/100)}</span><small>較參考價 ${price2(ref)}</small></div></div>`;
@@ -173,7 +174,7 @@ function selectTab(tab){$$('[data-tab]').forEach(b=>{const on=b===tab;b.setAttri
 $('.activity-tabs').onkeydown=e=>{const tabs=$$('[data-tab]'),i=tabs.indexOf(document.activeElement),to={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:-1}[e.key];if(to===undefined)return;e.preventDefault();const next=tabs.at(to%tabs.length);selectTab(next);next.focus()};
 $('#instruction-filter').onchange=renderInstructions;
 $('#ticket-pending').onclick=()=>{$('#instruction-filter').value='pending';renderInstructions();selectTab($('#tab-instructions'));$('.activity').scrollIntoView()};
-on('[data-book-price]',b=>{$('#ticket-type').value='limit';$('#ticket-limit').value=price2(b.dataset.bookPrice);ticketChanged();if(innerWidth<=900)setMobile('trade');$('#ticket-limit').focus({preventScroll:true})});
+on('[data-book-price]',b=>{$('#ticket-type').value='limit';$('#ticket-tif').value='ROD';$('#ticket-limit').value=price2(b.dataset.bookPrice);ticketChanged();if(innerWidth<=900)setMobile('trade');$('#ticket-limit').focus({preventScroll:true})});
 on('[data-ticket-side]',b=>{$('#ticket-side').value=b.dataset.ticketSide;ticketChanged()});
 on('[data-ticket-preset]',b=>{
  const c=current(),o=ticketOrder(),max=opening(o.side)?maxShares(c,o,freeCash()):owns(c,o.side);if(!o.price&&o.tif!=='ROD')return;

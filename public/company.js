@@ -11,7 +11,7 @@ async function loadInsight(symbol,force=false){
 const inYi=c=>{const v=(c||0)/1e10,a=Math.abs(v);return a>=10000?(v/10000).toFixed(1)+' 兆':a>=100?Math.round(v)+' 億':a>=1?v.toFixed(1)+' 億':count(Math.round(v*10000))+' 萬'};
 const inWan=c=>{const v=Math.round((c||0)/100);return v>=10000?(v/10000).toFixed(v>=1e6?0:1)+' 萬':count(v)};
 function ago(iso){const s=Math.max(0,(marketMs()-Date.parse(iso))/1000);return s<60?'剛剛':s<3600?Math.floor(s/60)+' 分鐘前':s<86400?Math.floor(s/3600)+' 小時前':Math.floor(s/86400)+' 天前'}
-const TRADERS={player:['玩家','你和其他人'],noise:['散戶','想到就買賣，每次一點點'],momentum:['追漲派','漲就追，跌就跑'],value:['撿便宜派','太便宜才買，太貴就賣'],panic:['膽小派','一有壞消息就先賣'],market_maker:['造市商','隨時收、隨時賣，大家才買得到']};
+const TRADERS={player:['玩家','你和其他真人玩家',false],noise:['散戶','隨機小額買賣，讓價格持續跳動',true],momentum:['追漲派','漲就追、跌就砍',true],value:['撿便宜派','偏離基本面 5% 以上就反向操作',true],panic:['膽小派','遇大利空或急跌就先拋售',true],market_maker:['造市商','隨時掛買賣單，提供盤口流動性',true]};
 const isMe=name=>state.user?.name===name, youOr=name=>isMe(name)?'你':esc(name);
 /** 一排選項，底色會滑到選中的那一個。 */
 const segments=(attr,now,list)=>`<div class="seg" role="group" data-css="--n:${list.length};--at:${list.findIndex(([k])=>k===now)}">${list.map(([k,label])=>`<button type="button" data-${attr}="${k}" aria-pressed="${k===now}">${label}</button>`).join('')}</div>`;
@@ -21,12 +21,13 @@ const activityHTML=(rows,withCompany)=>rows.length?`<ul class="feed">${rows.map(
 function holdersHTML(h){
  const own=holding(current()),made=v=>Math.abs(v)<.05?'不賺不賠':`${v>0?'賺':'賠'} ${Math.abs(v).toFixed(1)}%`;
  const top=h.top.map(x=>isMe(x.name)&&own?{...x,quantity:own.quantity,value_cents:own.market_value_cents,return_pct:own.unrealized_cents/Math.max(1,own.cost_basis_cents)*100}:x); // 自己那一列用最新的數字
- return top.length?`<ol class="holders">${top.map(x=>`<li data-key="h${esc(x.name)}" class="${isMe(x.name)?'me':''}"><b class="place p${x.place}">${x.place}</b>${face(x.name,x.avatar)}<span><b>${youOr(x.name)}</b><small>${shares(x.quantity)}</small></span><span class="feed-sum">$${inWan(x.value_cents)}<small class="${Math.abs(x.return_pct)<.05?'':tone(x.return_pct)}">${made(x.return_pct)}</small></span></li>`).join('')}</ol>${h.total>top.length?`<p class="fine">共 ${h.total} 位玩家持有</p>`:''}`:'<p class="empty">還沒有玩家持有。現在買，你就是第一大股東。</p>'}
+ const botNote=h.bots?.quantity?`<p class="fine">以上僅列真人玩家（不含機器人）。5 隻市場機器人目前共持有 ${shares(h.bots.quantity)}（約 $${inWan(h.bots.value_cents)}），是主要盤口與成交來源。</p>`:'';
+ return (top.length?`<ol class="holders">${top.map(x=>`<li data-key="h${esc(x.name)}" class="${isMe(x.name)?'me':''}"><b class="place p${x.place}">${x.place}</b>${face(x.name,x.avatar)}<span><b>${youOr(x.name)}</b><small>${shares(x.quantity)}</small></span><span class="feed-sum">$${inWan(x.value_cents)}<small class="${Math.abs(x.return_pct)<.05?'':tone(x.return_pct)}">${made(x.return_pct)}</small></span></li>`).join('')}</ol>${h.total>top.length?`<p class="fine">共 ${h.total} 位玩家持有</p>`:''}`:'<p class="empty">還沒有真人玩家持有。現在買，你就是玩家第一大股東。</p>')+botNote}
 function flowHTML(flow){
  const most=Math.max(1,...flow.flatMap(f=>[f.bought_cents,f.sold_cents])),bar=(cls,v)=>`<i class="${cls}" data-css="--w:${(Math.sqrt(v/most)*100).toFixed(1)}%"></i>`;
- return `<ul class="flow">${Object.entries(TRADERS).map(([kind,[name,how]])=>{
+ return `<ul class="flow">${Object.entries(TRADERS).map(([kind,[name,how,isBot]])=>{
   const {bought_cents:b=0,sold_cents:s=0}=flow.find(f=>f.kind===kind)||{},net=b-s;
-  return `<li data-key="${kind}"><span><b>${name}</b><small>${how}</small></span><span class="feed-sum ${tone(net)}">${!b&&!s?'沒動作':net?`${net>0?'多買':'多賣'} $${inWan(Math.abs(net))}`:'買賣一樣多'}</span>${b||s?`<span class="flow-bars" aria-hidden="true">${bar('flow-sold',s)}${bar('flow-bought',b)}</span>`:''}</li>`}).join('')}</ul><p class="fine">最近 1 小時。<span class="down">左邊是賣出</span>，<span class="up">右邊是買進</span>。</p>`}
+  return `<li data-key="${kind}"><span><b>${name}${isBot?' <em class="tag-bot">電腦</em>':''}</b><small>${how}</small></span><span class="feed-sum ${tone(net)}">${!b&&!s?'沒動作':net?`${net>0?'多買':'多賣'} $${inWan(Math.abs(net))}`:'買賣一樣多'}</span>${b||s?`<span class="flow-bars" aria-hidden="true">${bar('flow-sold',s)}${bar('flow-bought',b)}</span>`:''}</li>`}).join('')}</ul><p class="fine">最近 1 小時（標示「電腦」者為市場機器人）。<span class="down">左邊是賣出</span>，<span class="up">右邊是買進</span>。</p>`}
 const peopleHTML=d=>`<h3>誰在買賣</h3>${segments('people',insightTab,[['holders','大股東'],['flow','買賣力道'],['activity','最近交易']])}<div class="seg-body" data-key="${insightTab}">${{holders:()=>holdersHTML(d.holders),flow:()=>flowHTML(d.flow),activity:()=>activityHTML(d.activity,false)}[insightTab]()}</div>`;
 function aboutHTML(c,a){
  const rival=state.companies.find(x=>x.symbol===c.rival_symbol);

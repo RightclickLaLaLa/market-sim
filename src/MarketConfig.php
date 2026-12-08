@@ -16,7 +16,8 @@ final class MarketRules {
     public const EVENT_VERSION = 4;
     public const DAILY_LIMIT_BPS = 1000;
     public const FEE_PPM = 399;             // 手續費 0.0399%，無條件進位到分
-    public const MAX_FILLS_PER_ORDER = 50;
+    public const MAX_FILLS_PER_ORDER = 100;
+    public const MAX_PENDING_ORDERS_PER_USER = 20;
 
     public static function priceAfter(int $price, int $bps): int {
         $bps = max(-self::RETURN_LIMIT_BPS, min(self::RETURN_LIMIT_BPS, $bps));

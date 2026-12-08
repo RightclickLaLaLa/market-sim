@@ -13,7 +13,7 @@ ok(P::indexCents($profiles,['A'=>2000,'B'=>4000])===200000,'index doubles when e
 ok(P::indexCents($profiles,['A'=>1100,'B'=>2000])===106000,'index is market-cap weighted');
 $w=P::weightsBps($profiles,['A'=>1000,'B'=>2000]);ok($w===['A'=>6000,'B'=>4000],'weights in bps');
 $d=P::depthPct($profiles,['A'=>1000,'B'=>2000]);ok($d['A']>100&&$d['B']<100,'bigger company gets a deeper book');
-ok(P::depthPct(['X'=>['shares'=>1]]+$profiles,['X'=>1,'A'=>1000,'B'=>2000])['X']===60,'depth floor');
+ok(P::depthPct(['X'=>['shares'=>1]]+$profiles,['X'=>1,'A'=>1000,'B'=>2000])['X']===40,'depth floor');
 ok(P::volatilityLabel(150)==='高'&&P::volatilityLabel(70)==='低'&&P::volatilityLabel(100)==='中','volatility labels');
 
 // Config: every company has a size and a volatility

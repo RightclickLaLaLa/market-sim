@@ -54,8 +54,9 @@ function move(update,{from=null,to=null,way='fade'}={}){
  root.dataset.way=way;set('--opened-page',getComputedStyle(document.body).backgroundColor);set('--screen',scrollY+innerHeight+'px');tint(from);name(from,'opened');
  let target=null;
  const t=moving=document.startViewTransition(()=>{name(from,'');update();target=typeof to==='function'?to():to;tint(target);name(target,'opened')});
+ const guard=setTimeout(()=>{if(moving===t)t.skipTransition()},420);
  t.ready.catch(()=>{});t.updateCallbackDone.catch(()=>{});
- t.finished.catch(()=>{}).then(()=>{name(target,'');if(moving===t){moving=null;delete root.dataset.way}})}
+ t.finished.catch(()=>{}).then(()=>{clearTimeout(guard);name(target,'');if(moving===t){moving=null;delete root.dataset.way}})}
 
 const tide={
  get box(){return $('#tide')},
