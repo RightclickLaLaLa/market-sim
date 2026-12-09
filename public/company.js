@@ -41,11 +41,11 @@ function moneyHTML(c,{company:a,day={}}){
  <div class="quarters">${q.map(x=>`<div class="${x[key]<0?'loss':''} ${x===now?'now':''}"><b>${inYi(x[key])}</b><i data-css="--h:${Math.max(.03,Math.abs(x[key])/most).toFixed(3)}"></i><small>${x.label.slice(2)}</small></div>`).join('')}</div>
  <dl class="facts">${pairs(facts)}</dl>${pe?`<p class="fine">本益比 ${pe.toFixed(1)} 倍：照現在賺錢的速度，${Math.round(pe)} 年能賺回股價。數字越小，股票越便宜。</p>`:''}<details class="statements"><summary>財務報表</summary>${table(['',...a.quarters.map(x=>x.label)],lines.map(([f,name])=>[`<b>${name}</b>`,...a.quarters.map(x=>inYi(x[f+'_cents']))]))}</details>`}
 /* ---- 公司清單：市值排行，和 ETF 的成分股 ---- */
-const byCap=()=>state.companies.filter(c=>!c.is_etf).sort((a,b)=>b.market_cap_cents-a.market_cap_cents);
-const companyRows=(sub,right)=>`<ol class="holders">${byCap().map((c,i)=>`<li data-key="${c.symbol}"><b class="place p${i+1}">${i+1}</b><span><button type="button" class="link" data-tile="${c.symbol}">${esc(c.name)}</button><small>${sub(c)}</small></span><span class="feed-sum">${right(c)}</span></li>`).join('')}</ol>`;
-const capRankingHTML=()=>companyRows(c=>`股價 ${price2(c.price_cents)}　今天 ${change(c.day_change_bps/100)}`,c=>inYi(c.market_cap_cents))+'<p class="fine">市值＝股價 × 發行股數，也就是把整家公司買下來要多少錢。</p>';
+const byCap=(withEtf=false)=>state.companies.filter(c=>withEtf||!c.is_etf).sort((a,b)=>b.market_cap_cents-a.market_cap_cents);
+const companyRows=(sub,right,withEtf=false)=>`<ol class="holders">${byCap(withEtf).map((c,i)=>`<li data-key="${c.symbol}"><b class="place p${i+1}">${i+1}</b><span><button type="button" class="link" data-tile="${c.symbol}">${esc(c.name)}</button><small>${sub(c)}</small></span><span class="feed-sum">${right(c)}</span></li>`).join('')}</ol>`;
+const capRankingHTML=()=>companyRows(c=>`股價 ${price2(c.price_cents)}　今天 ${change(c.day_change_bps/100)}`,c=>inYi(c.market_cap_cents),true)+'<p class="fine">市值＝股價 × 發行股數（ETF 為發行單位數 × 股價，即基金規模）。</p>';
 const partsHTML=()=>`<h3>裡面有哪些公司</h3><p class="tagline">買一股 ETF，等於一次買下面九家公司。公司越大，佔的比例越高。</p>${companyRows(c=>`今天 ${change(c.day_change_bps/100)}`,c=>(c.index_weight_bps/100).toFixed(1)+'%')}`;
-const navHTML=c=>{const off=(c.price_cents/c.nav_cents-1)*100;return `<h3>淨值</h3><dl class="facts">${pairs([['淨值',price2(c.nav_cents)],['現在股價',price2(c.price_cents)],['股價比淨值',Math.abs(off)<.05?'一樣':(off>0?'貴 ':'便宜 ')+Math.abs(off).toFixed(2)+'%']])}</dl><p class="fine">淨值是九家公司按比例算出來的價值。九家公司漲，ETF 就漲，股價會貼著淨值走。</p>`};
+const navHTML=c=>{const off=(c.price_cents/c.nav_cents-1)*100;return `<h3>淨值與規模</h3><dl class="facts">${pairs([['淨值',price2(c.nav_cents)],['現在股價',price2(c.price_cents)],['股價比淨值',Math.abs(off)<.05?'一樣':(off>0?'貴 ':'便宜 ')+Math.abs(off).toFixed(2)+'%'],['市值（基金規模）',inYi(c.market_cap_cents)]])}</dl><p class="fine">淨值是九家公司按比例算出來的價值；市值（基金規模）＝ ETF 股價 × 發行單位數（${(c.shares_outstanding/1e8).toFixed(1)} 億股）。</p>`};
 function renderInsight(){
  if(!state)return;
  const symbol=shownSymbol(),d=insights[symbol],c=current(),a=d?.company;
