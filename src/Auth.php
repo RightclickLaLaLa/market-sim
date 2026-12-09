@@ -18,10 +18,14 @@ final class Users {
         return $this->create($name, $username, password_hash($password, PASSWORD_ARGON2ID), $demo) ?? throw new GameError('這個名稱有人用了，換一個，或直接登入。', 'username_exists', 409);
     }
 
-    /** 只填名字：撞名就在後面加數字。 */
+    /** 只填名字：已有同名免密碼帳號就直接登入回去，否則新建（撞到密碼帳號才加數字）。 */
     public function quick(string $name): array {
         $name = trim(preg_replace('/[\p{C}\s]+/u', ' ', $name) ?? '');
         if (!preg_match('/^.{0,12}$/usD', $name)) throw new GameError('名字最多 12 個字。', 'invalid_name');
+        if ($name !== '') {
+            $existing = $this->db->value("SELECT id FROM users WHERE username=? AND password_hash=? AND role='player' AND is_demo=0", [strtolower($name), self::NO_PASSWORD]);
+            if ($existing) return $this->get((int)$existing);
+        }
         for ($try = 0; $try < 12; $try++) {
             $candidate = match (true) { $name === '' => '玩家' . random_int(1000, 9999), $try === 0 => $name, default => $name . random_int(2, $try < 6 ? 99 : 9999) };
             if ($user = $this->create($candidate, strtolower($candidate), self::NO_PASSWORD)) return $user;

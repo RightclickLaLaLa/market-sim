@@ -44,7 +44,7 @@ function render(){
  $('#competition-closed').hidden=s.competition.status==='active';
  $('#company-count').textContent=s.companies.length+' 檔';
  morph($('#account'),simpleMode?me?`<a href="#portfolio">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a>`:'<button type="button" class="start-top" data-start="login">開始玩</button>'
-  :me?`<a href="#portfolio" class="account-badge">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a><button type="button" data-open-avatar>換頭像</button>${me.quick?'':'<button data-action="logout">登出</button>'}`:'<button type="button" class="start-top" data-start="login">免密碼開始</button><a href="?auth=login&amp;mode=password">密碼登入</a>');
+  :me?`<a href="#portfolio" class="account-badge">${face(me.name,me.avatar)}<span>${esc(me.name)}</span></a><button type="button" data-open-avatar>換頭像</button><button data-action="logout">登出</button>`:'<button type="button" class="start-top" data-start="login">免密碼開始</button><a href="?auth=login&amp;mode=password">密碼登入</a>');
  $('#onboarding').hidden=!me||!!s.membership;$('#guest-trade').hidden=!!me;
  document.body.toggleAttribute('data-admin',admin);
  for(const page of ['admin','market-events']){$(`#${page}-nav`).hidden=$(`#${page}-private`).hidden=!admin;$(`#${page}-denied`).hidden=admin}
@@ -154,7 +154,7 @@ on('[data-position-side]',({dataset:{positionSide:side,positionSymbol:symbol}})=
 /* ---- 其他 ---- */
 on('[data-close]',b=>$('#'+b.dataset.close).close());
 on('[data-action=join]',()=>act(null,async()=>{await api({action:'join'});await refreshAfterWrite();notify('已加入競賽。')}));
-on('[data-action=logout]',()=>{if(!state.user.quick||confirm('這個帳號沒有密碼，登出後就回不來了。確定要登出嗎？'))act(null,async()=>{await api({action:'logout'});location.reload()})});
+on('[data-action=logout]',()=>act(null,async()=>{await api({action:'logout'});location.reload()}));
 window.visualViewport?.addEventListener('resize',()=>document.body.classList.toggle('keyboard-open',innerHeight-visualViewport.height>150));
 route();shownHash=location.hash;refresh();
 setInterval(()=>{updateConnection();if(!document.hidden)refresh()},1000);

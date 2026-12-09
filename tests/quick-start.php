@@ -10,8 +10,8 @@ $game=gameService($db);$users=new Users($db);$log=new LoginLog($db);$now=utcNow(
 $was=$db->row('SELECT * FROM competitions WHERE id=1');$made=[];$name='小明'.random_int(100,99999);
 try{
     $db->run("UPDATE competitions SET status='active',ends_at=NULL,starts_at=?,lively_until=NULL WHERE id=1",[$t('-1 hour')]);
-    $a=$game->quickStart("  $name\n",$now);$b=$game->quickStart($name,$now);$c=$game->quickStart('',$now);$made=[$a['id'],$b['id'],$c['id']];
-    $ok($a['name']===$name&&$a['quick']&&$a['role']==='player','name is kept');$ok($b['name']!==$name&&str_starts_with($b['name'],$name),'a taken name gets a number');$ok((bool)preg_match('/^玩家\d{4}$/u',$c['name']),'an empty name is filled in');
+    $a=$game->quickStart("  $name\n",$now);$again=$game->quickStart($name,$now);$pwName='密'.random_int(100,99999);$pw=$game->register($pwName,$pwName,'secret1234',$now);$b=$game->quickStart($pwName,$now);$c=$game->quickStart('',$now);$made=[$a['id'],$pw['id'],$b['id'],$c['id']];
+    $ok($a['name']===$name&&$a['quick']&&$a['role']==='player','name is kept');$ok($again['id']===$a['id'],'same quick name logs back into the same account');$ok($b['id']!==$pw['id']&&$b['name']!==$pwName&&str_starts_with($b['name'],$pwName),'password account name gets a number');$ok((bool)preg_match('/^玩家\d{4}$/u',$c['name']),'an empty name is filled in');
     $s=$game->snapshot($a['id'],$now,true);$ok($s['portfolio']['cash_cents']===10000000&&$s['user']['quick'],'starts with 100,000');
     $mine=array_values(array_filter($s['leaderboard'],fn($r)=>$r['is_me']));$ok(count($mine)===1&&$mine[0]['joined_today']===true,'counts as joined today');
     foreach(['!','','password'] as $p)$deny(fn()=>$users->login($name,$p),'bad_login');
